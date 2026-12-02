@@ -1,0 +1,30 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// One row per message.created event. The primary key makes the insert idempotent.
+model AnalyticsMessage {
+  messageId String   @id
+  roomId    String
+  senderId  String
+  createdAt DateTime
+
+  @@index([roomId, createdAt, messageId])
+}
+
+// "Read up to message X" pointer, one per member per room. Only ever moves forward
+// (see AnalyticsRepository.recordRead).
+model ReadState {
+  roomId                   String
+  userId                   String
+  lastReadMessageId        String
+  lastReadMessageCreatedAt DateTime
+  readAt                   DateTime
+
+  @@id([roomId, userId])
+}
