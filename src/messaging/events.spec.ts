@@ -1,6 +1,7 @@
-import { buildMessageCreatedEvent } from './events';
+import { buildMessageCreatedEvent, buildMessageReadEvent } from './events';
 
-const message = { id: 'm1', roomId: 'r1', senderId: 's1', content: 'hello' };
+const createdAt = new Date('2026-12-01T10:00:00.123Z');
+const message = { id: 'm1', roomId: 'r1', senderId: 's1', content: 'hello', createdAt };
 
 describe('buildMessageCreatedEvent', () => {
   it('builds a v1 event', () => {
@@ -10,7 +11,14 @@ describe('buildMessageCreatedEvent', () => {
       type: 'message.created',
       version: 1,
       correlationId: 'c1',
-      data: { messageId: 'm1', roomId: 'r1', senderId: 's1', preview: 'hello', recipientIds: ['u1', 'u2'] },
+      data: {
+        messageId: 'm1',
+        roomId: 'r1',
+        senderId: 's1',
+        preview: 'hello',
+        recipientIds: ['u1', 'u2'],
+        createdAt: '2026-12-01T10:00:00.123Z',
+      },
     });
     expect(e.eventId).toMatch(/^[0-9a-f-]{36}$/);
     expect(new Date(e.occurredAt).toString()).not.toBe('Invalid Date');
@@ -32,5 +40,33 @@ describe('buildMessageCreatedEvent', () => {
 
     expect(Array.from(e.data.preview)).toHaveLength(100);
     expect(e.data.preview).toBe('😀'.repeat(100));
+  });
+});
+
+describe('buildMessageReadEvent', () => {
+  const readAt = new Date('2026-12-01T10:05:00.000Z');
+
+  it('builds a v1 message.read event carrying the message position', () => {
+    const e = buildMessageReadEvent({
+      roomId: 'r1',
+      userId: 'u1',
+      message: { id: 'm1', createdAt },
+      readAt,
+      correlationId: 'c9',
+    });
+
+    expect(e).toMatchObject({
+      type: 'message.read',
+      version: 1,
+      correlationId: 'c9',
+      data: {
+        roomId: 'r1',
+        userId: 'u1',
+        messageId: 'm1',
+        messageCreatedAt: '2026-12-01T10:00:00.123Z',
+        readAt: '2026-12-01T10:05:00.000Z',
+      },
+    });
+    expect(e.eventId).toMatch(/^[0-9a-f-]{36}$/);
   });
 });

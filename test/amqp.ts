@@ -23,12 +23,12 @@ export interface EventListener {
  * Binds an exclusive auto-delete queue to chat.events for `message.created` and records
  * everything published (a stand-in for "some consumer").
  */
-export async function listenForEvents(): Promise<EventListener> {
+export async function listenForEvents(routingKeys: string[] = ['message.created']): Promise<EventListener> {
   const connection = await amqp.connect(amqpUrl());
   const channel = await connection.createChannel();
   await channel.assertExchange(EXCHANGE, 'topic', { durable: true });
   const { queue } = await channel.assertQueue('', { exclusive: true, autoDelete: true });
-  await channel.bindQueue(queue, EXCHANGE, 'message.created');
+  for (const key of routingKeys) await channel.bindQueue(queue, EXCHANGE, key);
   const messages: amqp.ConsumeMessage[] = [];
   await channel.consume(
     queue,

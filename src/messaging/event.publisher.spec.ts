@@ -8,7 +8,7 @@ const hasRabbitmqctl = spawnSync('rabbitmqctl', ['--version']).status === 0;
 
 function makeEvent(correlationId = 'corr-1') {
   return buildMessageCreatedEvent({
-    message: { id: 'm1', roomId: 'r1', senderId: 's1', content: 'hello' },
+    message: { id: 'm1', roomId: 'r1', senderId: 's1', content: 'hello', createdAt: new Date('2026-12-01T10:00:00.000Z') },
     recipientIds: ['u1'],
     correlationId,
   });

@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import * as amqp from 'amqplib';
-import { MessageCreatedEvent } from './events';
+import { ChatEvent, MessageCreatedEvent, MessageReadEvent } from './events';
 
 export const MESSAGING_OPTIONS = Symbol('MESSAGING_OPTIONS');
 
@@ -12,7 +12,6 @@ export interface MessagingOptions {
 }
 
 export const EXCHANGE = 'chat.events';
-const ROUTING_KEY = 'message.created';
 
 /**
  * Best-effort publisher: confirm channel, persistent messages, errors swallowed (logged and
@@ -45,6 +44,16 @@ export class EventPublisher implements OnModuleInit, OnApplicationShutdown {
 
   /** Never rejects. */
   publishMessageCreated(event: MessageCreatedEvent): Promise<void> {
+    return this.publish(event);
+  }
+
+  /** Never rejects. */
+  publishMessageRead(event: MessageReadEvent): Promise<void> {
+    return this.publish(event);
+  }
+
+  /** The routing key is the event type. Never rejects. */
+  private publish(event: ChatEvent): Promise<void> {
     const promise = this.doPublish(event).finally(() => this.inflight.delete(promise));
     this.inflight.add(promise);
     return promise;
@@ -61,7 +70,7 @@ export class EventPublisher implements OnModuleInit, OnApplicationShutdown {
     await connection?.close().catch(() => undefined);
   }
 
-  private async doPublish(event: MessageCreatedEvent): Promise<void> {
+  private async doPublish(event: ChatEvent): Promise<void> {
     const channel = this.channel;
     if (!channel) {
       this.stats.skipped++;
@@ -80,7 +89,7 @@ export class EventPublisher implements OnModuleInit, OnApplicationShutdown {
         try {
           channel.publish(
             EXCHANGE,
-            ROUTING_KEY,
+            event.type,
             Buffer.from(JSON.stringify(event)),
             {
               persistent: true,

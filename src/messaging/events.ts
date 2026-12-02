@@ -12,13 +12,35 @@ export interface MessageCreatedEvent {
     senderId: string;
     preview: string;
     recipientIds: string[];
+    /** When the message was stored (ISO). Lets consumers order messages without a lookup. */
+    createdAt: string;
   };
 }
+
+export interface MessageReadEvent {
+  eventId: string;
+  type: 'message.read';
+  version: 1;
+  occurredAt: string;
+  correlationId: string;
+  data: {
+    roomId: string;
+    userId: string;
+    /** The member has read the room up to and including this message. */
+    messageId: string;
+    /** Position of that message (ISO), so consumers need not have seen message.created. */
+    messageCreatedAt: string;
+    /** Server time of the read request. Informational: never used to order reads. */
+    readAt: string;
+  };
+}
+
+export type ChatEvent = MessageCreatedEvent | MessageReadEvent;
 
 const PREVIEW_CHARS = 100;
 
 export function buildMessageCreatedEvent(input: {
-  message: { id: string; roomId: string; senderId: string; content: string };
+  message: { id: string; roomId: string; senderId: string; content: string; createdAt: Date };
   recipientIds: string[];
   correlationId: string;
 }): MessageCreatedEvent {
@@ -36,6 +58,31 @@ export function buildMessageCreatedEvent(input: {
       // Code points, not UTF-16 units: never cut a surrogate pair in half.
       preview: Array.from(message.content).slice(0, PREVIEW_CHARS).join(''),
       recipientIds,
+      createdAt: message.createdAt.toISOString(),
+    },
+  };
+}
+
+export function buildMessageReadEvent(input: {
+  roomId: string;
+  userId: string;
+  message: { id: string; createdAt: Date };
+  readAt: Date;
+  correlationId: string;
+}): MessageReadEvent {
+  const { roomId, userId, message, readAt, correlationId } = input;
+  return {
+    eventId: randomUUID(),
+    type: 'message.read',
+    version: 1,
+    occurredAt: new Date().toISOString(),
+    correlationId,
+    data: {
+      roomId,
+      userId,
+      messageId: message.id,
+      messageCreatedAt: message.createdAt.toISOString(),
+      readAt: readAt.toISOString(),
     },
   };
 }
