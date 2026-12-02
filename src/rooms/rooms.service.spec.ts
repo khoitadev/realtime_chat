@@ -11,6 +11,16 @@ import { EventPublisher } from '../messaging/event.publisher';
 import { listenForEvents, resetExchange, EventListener } from '../../test/amqp';
 import { waitFor } from '../../test/helpers';
 
+/** Drops the publisher's channel so it behaves as if the broker were down; returns an undo. */
+function simulateBrokerDown(publisher: EventPublisher): () => void {
+  const holder = publisher as unknown as { channel: unknown };
+  const saved = holder.channel;
+  holder.channel = undefined;
+  return () => {
+    holder.channel = saved;
+  };
+}
+
 describe('RoomsService', () => {
   let roomsService: RoomsService;
   let prisma: PrismaService;
@@ -392,14 +402,109 @@ describe('RoomsService', () => {
       const room = await roomsService.createRoom(sender.id, { name: 'Down' });
       await roomsService.joinRoom(other.id, room.id);
       const before = { ...publisher.stats };
-      // Simulate an unavailable broker: the publisher has no channel.
-      (publisher as unknown as { channel: undefined }).channel = undefined;
+      // Simulate an unavailable broker: the publisher has no channel (restored afterwards).
+      const restore = simulateBrokerDown(publisher);
+      try {
+        const message = await roomsService.sendMessage(sender.id, room.id, { content: 'offline' });
 
-      const message = await roomsService.sendMessage(sender.id, room.id, { content: 'offline' });
+        expect(message.content).toBe('offline');
+        expect(await prisma.message.findUnique({ where: { id: message.id } })).not.toBeNull();
+        await waitFor(() => publisher.stats.skipped === before.skipped + 1);
+      } finally {
+        restore();
+      }
+    });
+  });
 
-      expect(message.content).toBe('offline');
-      expect(await prisma.message.findUnique({ where: { id: message.id } })).not.toBeNull();
-      await waitFor(() => publisher.stats.skipped === before.skipped + 1);
+  describe('markRead (message.read event)', () => {
+    let listener: EventListener;
+
+    beforeEach(async () => {
+      await resetExchange();
+      await new Promise((r) => setTimeout(r, 50));
+      listener = await listenForEvents(['message.read']);
+    });
+
+    afterEach(async () => {
+      await listener.close();
+    });
+
+    async function roomWithMessage() {
+      const sender = await createUser('rd-sender@example.com');
+      const reader = await createUser('rd-reader@example.com');
+      const room = await roomsService.createRoom(sender.id, { name: 'Read' });
+      await roomsService.joinRoom(reader.id, room.id);
+      const message = await roomsService.sendMessage(sender.id, room.id, { content: 'read me' });
+      return { sender, reader, room, message };
+    }
+
+    it('publishes message.read with the message position and returns the receipt', async () => {
+      const { reader, room, message } = await roomWithMessage();
+
+      const receipt = await roomsService.markRead(reader.id, room.id, message.id, 'corr-read');
+
+      expect(receipt).toMatchObject({ roomId: room.id, messageId: message.id });
+      expect(new Date(receipt.readAt).toString()).not.toBe('Invalid Date');
+      await waitFor(() => listener.messages.length === 1);
+      const event = JSON.parse(listener.messages[0].content.toString());
+      expect(event).toMatchObject({
+        type: 'message.read',
+        version: 1,
+        correlationId: 'corr-read',
+        data: {
+          roomId: room.id,
+          userId: reader.id,
+          messageId: message.id,
+          messageCreatedAt: message.createdAt.toISOString(),
+          readAt: receipt.readAt,
+        },
+      });
+      expect(listener.messages[0].fields.routingKey).toBe('message.read');
+    });
+
+    it('throws ForbiddenException for a non-member and publishes nothing', async () => {
+      const { room, message } = await roomWithMessage();
+      const outsider = await createUser('rd-out@example.com');
+
+      await expect(roomsService.markRead(outsider.id, room.id, message.id)).rejects.toThrow(
+        ForbiddenException,
+      );
+      await new Promise((r) => setTimeout(r, 300));
+      expect(listener.messages).toHaveLength(0);
+    });
+
+    it('throws NotFoundException for an unknown message', async () => {
+      const { reader, room } = await roomWithMessage();
+
+      await expect(roomsService.markRead(reader.id, room.id, randomUUID())).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it('throws NotFoundException for a message that belongs to another room', async () => {
+      const { reader, room } = await roomWithMessage();
+      const other = await roomsService.createRoom(reader.id, { name: 'Other' });
+      const foreign = await roomsService.sendMessage(reader.id, other.id, { content: 'elsewhere' });
+
+      await expect(roomsService.markRead(reader.id, room.id, foreign.id)).rejects.toThrow(
+        NotFoundException,
+      );
+      await new Promise((r) => setTimeout(r, 300));
+      expect(listener.messages).toHaveLength(0);
+    });
+
+    it('still succeeds when the broker is unavailable', async () => {
+      const { reader, room, message } = await roomWithMessage();
+      const before = { ...publisher.stats };
+      const restore = simulateBrokerDown(publisher);
+      try {
+        const receipt = await roomsService.markRead(reader.id, room.id, message.id);
+
+        expect(receipt.messageId).toBe(message.id);
+        await waitFor(() => publisher.stats.skipped === before.skipped + 1);
+      } finally {
+        restore();
+      }
     });
   });
 });

@@ -7,7 +7,7 @@ import { REDIS } from '../redis/redis.constants';
 import { CreateRoomDto } from './dto/create-room.dto';
 import { SendMessageDto } from './dto/send-message.dto';
 import { EventPublisher } from '../messaging/event.publisher';
-import { buildMessageCreatedEvent } from '../messaging/events';
+import { buildMessageCreatedEvent, buildMessageReadEvent } from '../messaging/events';
 
 @Injectable()
 export class RoomsService {
@@ -114,6 +114,38 @@ export class RoomsService {
     } catch (err) {
       this.logger.warn(`could not prepare message.created for ${message.id}: ${(err as Error).message}`);
     }
+  }
+
+  /**
+   * "I have read this room up to message X". Chat-service keeps no read state: it validates the
+   * request and emits `message.read`; analytics-service owns the (monotonic) read pointer.
+   * Best-effort publish, same as message.created.
+   */
+  async markRead(
+    userId: string,
+    roomId: string,
+    messageId: string,
+    correlationId?: string,
+  ): Promise<{ roomId: string; messageId: string; readAt: string }> {
+    await this.assertMember(userId, roomId);
+    const message = await this.prisma.message.findFirst({
+      where: { id: messageId, roomId },
+      select: { id: true, createdAt: true },
+    });
+    if (!message) {
+      throw new NotFoundException('Message not found in this room');
+    }
+
+    const readAt = new Date();
+    const event = buildMessageReadEvent({
+      roomId,
+      userId,
+      message,
+      readAt,
+      correlationId: correlationId ?? randomUUID(),
+    });
+    void this.events.publishMessageRead(event);
+    return { roomId, messageId, readAt: readAt.toISOString() };
   }
 
   async getMessages(

@@ -4,6 +4,7 @@ import { JwtOrInternalAuthGuard } from '../auth/jwt-or-internal-auth.guard';
 import { RoomsService } from './rooms.service';
 import { CreateRoomDto } from './dto/create-room.dto';
 import { SendMessageDto } from './dto/send-message.dto';
+import { MarkReadDto } from './dto/mark-read.dto';
 import { sanitizeCorrelationId } from '../messaging/correlation';
 
 @Controller('rooms')
@@ -49,5 +50,21 @@ export class RoomsController {
     @Headers('x-correlation-id') correlationId?: string,
   ) {
     return this.roomsService.sendMessage(req.user.id, roomId, dto, sanitizeCorrelationId(correlationId));
+  }
+
+  @Post(':roomId/read')
+  @UseGuards(JwtAuthGuard)
+  markRead(
+    @Req() req: { user: { id: string } },
+    @Param('roomId') roomId: string,
+    @Body() dto: MarkReadDto,
+    @Headers('x-correlation-id') correlationId?: string,
+  ) {
+    return this.roomsService.markRead(
+      req.user.id,
+      roomId,
+      dto.messageId,
+      sanitizeCorrelationId(correlationId),
+    );
   }
 }

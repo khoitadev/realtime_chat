@@ -191,4 +191,49 @@ describe('POST /rooms/:roomId/messages (HTTP, real guards composed)', () => {
       expect(event.correlationId).toMatch(/^[0-9a-f-]{36}$/);
     });
   });
+
+  describe('POST /rooms/:roomId/read', () => {
+    function postRead(roomId: string, body: unknown, headers: Record<string, string> = {}) {
+      return fetch(`${app.url}/rooms/${roomId}/read`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+      });
+    }
+
+    it('records a read for a member with a real JWT', async () => {
+      const owner = randomUUID();
+      const room = await rooms.createRoom(owner, { name: 'Read room' });
+      const message = await rooms.sendMessage(owner, room.id, { content: 'hi' });
+
+      const res = await postRead(room.id, { messageId: message.id }, {
+        Authorization: `Bearer ${signToken(owner)}`,
+      });
+
+      expect(res.status).toBe(201);
+      expect(await res.json()).toMatchObject({ roomId: room.id, messageId: message.id });
+    });
+
+    it('rejects a body without messageId with 400', async () => {
+      const owner = randomUUID();
+      const room = await rooms.createRoom(owner, { name: 'Bad body' });
+
+      const res = await postRead(room.id, {}, { Authorization: `Bearer ${signToken(owner)}` });
+
+      expect(res.status).toBe(400);
+    });
+
+    it('requires a real JWT: internal headers are not accepted', async () => {
+      const owner = randomUUID();
+      const room = await rooms.createRoom(owner, { name: 'JWT only' });
+      const message = await rooms.sendMessage(owner, room.id, { content: 'hi' });
+
+      const res = await postRead(room.id, { messageId: message.id }, {
+        'x-internal-secret': 'test-internal-secret',
+        'x-internal-user-id': owner,
+      });
+
+      expect(res.status).toBe(401);
+    });
+  });
 });
