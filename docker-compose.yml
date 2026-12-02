@@ -40,6 +40,26 @@ services:
       - "5436:5432"
     volumes:
       - pgdata_auth_test:/var/lib/postgresql/data
+  postgres-analytics-dev:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: analytics_dev
+    ports:
+      - "5437:5432"
+    volumes:
+      - pgdata_analytics_dev:/var/lib/postgresql/data
+  postgres-analytics-test:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: analytics_test
+    ports:
+      - "5438:5432"
+    volumes:
+      - pgdata_analytics_test:/var/lib/postgresql/data
   redis:
     image: redis:7-alpine
     ports:
@@ -63,3 +83,5 @@ volumes:
   pgdata_test:
   pgdata_auth_dev:
   pgdata_auth_test:
+  pgdata_analytics_dev:
+  pgdata_analytics_test:

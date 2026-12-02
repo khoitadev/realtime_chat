@@ -13,7 +13,7 @@ if ! pg_isready -q -p "$PG_PORT"; then
 fi
 
 su postgres -c "psql -p $PG_PORT -qtc \"ALTER USER postgres PASSWORD 'postgres'\"" >/dev/null
-for db in chat_dev chat_test auth_dev auth_test; do
+for db in chat_dev chat_test auth_dev auth_test analytics_dev analytics_test; do
   su postgres -c "psql -p $PG_PORT -tAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 \
     || su postgres -c "createdb -p $PG_PORT $db"
 done
@@ -48,6 +48,14 @@ if [ ! -f "$ROOT/notification-service/.env.test" ]; then
   cat > "$ROOT/notification-service/.env.test" <<ENV
 AMQP_URL="amqp://chat:chat@localhost:5672/chat_test"
 REDIS_URL="redis://localhost:${REDIS_PORT}/2"
+ENV
+fi
+
+if [ ! -f "$ROOT/analytics-service/.env.test" ]; then
+  cat > "$ROOT/analytics-service/.env.test" <<ENV
+DATABASE_URL="postgresql://postgres:postgres@localhost:${PG_PORT}/analytics_test"
+AMQP_URL="amqp://chat:chat@localhost:5672/chat_test"
+INTERNAL_SECRET="test-internal-secret"
 ENV
 fi
 
