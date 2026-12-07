@@ -321,6 +321,35 @@ describe('RoomsService', () => {
         expect(dataKeys).toEqual([`chat:msgs:${room.id}:v0:first:20`]);
       });
 
+      it('getMessages falls back to the DB page when only get fails', async () => {
+        const user = await createUser('getfail@example.com');
+        const room = await roomsService.createRoom(user.id, { name: 'GetFail' });
+        await seedMessages(room.id, user.id, 2, Date.now() - 60_000);
+        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+        const spy = jest.spyOn(redisClient, 'get').mockRejectedValue(new Error('boom'));
+        try {
+          const page = await roomsService.getMessages(user.id, room.id);
+          expect(page.items.map((m) => m.content)).toEqual(['message-0', 'message-1']);
+        } finally {
+          spy.mockRestore();
+          warn.mockRestore();
+        }
+      });
+
+      it('sendMessage still succeeds when only incr fails', async () => {
+        const user = await createUser('incrfail@example.com');
+        const room = await roomsService.createRoom(user.id, { name: 'IncrFail' });
+        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+        const spy = jest.spyOn(redisClient, 'incr').mockRejectedValue(new Error('boom'));
+        try {
+          const sent = await roomsService.sendMessage(user.id, room.id, { content: 'ok' });
+          expect(sent.content).toBe('ok');
+        } finally {
+          spy.mockRestore();
+          warn.mockRestore();
+        }
+      });
+
       it('keeps getMessages and sendMessage working when Redis commands fail', async () => {
         const user = await createUser('cachefail@example.com');
         const room = await roomsService.createRoom(user.id, { name: 'Down' });
@@ -328,7 +357,7 @@ describe('RoomsService', () => {
         const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
 
         const reject = () => Promise.reject(new Error('redis down'));
-        const spies = (['get', 'incr', 'set', 'expire'] as const).map((cmd) =>
+        const spies = (['get', 'incr', 'set', 'expire', 'publish'] as const).map((cmd) =>
           jest.spyOn(redisClient, cmd).mockImplementation(reject as never),
         );
         try {
@@ -336,6 +365,8 @@ describe('RoomsService', () => {
           expect(before.items).toHaveLength(2);
 
           const sent = await roomsService.sendMessage(user.id, room.id, { content: 'still ok' });
+          expect(sent.content).toBe('still ok');
+          expect(await prisma.message.findUnique({ where: { id: sent.id } })).not.toBeNull();
           const after = await roomsService.getMessages(user.id, room.id);
           expect(after.items[after.items.length - 1].id).toBe(sent.id);
         } finally {

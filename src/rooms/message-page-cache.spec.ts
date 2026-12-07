@@ -1,7 +1,8 @@
 import { randomUUID } from 'crypto';
+import { Logger } from '@nestjs/common';
 import Redis from 'ioredis';
 import { cleanRedis } from '../../test/redis-cleanup';
-import { MessagePage, MessagePageCache } from './message-page-cache';
+import { CACHE_REDIS_TIMEOUT_MS, MessagePage, MessagePageCache } from './message-page-cache';
 
 function pageOf(content: string): MessagePage {
   return {
@@ -118,6 +119,86 @@ describe('MessagePageCache', () => {
       if (!('miss' in result)) throw new Error('expected miss');
       await expect(broken.store(result.miss, pageOf('x'))).resolves.toBeUndefined();
       await expect(broken.invalidate('room')).resolves.toBeUndefined();
+    });
+  });
+
+  describe('single failing command (real Redis)', () => {
+    let warn: jest.SpyInstance;
+    beforeEach(() => {
+      warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    });
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('get failing: lookup returns a miss and store is a no-op', async () => {
+      const roomId = randomUUID();
+      jest.spyOn(redis, 'get').mockRejectedValue(new Error('boom'));
+      const result = await cache.lookup(roomId, 20);
+      if (!('miss' in result)) throw new Error('expected miss');
+      await cache.store(result.miss, pageOf('x'));
+      jest.restoreAllMocks();
+      expect(await redis.keys(`chat:msgs:${roomId}:*`)).toEqual([]);
+      expect(warn).toHaveBeenCalled();
+    });
+
+    it('set failing: store does not throw and the next lookup misses', async () => {
+      const roomId = randomUUID();
+      const first = await cache.lookup(roomId, 20);
+      if (!('miss' in first)) throw new Error('expected miss');
+      jest.spyOn(redis, 'set').mockRejectedValue(new Error('boom'));
+      await expect(cache.store(first.miss, pageOf('x'))).resolves.toBeUndefined();
+      jest.restoreAllMocks();
+      expect(await cache.lookup(roomId, 20)).toHaveProperty('miss');
+    });
+
+    it('incr failing: invalidate does not throw and the version is unchanged', async () => {
+      const roomId = randomUUID();
+      jest.spyOn(redis, 'incr').mockRejectedValue(new Error('boom'));
+      await expect(cache.invalidate(roomId)).resolves.toBeUndefined();
+      jest.restoreAllMocks();
+      expect(await redis.get(`chat:msgs:ver:${roomId}`)).toBeNull();
+    });
+
+    it('expire failing: invalidate does not throw and the version WAS bumped', async () => {
+      const roomId = randomUUID();
+      const reader = await cache.lookup(roomId, 20);
+      if (!('miss' in reader)) throw new Error('expected miss');
+      jest.spyOn(redis, 'expire').mockRejectedValue(new Error('boom'));
+      await expect(cache.invalidate(roomId)).resolves.toBeUndefined();
+      jest.restoreAllMocks();
+      expect(await redis.get(`chat:msgs:ver:${roomId}`)).toBe('1');
+      await cache.store(reader.miss, pageOf('stale'));
+      expect(await cache.lookup(roomId, 20)).toHaveProperty('miss');
+    });
+  });
+
+  describe('hung Redis', () => {
+    beforeEach(() => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    });
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+    const never = () => new Promise<never>(() => undefined);
+
+    it('exports a 250 ms timeout', () => {
+      expect(CACHE_REDIS_TIMEOUT_MS).toBe(250);
+    });
+
+    it('lookup resolves to a miss quickly when get never resolves', async () => {
+      const hung = new MessagePageCache({ get: never } as unknown as Redis);
+      const started = Date.now();
+      const result = await hung.lookup('room', 20);
+      expect(Date.now() - started).toBeLessThan(1000);
+      expect(result).toHaveProperty('miss');
+    });
+
+    it('invalidate resolves quickly when incr never resolves', async () => {
+      const hung = new MessagePageCache({ incr: never, expire: never } as unknown as Redis);
+      const started = Date.now();
+      await expect(hung.invalidate('room')).resolves.toBeUndefined();
+      expect(Date.now() - started).toBeLessThan(1000);
     });
   });
 });

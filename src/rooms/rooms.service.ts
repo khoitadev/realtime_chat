@@ -92,7 +92,11 @@ export class RoomsService {
       data: { roomId, senderId: userId, content: dto.content },
     });
     await this.pageCache.invalidate(roomId);
-    await this.redis.publish('chat:message:new', JSON.stringify({ roomId, message }));
+    try {
+      await this.redis.publish('chat:message:new', JSON.stringify({ roomId, message }));
+    } catch (err) {
+      this.logger.warn(`could not publish chat:message:new for room ${roomId}: ${(err as Error).message}`);
+    }
     await this.announceMessageCreated(message, correlationId);
     return message;
   }

@@ -8,6 +8,9 @@ export type MessagePage = { items: Message[]; nextCursor: string | null };
 /** Opaque handle from a cache miss; carries the versioned key the page must be stored under. */
 export type CacheTicket = { readonly key: string | null };
 
+/** Upper bound on any single cache Redis call, so a dead or hung Redis never stalls requests. */
+export const CACHE_REDIS_TIMEOUT_MS = 250;
+
 const PAGE_TTL_SECONDS = 60;
 const VERSION_TTL_SECONDS = 24 * 60 * 60;
 
@@ -23,15 +26,30 @@ export class MessagePageCache {
 
   constructor(@Inject(REDIS) private readonly redis: Redis) {}
 
+  private async withTimeout<T>(call: Promise<T>): Promise<T> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`redis call timed out after ${CACHE_REDIS_TIMEOUT_MS}ms`)),
+        CACHE_REDIS_TIMEOUT_MS,
+      );
+    });
+    try {
+      return await Promise.race([call, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private versionKey(roomId: string): string {
     return `chat:msgs:ver:${roomId}`;
   }
 
   async lookup(roomId: string, limit: number): Promise<{ hit: MessagePage } | { miss: CacheTicket }> {
     try {
-      const version = (await this.redis.get(this.versionKey(roomId))) ?? '0';
+      const version = (await this.withTimeout(this.redis.get(this.versionKey(roomId)))) ?? '0';
       const key = `chat:msgs:${roomId}:v${version}:first:${limit}`;
-      const raw = await this.redis.get(key);
+      const raw = await this.withTimeout(this.redis.get(key));
       if (raw !== null) {
         return { hit: JSON.parse(raw) as MessagePage };
       }
@@ -45,18 +63,24 @@ export class MessagePageCache {
   async store(ticket: CacheTicket, page: MessagePage): Promise<void> {
     if (ticket.key === null) return;
     try {
-      await this.redis.set(ticket.key, JSON.stringify(page), 'EX', PAGE_TTL_SECONDS);
+      await this.withTimeout(
+        this.redis.set(ticket.key, JSON.stringify(page), 'EX', PAGE_TTL_SECONDS),
+      );
     } catch (err) {
       this.logger.warn(`cache store failed for ${ticket.key}: ${(err as Error).message}`);
     }
   }
 
+  /**
+   * If INCR fails (or times out) the page may be stale for up to the 60 s data-key TTL, which is
+   * the upper bound of staleness; the failure is logged and deliberately not retried.
+   */
   async invalidate(roomId: string): Promise<void> {
     const key = this.versionKey(roomId);
     try {
-      await this.redis.incr(key);
+      await this.withTimeout(this.redis.incr(key));
       // Data keys live 60s, so a version key that expires and restarts at 0 cannot resurrect one.
-      await this.redis.expire(key, VERSION_TTL_SECONDS);
+      await this.withTimeout(this.redis.expire(key, VERSION_TTL_SECONDS));
     } catch (err) {
       this.logger.warn(`cache invalidate failed for room ${roomId}: ${(err as Error).message}`);
     }
