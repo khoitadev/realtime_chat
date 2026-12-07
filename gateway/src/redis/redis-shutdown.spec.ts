@@ -5,6 +5,11 @@ import { AppModule } from '../app.module';
 import { REDIS } from './redis.constants';
 import { RedisIoAdapter } from './redis-io.adapter';
 import { TcpRelay, tcpRelay } from '../../test/tcp-faults';
+import { AddressInfo } from 'net';
+import { randomUUID } from 'crypto';
+import { io, Socket as ClientSocket } from 'socket.io-client';
+import { WsTicketService } from '../realtime/ws-ticket.service';
+import { PresenceService } from '../realtime/presence.service';
 
 /**
  * The whole gateway, wired like main.ts (Socket.IO Redis adapter with its own pub/sub connections,
@@ -57,5 +62,34 @@ describe('gateway shutdown with every Redis connection (shared, subscriber, adap
     relay.freeze();
 
     await closeWithin(7000);
+  }, 20000);
+
+  it('closes within the bound after Redis hangs while a socket is connected (presence cleanup)', async () => {
+    const userId = randomUUID();
+    const ticket = await app!.get(WsTicketService).issue(userId);
+    const port = (app!.getHttpServer().address() as AddressInfo).port;
+    const socket: ClientSocket = await new Promise((resolve, reject) => {
+      const s = io(`http://127.0.0.1:${port}`, {
+        auth: { ticket },
+        transports: ['websocket'],
+        reconnection: false,
+        forceNew: true,
+      });
+      s.on('connect', () => resolve(s));
+      s.on('connect_error', reject);
+    });
+    try {
+      const presence = app!.get(PresenceService);
+      const deadline = Date.now() + 5000;
+      while (!(await presence.isOnline(userId))) {
+        if (Date.now() > deadline) throw new Error('socket never registered presence');
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      relay.freeze(); // the presence cleanup on shutdown now writes to a Redis that never answers
+
+      await closeWithin(7000);
+    } finally {
+      socket.disconnect();
+    }
   }, 20000);
 });
