@@ -26,22 +26,45 @@ export default function RegisterPage() {
   }
 
   return (
-    <form onSubmit={handleSubmit}>
-      <h1>Register</h1>
-      {error && <p style={{ color: 'red' }}>{error}</p>}
-      <input placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
-      <input
-        placeholder="Display name"
-        value={displayName}
-        onChange={(e) => setDisplayName(e.target.value)}
-      />
-      <input
-        placeholder="Password"
-        type="password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-      />
-      <button type="submit">Register</button>
-    </form>
+    <div className="auth-shell">
+      <div className="auth-wordmark">Realtime Chat</div>
+      <div className="auth-card">
+        <h1>Register</h1>
+        <form className="auth-form" onSubmit={handleSubmit}>
+          {error && <p className="error-banner">{error}</p>}
+          <label className="field">
+            <span>Email</span>
+            <input
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>Display name</span>
+            <input
+              placeholder="Display name"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>Password</span>
+            <input
+              placeholder="Password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          <button className="btn-primary" type="submit">
+            Register
+          </button>
+        </form>
+        <p className="auth-secondary">
+          Already have an account? <a href="/login">Login</a>
+        </p>
+      </div>
+    </div>
   );
 }

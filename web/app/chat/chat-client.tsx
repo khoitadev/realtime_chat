@@ -131,41 +131,91 @@ export function ChatClient({ initialRooms }: { initialRooms: Room[] }) {
     });
   }
 
+  function handleDraftKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Enter') {
+      sendMessage();
+    }
+  }
+
+  const activeRoom = rooms.find((room) => room.id === activeRoomId) ?? null;
+
   return (
-    <div style={{ display: 'flex', gap: '2rem' }}>
-      <aside>
-        <h2>Rooms</h2>
-        <ul>
+    <div className="chat-shell">
+      <aside className="sidebar">
+        <div className="sidebar-title">Realtime Chat</div>
+        <ul className="room-list">
           {rooms.map((room) => (
             <li key={room.id}>
-              <button onClick={() => selectRoom(room.id)}>{room.name}</button>
+              <button
+                className={
+                  room.id === activeRoomId ? 'room-item room-item--active' : 'room-item'
+                }
+                onClick={() => selectRoom(room.id)}
+              >
+                {room.name}
+              </button>
             </li>
           ))}
         </ul>
-        <input
-          value={newRoomName}
-          onChange={(e) => setNewRoomName(e.target.value)}
-          placeholder="New room name"
-        />
-        <button onClick={createRoom}>Create room</button>
-        <input
-          value={joinRoomId}
-          onChange={(e) => setJoinRoomId(e.target.value)}
-          placeholder="Room id to join"
-        />
-        <button onClick={joinRoom}>Join room</button>
+        <div className="sidebar-actions">
+          <div className="sidebar-action-group">
+            <input
+              value={newRoomName}
+              onChange={(e) => setNewRoomName(e.target.value)}
+              placeholder="New room name"
+            />
+            <button className="btn-secondary" onClick={createRoom}>
+              Create
+            </button>
+          </div>
+          <div className="sidebar-action-group">
+            <input
+              value={joinRoomId}
+              onChange={(e) => setJoinRoomId(e.target.value)}
+              placeholder="Room id to join"
+            />
+            <button className="btn-secondary" onClick={joinRoom}>
+              Join
+            </button>
+          </div>
+        </div>
       </aside>
-      <main>
-        <ul>
-          {messages.map((m) => (
-            <li key={m.id}>{m.content}</li>
-          ))}
-        </ul>
-        {activeRoomId && <p>Online now: {onlineUserIds.length}</p>}
+      <main className="main-column">
+        <header className="chat-header">
+          {activeRoom ? (
+            <span className="chat-header-title">{activeRoom.name}</span>
+          ) : (
+            <span className="chat-header-title chat-header-title--muted">Select a room</span>
+          )}
+          {activeRoomId && (
+            <span className="presence-pill">
+              <span className="presence-dot" />
+              Online now: {onlineUserIds.length}
+            </span>
+          )}
+        </header>
+        {activeRoomId ? (
+          <div className="message-list">
+            {messages.map((m) => (
+              <div className="message-row" key={m.id}>
+                <span className="avatar">{m.senderId.charAt(0)}</span>
+                <span className="message-content">{m.content}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="empty-state">Select a room to start chatting</div>
+        )}
         {activeRoomId && (
-          <div>
-            <input value={draft} onChange={(e) => setDraft(e.target.value)} />
-            <button onClick={sendMessage}>Send</button>
+          <div className="composer">
+            <input
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={handleDraftKeyDown}
+            />
+            <button className="btn-send" onClick={sendMessage}>
+              Send
+            </button>
           </div>
         )}
       </main>

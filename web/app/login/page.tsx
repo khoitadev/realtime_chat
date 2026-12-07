@@ -25,20 +25,37 @@ export default function LoginPage() {
   }
 
   return (
-    <form onSubmit={handleSubmit}>
-      <h1>Login</h1>
-      {error && <p style={{ color: 'red' }}>{error}</p>}
-      <input placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
-      <input
-        placeholder="Password"
-        type="password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-      />
-      <button type="submit">Login</button>
-      <p>
-        No account? <a href="/register">Register</a>
-      </p>
-    </form>
+    <div className="auth-shell">
+      <div className="auth-wordmark">Realtime Chat</div>
+      <div className="auth-card">
+        <h1>Login</h1>
+        <form className="auth-form" onSubmit={handleSubmit}>
+          {error && <p className="error-banner">{error}</p>}
+          <label className="field">
+            <span>Email</span>
+            <input
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>Password</span>
+            <input
+              placeholder="Password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          <button className="btn-primary" type="submit">
+            Login
+          </button>
+        </form>
+        <p className="auth-secondary">
+          No account? <a href="/register">Register</a>
+        </p>
+      </div>
+    </div>
   );
 }
