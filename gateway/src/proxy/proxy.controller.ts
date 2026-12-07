@@ -1,4 +1,4 @@
-import { All, Controller, Req, Res } from '@nestjs/common';
+import { All, Controller, Get, Req, Res } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { Request, Response } from 'express';
 import { firstValueFrom } from 'rxjs';
@@ -12,6 +12,12 @@ export class ProxyController {
   @All('auth/*')
   proxyAuth(@Req() req: Request, @Res() res: Response) {
     return this.forward(req, res, process.env.AUTH_SERVICE_URL ?? 'http://localhost:3010');
+  }
+
+  // Must stay above proxyRooms: Nest matches routes in declaration order.
+  @Get('rooms/:roomId/search')
+  proxySearch(@Req() req: Request, @Res() res: Response) {
+    return this.forward(req, res, process.env.SEARCH_SERVICE_URL ?? 'http://localhost:3040');
   }
 
   @All(['rooms', 'rooms/*'])
