@@ -13,6 +13,9 @@ import { WsTicketService } from './ws-ticket.service';
 import { PRESENCE_OPTIONS, PresenceOptions, PresenceService } from './presence.service';
 import { InternalChatClient } from './internal-chat.client';
 
+/** Upper bound for the presence cleanup of connected sockets during shutdown. */
+export const PRESENCE_CLEANUP_TIMEOUT_MS = 2000;
+
 interface AckResponse {
   success: boolean;
   error?: string;
@@ -79,7 +82,23 @@ export class EventsGateway implements OnGatewayInit, OnModuleDestroy {
   async onModuleDestroy(): Promise<void> {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     const local = [...(this.server?.sockets?.sockets.values() ?? [])];
-    await Promise.all(local.map((s) => this.handleDisconnect(s)));
+    // Bounded: on a Redis that accepts commands but never answers, the presence commands never
+    // settle and would hold shutdown forever (the Redis clients are only closed after this hook).
+    // Presence keys left behind expire on their own TTL.
+    let timer: NodeJS.Timeout | undefined;
+    const timedOut = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), PRESENCE_CLEANUP_TIMEOUT_MS);
+    });
+    const done = await Promise.race([
+      Promise.all(local.map((s) => this.handleDisconnect(s))).then(() => true),
+      timedOut,
+    ]);
+    clearTimeout(timer);
+    if (!done) {
+      this.logger.warn(
+        `presence cleanup of ${local.length} socket(s) did not finish within ${PRESENCE_CLEANUP_TIMEOUT_MS} ms; shutting down anyway`,
+      );
+    }
   }
 
   private async handleConnection(client: Socket): Promise<void> {

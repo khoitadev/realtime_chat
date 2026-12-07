@@ -183,7 +183,7 @@ describe('NotificationConsumer', () => {
     expect((await h.counts())['notifications.work']).toBe(0);
   });
 
-  it('acknowledges an event with no recipients without calling the webhook', async () => {
+  it('acks an event with empty recipientIds and delivers nothing', async () => {
     h = await createHarness();
 
     await h.publish(makeEvent({ recipientIds: [] }));

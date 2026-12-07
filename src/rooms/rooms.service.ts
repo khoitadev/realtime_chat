@@ -7,6 +7,7 @@ import { REDIS } from '../redis/redis.constants';
 import { CreateRoomDto } from './dto/create-room.dto';
 import { SendMessageDto } from './dto/send-message.dto';
 import { EventPublisher } from '../messaging/event.publisher';
+import { MessagePageCache } from './message-page-cache';
 import { buildMessageCreatedEvent, buildMessageReadEvent } from '../messaging/events';
 
 @Injectable()
@@ -17,6 +18,7 @@ export class RoomsService {
     private readonly prisma: PrismaService,
     @Inject(REDIS) private readonly redis: Redis,
     private readonly events: EventPublisher,
+    private readonly pageCache: MessagePageCache,
   ) {}
 
   async createRoom(userId: string, dto: CreateRoomDto): Promise<Room> {
@@ -89,7 +91,12 @@ export class RoomsService {
     const message = await this.prisma.message.create({
       data: { roomId, senderId: userId, content: dto.content },
     });
-    await this.redis.publish('chat:message:new', JSON.stringify({ roomId, message }));
+    await this.pageCache.invalidate(roomId);
+    try {
+      await this.redis.publish('chat:message:new', JSON.stringify({ roomId, message }));
+    } catch (err) {
+      this.logger.warn(`could not publish chat:message:new for room ${roomId}: ${(err as Error).message}`);
+    }
     await this.announceMessageCreated(message, correlationId);
     return message;
   }
@@ -103,7 +110,6 @@ export class RoomsService {
     try {
       const memberIds = await this.listMemberIds(message.roomId);
       const recipientIds = memberIds.filter((id) => id !== message.senderId);
-      if (recipientIds.length === 0) return;
 
       const event = buildMessageCreatedEvent({
         message,
@@ -156,6 +162,30 @@ export class RoomsService {
   ): Promise<{ items: Message[]; nextCursor: string | null }> {
     await this.assertMember(userId, roomId);
 
+    const cacheable = !cursor && Number.isInteger(limit) && limit >= 1 && limit <= 50;
+    if (!cacheable) {
+      return this.queryMessages(roomId, cursor, limit);
+    }
+
+    // On both the hit and the miss path the returned page is the JSON round-tripped copy, so
+    // createdAt is a string at runtime although typed Message[]; the only caller
+    // (rooms.controller.ts) serialises it straight to HTTP.
+    const cached = await this.pageCache.lookup(roomId, limit);
+    if ('hit' in cached) {
+      return cached.hit;
+    }
+    const page = await this.queryMessages(roomId, cursor, limit);
+    // Round-trip through JSON so a hit and a miss return identical bodies (dates as strings).
+    const plain = JSON.parse(JSON.stringify(page)) as typeof page;
+    await this.pageCache.store(cached.miss, plain);
+    return plain;
+  }
+
+  private async queryMessages(
+    roomId: string,
+    cursor: string | undefined,
+    limit: number,
+  ): Promise<{ items: Message[]; nextCursor: string | null }> {
     const where: {
       roomId: string;
       OR?: Array<{ createdAt: { lt: Date } } | { createdAt: Date; id: { lt: string } }>;

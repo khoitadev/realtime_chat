@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from 'child_process';
 import { createHarness, Harness, makeEvent, waitFor } from '../../test/harness';
 import { BrokerService } from '../broker/broker.service';
+import { NotificationConsumer } from './notification.consumer';
 import { withChannel } from '../../test/broker';
 
 const hasRabbitmqctl = spawnSync('rabbitmqctl', ['--version']).status === 0;
@@ -74,5 +75,21 @@ describe('notification-service lifecycle', () => {
     expect(broker.isReady()).toBe(false);
 
     await h.closeApp(); // must not hang or throw
+  });
+
+  it('isConsuming follows the connection: true, false after the connection drops, true again after reconnect', async () => {
+    h = await createHarness({ reconnectDelayMs: 1500 });
+    const consumer = h.moduleRef.get(NotificationConsumer);
+    const broker = h.moduleRef.get(BrokerService);
+
+    await waitFor(() => consumer.isConsuming());
+    expect(consumer.isConsuming()).toBe(true);
+
+    await broker.restart();
+    await waitFor(() => !consumer.isConsuming());
+    expect(consumer.isConsuming()).toBe(false);
+
+    await waitFor(() => consumer.isConsuming());
+    expect(consumer.isConsuming()).toBe(true);
   });
 });

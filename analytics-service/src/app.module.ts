@@ -1,15 +1,14 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from './config.module';
 import { PrismaModule } from './prisma/prisma.module';
-import { AnalyticsRepository } from './analytics/analytics.repository';
-import { BrokerService } from './broker/broker.service';
-import { AnalyticsConsumer } from './consumer/analytics.consumer';
+import { ConsumerModule } from './consumer/consumer.module';
+import { HealthModule } from './health/health.module';
 import { StatsController } from './stats/stats.controller';
 import { InternalSecretGuard } from './stats/internal-secret.guard';
 
 @Module({
-  imports: [ConfigModule, PrismaModule],
+  imports: [ConfigModule, PrismaModule, ConsumerModule, HealthModule],
   controllers: [StatsController],
-  providers: [AnalyticsRepository, BrokerService, AnalyticsConsumer, InternalSecretGuard],
+  providers: [InternalSecretGuard],
 })
 export class AppModule {}

@@ -11,6 +11,8 @@ export interface MessageCreatedEvent {
     roomId: string;
     senderId: string;
     preview: string;
+    /** The message text, cut at CONTENT_CHARS code points. Lets search-service index without a lookup. */
+    content: string;
     recipientIds: string[];
     /** When the message was stored (ISO). Lets consumers order messages without a lookup. */
     createdAt: string;
@@ -38,6 +40,12 @@ export interface MessageReadEvent {
 export type ChatEvent = MessageCreatedEvent | MessageReadEvent;
 
 const PREVIEW_CHARS = 100;
+const CONTENT_CHARS = 4000;
+
+/** Code points, not UTF-16 units: never cut a surrogate pair in half. */
+function cutCodePoints(text: string, max: number): string {
+  return Array.from(text).slice(0, max).join('');
+}
 
 export function buildMessageCreatedEvent(input: {
   message: { id: string; roomId: string; senderId: string; content: string; createdAt: Date };
@@ -55,8 +63,8 @@ export function buildMessageCreatedEvent(input: {
       messageId: message.id,
       roomId: message.roomId,
       senderId: message.senderId,
-      // Code points, not UTF-16 units: never cut a surrogate pair in half.
-      preview: Array.from(message.content).slice(0, PREVIEW_CHARS).join(''),
+      preview: cutCodePoints(message.content, PREVIEW_CHARS),
+      content: cutCodePoints(message.content, CONTENT_CHARS),
       recipientIds,
       createdAt: message.createdAt.toISOString(),
     },

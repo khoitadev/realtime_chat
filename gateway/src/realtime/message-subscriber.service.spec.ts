@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { Test } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, Logger } from '@nestjs/common';
 import { AddressInfo } from 'net';
 import Redis from 'ioredis';
 import { io, Socket as ClientSocket } from 'socket.io-client';
@@ -13,6 +13,9 @@ import { PRESENCE_OPTIONS, DEFAULT_PRESENCE_OPTIONS, PresenceService } from './p
 import { InternalChatClient } from './internal-chat.client';
 import { MessageSubscriberService } from './message-subscriber.service';
 import { startChatStub, ChatStub } from '../../test/chat-stub';
+import { closedPort } from '../../test/tcp-faults';
+import { watchRedisErrors } from '../../test/redis-errors';
+import { waitFor } from '../../test/helpers';
 
 describe('MessageSubscriberService', () => {
   let app: INestApplication;
@@ -87,4 +90,26 @@ describe('MessageSubscriberService', () => {
     expect(await received).toEqual(message);
     socket.disconnect();
   });
+});
+
+describe('MessageSubscriberService with Redis unreachable', () => {
+  it("logs its subscriber connection's errors as a deduplicated one-line warn, not as an ioredis unhandled error", async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const redis = new Redis(`redis://127.0.0.1:${await closedPort()}`, { maxRetriesPerRequest: 3 });
+    redis.on('error', () => undefined);
+    const service = new MessageSubscriberService(redis, {} as EventsGateway);
+    try {
+      const errors = watchRedisErrors((service as unknown as { sub: Redis }).sub);
+      await waitFor(() => errors.handled.length + errors.unhandled.length >= 3, 3000);
+
+      expect(errors.unhandled).toEqual([]);
+      const subWarns = warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('ECONNREFUSED'));
+      expect(subWarns).toHaveLength(1);
+      expect(subWarns[0]).not.toMatch(/\n/);
+    } finally {
+      await service.onModuleDestroy();
+      redis.disconnect();
+      warn.mockRestore();
+    }
+  }, 10000);
 });

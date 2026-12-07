@@ -12,6 +12,8 @@ export interface NotificationConfig {
   /** How long `done`/`rejected` idempotency marks are kept (s). */
   doneTtlSec: number;
   reconnectDelayMs: number;
+  /** Port of the health-only HTTP listener (/health/live, /health/ready). */
+  healthPort: number;
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -51,5 +53,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): NotificationCo
     processingTtlMs: positiveInt(env, 'PROCESSING_TTL_MS', 60000),
     doneTtlSec: positiveInt(env, 'DONE_TTL_SEC', 604800),
     reconnectDelayMs: positiveInt(env, 'RECONNECT_DELAY_MS', 1000),
+    healthPort: positiveInt(env, 'HEALTH_PORT', 3050),
   };
 }

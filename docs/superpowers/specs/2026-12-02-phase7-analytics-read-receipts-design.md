@@ -47,7 +47,8 @@ con trỏ để hiển thị; nó **không** dùng để so sánh.
 - Gateway route riêng cho analytics (`/rooms/:id/read` đã đi qua proxy `rooms/*`).
 - `message.created` cho phòng chỉ có 1 người (Phase 6 không publish khi không có
   người nhận → analytics không đếm các message đó; known limitation).
-- Health/readiness, metrics DLQ (Phase 9). Outbox.
+- Health/readiness, metrics DLQ (Phase 9). Outbox. (Phase 9, 2026-12-07: health/readiness đã làm;
+  metrics DLQ và outbox vẫn mở.)
 
 ## Event
 

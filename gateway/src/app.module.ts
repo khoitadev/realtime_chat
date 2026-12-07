@@ -4,6 +4,7 @@ import { HttpModule } from '@nestjs/axios';
 import { PassportModule } from '@nestjs/passport';
 import { RedisModule } from './redis/redis.module';
 import { AuthModule } from './auth/auth.module';
+import { HealthModule } from './health/health.module';
 import { ProxyController } from './proxy/proxy.controller';
 import { WsTicketController } from './realtime/ws-ticket.controller';
 import { WsTicketService } from './realtime/ws-ticket.service';
@@ -23,6 +24,8 @@ import {
     HttpModule,
     PassportModule,
     AuthModule,
+    // /health/* is served by the gateway itself; no proxy route matches it.
+    HealthModule,
   ],
   controllers: [ProxyController, WsTicketController],
   providers: [

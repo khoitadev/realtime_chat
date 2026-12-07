@@ -1,6 +1,8 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import Redis from 'ioredis';
 import { REDIS } from '../redis/redis.constants';
+import { closeRedis } from '../redis/close-redis';
+import { logRedisErrors } from '../redis/redis-error-log';
 import { EventsGateway } from './events.gateway';
 
 const CHANNEL = 'chat:message:new';
@@ -26,7 +28,9 @@ export class MessageSubscriberService implements OnModuleInit, OnModuleDestroy {
   ) {
     // Subscribe mode locks the connection to pub/sub commands only, so this
     // must never be the shared REDIS client used elsewhere for normal commands.
-    this.sub = redis.duplicate();
+    // duplicate() does not copy listeners: without its own 'error' listener ioredis would print
+    // "Unhandled error event" + stack on every failed reconnect.
+    this.sub = logRedisErrors(redis.duplicate(), this.logger, 'Redis (message subscriber)');
   }
 
   async onModuleInit(): Promise<void> {
@@ -42,7 +46,8 @@ export class MessageSubscriberService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.sub.unsubscribe(CHANNEL).catch(() => undefined);
-    await this.sub.quit().catch(() => undefined);
+    // Closing the connection ends the subscription; no UNSUBSCRIBE first, which would wait
+    // forever on a Redis that hangs.
+    await closeRedis(this.sub);
   }
 }

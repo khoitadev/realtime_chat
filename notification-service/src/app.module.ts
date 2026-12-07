@@ -1,13 +1,11 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from './config.module';
 import { RedisModule } from './redis/redis.module';
-import { BrokerService } from './broker/broker.service';
-import { IdempotencyService } from './idempotency/idempotency.service';
-import { WebhookClient } from './delivery/webhook.client';
-import { NotificationConsumer } from './consumer/notification.consumer';
+import { ConsumerModule } from './consumer/consumer.module';
+import { HealthModule } from './health/health.module';
 
+/** No business routes: the only HTTP surface is HealthModule's /health/live and /health/ready. */
 @Module({
-  imports: [ConfigModule, RedisModule],
-  providers: [BrokerService, IdempotencyService, WebhookClient, NotificationConsumer],
+  imports: [ConfigModule, RedisModule, ConsumerModule, HealthModule],
 })
 export class AppModule {}

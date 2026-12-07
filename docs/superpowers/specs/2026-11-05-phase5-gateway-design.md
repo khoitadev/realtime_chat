@@ -51,7 +51,8 @@ service.
 - Rate limiting / circuit breaker cho lời gọi nội bộ gateway→chat-service.
 - Network isolation thật (chặn chat-service không cho gọi trực tiếp từ bên
   ngoài) — Phase 9 (deploy) mới xử lý; ở Phase 5 tất cả vẫn chạy local, mọi
-  port đều mở, `INTERNAL_SECRET` là lớp phòng thủ duy nhất.
+  port đều mở, `INTERNAL_SECRET` là lớp phòng thủ duy nhất. (Phase 9, 2026-12-07: deploy bị
+  hoãn nên chưa có network isolation; vẫn mở.)
 - Đổi cơ chế presence broadcast cross-instance (vẫn dùng
   `@socket.io/redis-adapter` có sẵn từ Phase 3, không đổi sang pub/sub thủ
   công như message — chỉ `message:new` mới cần pub/sub mới, vì đây là
@@ -371,13 +372,13 @@ smoke test), bootstrap `main.ts` của gateway.
 ## Rủi ro và đánh đổi
 
 - **`INTERNAL_SECRET` là lớp phòng thủ duy nhất** cho API nội bộ ở Phase 5 —
-  chưa có network isolation thật (Phase 9). Nếu secret lộ, bất kỳ ai gọi được
+  chưa có network isolation thật (Phase 9; Phase 9 hoãn deploy nên vẫn mở). Nếu secret lộ, bất kỳ ai gọi được
   chat-service đều giả danh được user bất kỳ qua `JwtOrInternalAuthGuard`.
 - **Gateway là single point of failure mới** — toàn bộ traffic (kể cả REST)
   giờ qua 1 process. Chưa có retry/circuit breaker khi `auth-service` hoặc
   chat-service down giữa lúc proxy (lỗi sẽ trả nguyên status/lỗi từ
   `axios`/`HttpService`, chưa xử lý đẹp — chấp nhận ở Phase 5, có thể cải
-  thiện ở Phase 9 cross-cutting).
+  thiện ở Phase 9 cross-cutting). (Phase 9, 2026-12-07: không đổi cách gateway trả lỗi proxy; vẫn mở.)
 - **Độ trễ thêm 1 hop mạng** cho `room:subscribe`/`message:send` (gateway →
   chat-service, thêm round-trip HTTP so với gọi trực tiếp trong process như
   trước) — chấp nhận được ở quy mô học tập/demo.
