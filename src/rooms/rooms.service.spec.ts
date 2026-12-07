@@ -373,14 +373,16 @@ describe('RoomsService', () => {
       expect(event.data.preview).toBe('a'.repeat(100));
     });
 
-    it('publishes nothing when the sender is the only member', async () => {
+    it('publishes message.created with empty recipientIds when the sender is the only member', async () => {
       const sender = await createUser('ev-solo@example.com');
       const room = await roomsService.createRoom(sender.id, { name: 'Solo' });
 
       await roomsService.sendMessage(sender.id, room.id, { content: 'alone' });
 
-      await new Promise((r) => setTimeout(r, 400));
-      expect(listener.messages).toHaveLength(0);
+      await waitFor(() => listener.messages.length === 1);
+      const event = JSON.parse(listener.messages[0].content.toString());
+      expect(event.data.recipientIds).toEqual([]);
+      expect(event.data.content).toBe('alone');
     });
 
     it('does not publish when the sender is not a member (send is rejected)', async () => {

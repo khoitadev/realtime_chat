@@ -103,7 +103,6 @@ export class RoomsService {
     try {
       const memberIds = await this.listMemberIds(message.roomId);
       const recipientIds = memberIds.filter((id) => id !== message.senderId);
-      if (recipientIds.length === 0) return;
 
       const event = buildMessageCreatedEvent({
         message,

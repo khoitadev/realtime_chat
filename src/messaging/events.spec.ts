@@ -16,12 +16,25 @@ describe('buildMessageCreatedEvent', () => {
         roomId: 'r1',
         senderId: 's1',
         preview: 'hello',
+        content: 'hello',
         recipientIds: ['u1', 'u2'],
         createdAt: '2026-12-01T10:00:00.123Z',
       },
     });
     expect(e.eventId).toMatch(/^[0-9a-f-]{36}$/);
     expect(new Date(e.occurredAt).toString()).not.toBe('Invalid Date');
+  });
+
+  it('carries the full content, cut at 4000 code points', () => {
+    const build = (content: string) =>
+      buildMessageCreatedEvent({ message: { ...message, content }, recipientIds: [], correlationId: 'c' });
+
+    expect(build('hello').data.content).toBe('hello');
+    expect(Array.from(build('a'.repeat(5000)).data.content)).toHaveLength(4000);
+
+    const emoji = build('😀'.repeat(4001)).data.content;
+    expect(emoji).toBe('😀'.repeat(4000));
+    expect(emoji).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
   });
 
   it('generates a new eventId every time', () => {
