@@ -21,9 +21,20 @@ usage() {
 }
 [ -n "${REDIS_CONTAINER:-}" ] || { echo "ERROR: REDIS_CONTAINER is not set" >&2; usage; }
 [ -n "${RABBITMQ_CONTAINER:-}" ] || { echo "ERROR: RABBITMQ_CONTAINER is not set" >&2; usage; }
-for c in "$REDIS_CONTAINER" "$RABBITMQ_CONTAINER"; do
-  docker inspect "$c" >/dev/null 2>&1 || { echo "ERROR: container '$c' does not exist" >&2; usage; }
-done
+
+running() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; }
+redis_up() { docker exec "$REDIS_CONTAINER" redis-cli ping 2>/dev/null | grep -q PONG; }
+rabbit_up() { docker exec "$RABBITMQ_CONTAINER" rabbitmq-diagnostics -q check_running >/dev/null 2>&1; }
+# wait_for <seconds> <command...>: poll once per second
+wait_for() { local n="$1"; shift; for _ in $(seq 1 "$n"); do "$@" && return 0; sleep 1; done; return 1; }
+
+# Pre-flight identity check (R12), before the trap is installed and before any fault: the named
+# containers must be running and actually be Redis / RabbitMQ. A typo (e.g. a Postgres container)
+# or a container the user deliberately stopped makes the script refuse to run, touching nothing.
+running "$REDIS_CONTAINER" && redis_up \
+  || { echo "ERROR: REDIS_CONTAINER '$REDIS_CONTAINER' is not a running Redis (docker exec redis-cli ping != PONG)" >&2; usage; }
+running "$RABBITMQ_CONTAINER" && docker exec "$RABBITMQ_CONTAINER" rabbitmq-diagnostics -q ping >/dev/null 2>&1 \
+  || { echo "ERROR: RABBITMQ_CONTAINER '$RABBITMQ_CONTAINER' is not a running RabbitMQ (rabbitmq-diagnostics -q ping failed)" >&2; usage; }
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -43,20 +54,42 @@ export INTERNAL_SECRET=smoke-internal-secret
 CORR=smoke9-corr
 FAIL=0; pids=()
 
-redis_up() { docker exec "$REDIS_CONTAINER" redis-cli ping 2>/dev/null | grep -q PONG; }
-rabbit_up() { docker exec "$RABBITMQ_CONTAINER" rabbitmq-diagnostics -q check_running >/dev/null 2>&1; }
-# wait_for <seconds> <command...>: poll once per second
-wait_for() { local n="$1"; shift; for _ in $(seq 1 "$n"); do "$@" && return 0; sleep 1; done; return 1; }
+FAULT=""   # the container currently stopped (or being stopped) by the fault phase
+
+# ensure_up <container> <check fn>: re-issue docker start on every poll, so a start that raced a
+# still-running docker stop (its CLI killed by Ctrl-C, the daemon finishing it later) is repeated.
+ensure_up() { docker start "$1" >/dev/null 2>&1; "$2"; }
 
 cleanup() {
   set +e
-  # Containers first: whatever happened, the shared infra must come back.
+  # 1. If a docker stop was in flight, let the daemon finish it first (stop grace is 10 s), so it
+  #    cannot undo the start below. Bounded: if the stop never reached the daemon, go on after 15 s.
+  if [ -n "$FAULT" ]; then
+    for _ in $(seq 1 15); do running "$FAULT" || break; sleep 1; done
+  fi
   docker start "$REDIS_CONTAINER" >/dev/null 2>&1
   docker start "$RABBITMQ_CONTAINER" >/dev/null 2>&1
-  for p in "${pids[@]:-}"; do kill -TERM "$p" 2>/dev/null; done
+  # 2. Stop the services: TERM, up to 15 s grace, then KILL, so no child can hang the trap.
+  for p in "${pids[@]:-}"; do [ -n "$p" ] && kill -TERM "$p" 2>/dev/null; done
+  for _ in $(seq 1 15); do
+    alive=0; for p in "${pids[@]:-}"; do [ -n "$p" ] && kill -0 "$p" 2>/dev/null && alive=1; done
+    [ "$alive" = 0 ] && break; sleep 1
+  done
+  for p in "${pids[@]:-}"; do [ -n "$p" ] && kill -KILL "$p" 2>/dev/null; done
   wait 2>/dev/null
-  wait_for 60 redis_up || echo "WARN: $REDIS_CONTAINER did not answer PING after restart" >&2
-  wait_for 90 rabbit_up || echo "WARN: $RABBITMQ_CONTAINER is not running after restart" >&2
+  # 3. The containers must be up (re-starting on every poll) and still up a moment later.
+  local down=""
+  wait_for 60 ensure_up "$REDIS_CONTAINER" redis_up || down+=" $REDIS_CONTAINER"
+  wait_for 90 ensure_up "$RABBITMQ_CONTAINER" rabbit_up || down+=" $RABBITMQ_CONTAINER"
+  if [ -z "$down" ]; then
+    sleep 3
+    redis_up || wait_for 30 ensure_up "$REDIS_CONTAINER" redis_up || down+=" $REDIS_CONTAINER"
+    rabbit_up || wait_for 60 ensure_up "$RABBITMQ_CONTAINER" rabbit_up || down+=" $RABBITMQ_CONTAINER"
+  fi
+  if [ -n "$down" ]; then
+    echo "ERROR: container(s) still down after cleanup:$down -- start them by hand (docker start$down)" >&2
+    exit 1
+  fi
 }
 trap cleanup EXIT
 
@@ -129,26 +162,26 @@ check "notification webhook carries x-correlation-id $CORR" found "$R"
 
 # 3. Fault: Redis down -> chat, gateway, notification not ready; everyone stays live
 FAULT_START=$(date +%s)
-docker stop "$REDIS_CONTAINER" >/dev/null
+FAULT="$REDIS_CONTAINER"; docker stop -t 10 "$REDIS_CONTAINER" >/dev/null
 wait_ready 503 30 chat gateway notification || true
 check_ready 503 "redis down" chat gateway notification
 check_ready 200 "redis down" auth analytics search
 check "gateway ready body names redis down" '{"status":"unavailable","checks":{"redis":"down"}}' "$(curl -s localhost:3020/health/ready)"
 check_live_all "redis down"
 docker start "$REDIS_CONTAINER" >/dev/null
-wait_for 60 redis_up || true
+wait_for 60 redis_up && FAULT="" || true
 wait_ready 200 60 "${ALL[@]}" || true
 check_ready 200 "redis back" "${ALL[@]}"
 check_live_all "redis back"
 
 # 4. Fault: RabbitMQ down -> chat, analytics, search, notification not ready; everyone stays live
-docker stop "$RABBITMQ_CONTAINER" >/dev/null
+FAULT="$RABBITMQ_CONTAINER"; docker stop -t 10 "$RABBITMQ_CONTAINER" >/dev/null
 wait_ready 503 30 chat analytics search notification || true
 check_ready 503 "rabbitmq down" chat analytics search notification
 check_ready 200 "rabbitmq down" auth gateway
 check_live_all "rabbitmq down"
 docker start "$RABBITMQ_CONTAINER" >/dev/null
-wait_for 90 rabbit_up || true
+wait_for 90 rabbit_up && FAULT="" || true
 wait_ready 200 60 "${ALL[@]}" || true
 check_ready 200 "rabbitmq back" "${ALL[@]}"
 check_live_all "rabbitmq back"
