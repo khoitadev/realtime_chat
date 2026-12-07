@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, Logger } from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
@@ -14,7 +14,8 @@ import { io, Socket as ClientSocket } from 'socket.io-client';
 import { RedisModule } from './redis.module';
 import { REDIS } from './redis.constants';
 import { RedisIoAdapter } from './redis-io.adapter';
-import { sleep } from '../../test/helpers';
+import { sleep, waitFor } from '../../test/helpers';
+import { closedPort } from '../../test/tcp-faults';
 
 @WebSocketGateway({ cors: true, transports: ['websocket'] })
 class EchoGateway {
@@ -72,4 +73,35 @@ describe('RedisIoAdapter', () => {
     await instanceA.app.close();
     await instanceB.app.close();
   });
+});
+
+describe('RedisIoAdapter with Redis unreachable', () => {
+  it('logs pub/sub connection errors and failed adapter commands as rate-limited warns', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const consoleWarn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const redis = new Redis(`redis://127.0.0.1:${await closedPort()}`, { maxRetriesPerRequest: 3 });
+    redis.on('error', () => undefined);
+    const moduleRef = await Test.createTestingModule({ providers: [EchoGateway] }).compile();
+    const app = moduleRef.createNestApplication();
+    app.useWebSocketAdapter(new RedisIoAdapter(app, redis));
+    try {
+      await app.init();
+      const warned = () => warn.mock.calls.map((c) => String(c[0]));
+      // The adapter's SUBSCRIBE at start is rejected once maxRetriesPerRequest is exhausted.
+      await waitFor(() => warned().some((m) => m.includes('max retries per request')), 5000);
+
+      const commandWarns = warned().filter((m) => m.includes('max retries per request'));
+      expect(commandWarns).toHaveLength(1); // several rejected commands, same message: logged once
+      expect(warned().filter((m) => m.includes('ECONNREFUSED')).length).toBeGreaterThanOrEqual(1);
+      expect(warned().every((m) => !m.includes('\n'))).toBe(true);
+      // Our listener on pub/sub silences the adapter's own "missing 'error' handler" console line.
+      const missing = consoleWarn.mock.calls.filter((c) => String(c[0]).includes("missing 'error' handler"));
+      expect(missing).toEqual([]);
+    } finally {
+      await app.close();
+      redis.disconnect();
+      warn.mockRestore();
+      consoleWarn.mockRestore();
+    }
+  }, 10000);
 });

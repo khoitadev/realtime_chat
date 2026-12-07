@@ -1,8 +1,10 @@
+import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import Redis from 'ioredis';
 import { RedisModule } from './redis.module';
 import { REDIS } from './redis.constants';
 import { closedPort, hangingServer, TcpFault, tcpRelay } from '../../test/tcp-faults';
+import { watchRedisErrors } from '../../test/redis-errors';
 
 describe('RedisModule', () => {
   it('provides a connected ioredis client and cleans it up on shutdown', async () => {
@@ -64,6 +66,25 @@ describe('RedisModule', () => {
       expect(elapsed).toBeLessThan(ms);
       return elapsed;
     }
+
+    it('logs an unreachable Redis as a deduplicated one-line warn, not as an ioredis unhandled error', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      try {
+        process.env.REDIS_URL = urlOn(await closedPort());
+        const moduleRef = await Test.createTestingModule({ imports: [RedisModule] }).compile();
+        const errors = watchRedisErrors(moduleRef.get<Redis>(REDIS));
+        await waitFor(() => errors.handled.length + errors.unhandled.length >= 3, 3000);
+
+        await moduleRef.close();
+
+        expect(errors.unhandled).toEqual([]);
+        const redisWarns = warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('ECONNREFUSED'));
+        expect(redisWarns).toHaveLength(1); // the repeated message is not logged again
+        expect(redisWarns[0]).not.toMatch(/\n/); // one line, no stack
+      } finally {
+        warn.mockRestore();
+      }
+    }, 10000);
 
     it('Redis unreachable from the start (closed port)', async () => {
       const { moduleRef, redis } = await moduleOn(urlOn(await closedPort()));

@@ -200,15 +200,13 @@ done
 # ALLOWLIST of lines the fault phase legitimately produces (a client losing / failing to reach the
 # stopped Redis or RabbitMQ). The health checks' own "health check <name> failed: ..." lines are WARN
 # and do not contain "error"; the AMQP clients' "AMQP connect failed" / "connection closed" WARNs neither.
-#  1. ioredis, for clients without an 'error' listener, prints the socket error to stderr:
-#       [ioredis] Unhandled error event: Error: connect ECONNREFUSED 127.0.0.1:6379   (also read ECONNRESET,
-#       write EPIPE, connect ETIMEDOUT)
-#  2. ...and, in the gateway's ioredis version, a companion line: missing 'error' handler on this Redis client
-#  3. amqplib connection/channel 'error' events logged by chat-service's publisher while the broker shuts
-#     down (CONNECTION_FORCED / reset / closed socket):  AMQP connection error: ... / AMQP channel error: ...
-ALLOW="\[ioredis\] Unhandled error event: Error: (connect ECONNREFUSED|read ECONNRESET|write EPIPE|connect ETIMEDOUT)"
-ALLOW+="|^missing 'error' handler on this Redis client\$"
-ALLOW+="|AMQP (connection|channel) error: .*(CONNECTION_FORCED|ECONNRESET|ECONNREFUSED|Socket closed|Connection closed)"
+# Every ioredis client (each service's REDIS, the gateway's message subscriber and Socket.IO adapter
+# pub/sub) has an 'error' listener logging a rate-limited "Redis ... connection issue: ..." WARN, so
+# ioredis' "[ioredis] Unhandled error event" and the adapter's "missing 'error' handler" lines must not
+# appear any more and are deliberately not allowlisted.
+#  - amqplib connection/channel 'error' events logged by chat-service's publisher while the broker shuts
+#    down (CONNECTION_FORCED / reset / closed socket):  AMQP connection error: ... / AMQP channel error: ...
+ALLOW="AMQP (connection|channel) error: .*(CONNECTION_FORCED|ECONNRESET|ECONNREFUSED|Socket closed|Connection closed)"
 LOGS=("$TMP"/{auth,chat,gateway,analytics,search,notification}.log)
 UNEXPECTED=""; ALLOWED=0
 for f in "${LOGS[@]}"; do

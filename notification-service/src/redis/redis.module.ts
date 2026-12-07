@@ -1,6 +1,7 @@
-import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
+import { Global, Inject, Logger, Module, OnApplicationShutdown } from '@nestjs/common';
 import Redis from 'ioredis';
 import { closeRedis } from './close-redis';
+import { logRedisErrors } from './redis-error-log';
 import { CONFIG, NotificationConfig } from '../config';
 
 export const REDIS = Symbol('REDIS');
@@ -12,7 +13,10 @@ export const REDIS = Symbol('REDIS');
       provide: REDIS,
       inject: [CONFIG],
       useFactory: (config: NotificationConfig): Redis =>
-        new Redis(config.redisUrl, { maxRetriesPerRequest: 3 }),
+        logRedisErrors(
+          new Redis(config.redisUrl, { maxRetriesPerRequest: 3 }),
+          new Logger(RedisModule.name),
+        ),
     },
   ],
   exports: [REDIS],
