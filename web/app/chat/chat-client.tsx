@@ -15,6 +15,13 @@ interface Message {
   createdAt: string;
 }
 
+const USER_LOOKUP_BATCH = 100; // matches auth-service's GET /auth/users cap
+
+// First user-perceived character (Array.from keeps surrogate pairs such as emoji whole).
+function initialOf(name: string): string {
+  return Array.from(name.trim())[0] ?? '?';
+}
+
 export function ChatClient({ initialRooms }: { initialRooms: Room[] }) {
   const [rooms, setRooms] = useState<Room[]>(initialRooms);
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
@@ -23,8 +30,33 @@ export function ChatClient({ initialRooms }: { initialRooms: Room[] }) {
   const [joinRoomId, setJoinRoomId] = useState('');
   const [draft, setDraft] = useState('');
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
+  const [displayNames, setDisplayNames] = useState<Record<string, string>>({});
+  const [copied, setCopied] = useState(false);
   const socketRef = useRef<Socket | null>(null);
   const activeRoomIdRef = useRef<string | null>(null);
+  // Ids already looked up (or in flight), so each sender is fetched once per page load.
+  // Only refs and functional setState here: the socket handler below calls this from a
+  // closure created on mount.
+  const requestedNamesRef = useRef<Set<string>>(new Set());
+
+  async function loadDisplayNames(senderIds: string[]) {
+    const missing = [...new Set(senderIds)].filter((id) => !requestedNamesRef.current.has(id));
+    if (missing.length === 0) return;
+    missing.forEach((id) => requestedNamesRef.current.add(id));
+    for (let i = 0; i < missing.length; i += USER_LOOKUP_BATCH) {
+      const batch = missing.slice(i, i + USER_LOOKUP_BATCH);
+      const res = await fetch(`/api/users?ids=${encodeURIComponent(batch.join(','))}`);
+      if (!res.ok) {
+        batch.forEach((id) => requestedNamesRef.current.delete(id)); // retry on a later message
+        continue;
+      }
+      const users: { id: string; displayName: string }[] = await res.json();
+      setDisplayNames((prev) => ({
+        ...prev,
+        ...Object.fromEntries(users.map((u) => [u.id, u.displayName])),
+      }));
+    }
+  }
 
   useEffect(() => {
     activeRoomIdRef.current = activeRoomId;
@@ -50,6 +82,7 @@ export function ChatClient({ initialRooms }: { initialRooms: Room[] }) {
     socket.on('message:new', (message: Message) => {
       if (message.roomId === activeRoomIdRef.current) {
         setMessages((prev) => [...prev, message]);
+        void loadDisplayNames([message.senderId]);
       }
     });
 
@@ -90,8 +123,9 @@ export function ChatClient({ initialRooms }: { initialRooms: Room[] }) {
     void loadPresence(roomId);
 
     const res = await fetch(`/api/rooms/${roomId}/messages`);
-    const { items } = await res.json();
+    const { items } = (await res.json()) as { items: Message[] };
     setMessages(items);
+    void loadDisplayNames(items.map((m) => m.senderId));
   }
 
   async function createRoom() {
@@ -132,8 +166,22 @@ export function ChatClient({ initialRooms }: { initialRooms: Room[] }) {
   }
 
   function handleDraftKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Enter') {
+    // While an IME (e.g. Vietnamese Telex/VNI, CJK) is composing, Enter commits the
+    // composition; it must not also send a half-typed message. keyCode 229 covers
+    // browsers that report the committing keydown without isComposing.
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
       sendMessage();
+    }
+  }
+
+  async function copyRoomId(roomId: string) {
+    try {
+      await navigator.clipboard.writeText(roomId);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      console.warn('Clipboard unavailable; select the room id text to copy it');
     }
   }
 
@@ -183,7 +231,16 @@ export function ChatClient({ initialRooms }: { initialRooms: Room[] }) {
       <main className="main-column">
         <header className="chat-header">
           {activeRoom ? (
-            <span className="chat-header-title">{activeRoom.name}</span>
+            <div className="chat-header-room">
+              <span className="chat-header-title">{activeRoom.name}</span>
+              <span className="room-id">
+                <span className="room-id-label">Room id</span>
+                <code className="room-id-value">{activeRoom.id}</code>
+                <button className="btn-copy" onClick={() => copyRoomId(activeRoom.id)}>
+                  {copied ? 'Copied' : 'Copy'}
+                </button>
+              </span>
+            </div>
           ) : (
             <span className="chat-header-title chat-header-title--muted">Select a room</span>
           )}
@@ -196,12 +253,20 @@ export function ChatClient({ initialRooms }: { initialRooms: Room[] }) {
         </header>
         {activeRoomId ? (
           <div className="message-list">
-            {messages.map((m) => (
-              <div className="message-row" key={m.id}>
-                <span className="avatar">{m.senderId.charAt(0)}</span>
-                <span className="message-content">{m.content}</span>
-              </div>
-            ))}
+            {messages.map((m) => {
+              const name = displayNames[m.senderId];
+              return (
+                <div className="message-row" key={m.id}>
+                  <span className="avatar" aria-hidden="true">
+                    {name ? initialOf(name) : ''}
+                  </span>
+                  <div className="message-body">
+                    <span className="message-sender">{name ?? '…'}</span>
+                    <span className="message-content">{m.content}</span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div className="empty-state">Select a room to start chatting</div>
