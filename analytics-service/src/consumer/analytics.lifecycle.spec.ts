@@ -6,10 +6,47 @@ import { PrismaService } from '../prisma/prisma.service';
 import { cleanDatabase } from '../../test/db-cleanup';
 import { resetBroker } from '../../test/broker';
 import { AnalyticsConsumer } from './analytics.consumer';
-import { createHarness, readEvent, waitFor } from '../../test/harness';
+import { createdEvent, createHarness, readEvent, waitFor } from '../../test/harness';
+import { MessageRecord } from '../analytics/analytics.repository';
 import * as amqp from 'amqplib';
 
 describe('analytics-service lifecycle', () => {
+  it('graceful shutdown finishes the in-flight message, acknowledges it and does not redeliver', async () => {
+    const h = await createHarness();
+    // Hold the handler inside its repository call until the test releases it.
+    const original = h.repository.recordMessageCreated.bind(h.repository);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let entered = 0;
+    h.repository.recordMessageCreated = async (m: MessageRecord) => {
+      entered += 1;
+      await gate;
+      return original(m);
+    };
+    let appClosed = false;
+    try {
+      const event = createdEvent({ messageId: 'in-flight' });
+      await h.publish(event);
+      await waitFor(() => entered === 1); // the handler is now blocked inside the DB call
+
+      const closing = h.app.close().then(() => (appClosed = true));
+      await new Promise((r) => setTimeout(r, 300));
+      expect(appClosed).toBe(false); // shutdown waits for the in-flight handler
+      release();
+      await closing;
+
+      // Prisma reconnects lazily for this read; the row was written before the app closed.
+      expect(await h.prisma.analyticsMessage.count({ where: { messageId: 'in-flight' } })).toBe(1);
+      await h.prisma.$disconnect();
+      expect(entered).toBe(1); // not redelivered while shutting down
+      expect(await h.counts()).toEqual({ 'analytics.work': 0, 'analytics.retry': 0, 'analytics.dlq': 0 });
+    } finally {
+      release();
+      if (!appClosed) await h.app.close().catch(() => undefined);
+      await resetBroker(h.config.amqpUrl);
+    }
+  });
+
   it('starts without a broker and connects, then consumes, once the broker is reachable', async () => {
     const url = process.env.AMQP_URL!;
     await resetBroker(url);

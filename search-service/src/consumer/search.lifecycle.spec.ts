@@ -5,12 +5,48 @@ import { AppModule } from '../app.module';
 import { CONFIG, loadConfig, SearchConfig } from '../config';
 import { BrokerService } from '../broker/broker.service';
 import { SearchConsumer } from './search.consumer';
-import { MessageIndex } from '../search/message-index';
+import { IndexedMessage, MessageIndex } from '../search/message-index';
 import { resetBroker } from '../../test/broker';
 import { esClient, refresh, resetIndex } from '../../test/es';
 import { createdEvent, createHarness, waitFor } from '../../test/harness';
 
 describe('search-service lifecycle', () => {
+  it('graceful shutdown finishes the in-flight message, acknowledges it and does not redeliver', async () => {
+    const h = await createHarness();
+    // Hold the handler inside its index call (on the app's own MessageIndex) until the test releases it.
+    const appIndex = h.moduleRef.get(MessageIndex);
+    const original = appIndex.indexMessage.bind(appIndex);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let entered = 0;
+    appIndex.indexMessage = async (m: IndexedMessage) => {
+      entered += 1;
+      await gate;
+      return original(m);
+    };
+    let appClosed = false;
+    try {
+      const event = createdEvent({ messageId: 'in-flight', content: 'held during shutdown' });
+      await h.publish(event);
+      await waitFor(() => entered === 1); // the handler is now blocked inside the ES call
+
+      const closing = h.app.close().then(() => (appClosed = true));
+      await new Promise((r) => setTimeout(r, 300));
+      expect(appClosed).toBe(false); // shutdown waits for the in-flight handler
+      release();
+      await closing;
+
+      expect(await h.docCount()).toBe(1); // indexed before the app closed
+      expect(entered).toBe(1); // not redelivered while shutting down
+      expect(await h.counts()).toEqual({ 'search.work': 0, 'search.retry': 0, 'search.dlq': 0 });
+    } finally {
+      release();
+      if (!appClosed) await h.app.close().catch(() => undefined);
+      await resetBroker(h.config.amqpUrl);
+      await h.es.close();
+    }
+  });
+
   it('starts without a broker and connects, then consumes, once the broker is reachable', async () => {
     const url = process.env.AMQP_URL!;
     await resetBroker(url);
