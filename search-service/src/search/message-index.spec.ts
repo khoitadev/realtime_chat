@@ -60,36 +60,52 @@ describe('MessageIndex (real Elasticsearch)', () => {
     expect(r.items.map((i) => i.messageId)).toEqual(['a1']);
   });
 
-  it.each(['a OR roomId:B', '*', '"unbalanced'])('treats %s literally', async (q) => {
-    await seed(
-      msg({ messageId: 'a1', content: 'a b' }),
-      msg({ messageId: 'b1', roomId: 'B', content: 'a b' }),
-    );
-    const r = await index.search({ roomId: 'A', q, limit: 10 });
-    expect(r.items.map((i) => i.roomId).every((id) => id === 'A')).toBe(true);
+  describe('query text is matched literally and scoped to the room', () => {
+    beforeEach(async () => {
+      await seed(
+        msg({ messageId: 'a1', content: 'a b unbalanced' }),
+        msg({ messageId: 'b1', roomId: 'B', content: 'a b unbalanced' }),
+      );
+    });
+
+    it('does not interpret OR / field syntax', async () => {
+      const r = await index.search({ roomId: 'A', q: 'a OR roomId:B', limit: 10 });
+      expect(r.items.map((i) => i.messageId)).toEqual(['a1']);
+    });
+
+    it('treats a lone * as no token (matches nothing, not everything)', async () => {
+      const r = await index.search({ roomId: 'A', q: '*', limit: 10 });
+      expect(r.items).toEqual([]);
+    });
+
+    it('survives an unbalanced quote and still honours the room filter', async () => {
+      const r = await index.search({ roomId: 'A', q: '"unbalanced', limit: 10 });
+      expect(r.items.map((i) => i.messageId)).toEqual(['a1']);
+    });
   });
 
-  it('paginates every hit exactly once with deterministic tie order', async () => {
-    const docs = [1, 2, 3, 4, 5].map((n) =>
-      msg({
-        messageId: `m${n}`,
-        content: 'same text',
-        createdAt: `2026-01-01T00:00:0${n === 5 ? 4 : n}.000Z`, // m4 and m5 tie on createdAt
-      }),
+  it('paginates every hit exactly once, resuming across a tied sort key', async () => {
+    // m3 and m4 tie on createdAt and straddle the page boundary (limit 2),
+    // so the messageId tiebreaker is exercised on search_after resume.
+    const at = (n: number) => `2026-01-01T00:00:0${n}.000Z`;
+    await seed(
+      msg({ messageId: 'm1', content: 'same text', createdAt: at(1) }),
+      msg({ messageId: 'm2', content: 'same text', createdAt: at(2) }),
+      msg({ messageId: 'm3', content: 'same text', createdAt: at(3) }),
+      msg({ messageId: 'm4', content: 'same text', createdAt: at(3) }),
+      msg({ messageId: 'm5', content: 'same text', createdAt: at(5) }),
     );
-    await seed(...docs);
-    const seen: string[] = [];
+    const pages: string[][] = [];
     let cursor: string | undefined;
-    let pages = 0;
+    let last: string | null = 'start';
     do {
       const r = await index.search({ roomId: 'A', q: 'same text', limit: 2, cursor });
-      if (pages === 0) expect(r.items).toHaveLength(2);
-      seen.push(...r.items.map((i) => i.messageId));
+      pages.push(r.items.map((i) => i.messageId));
+      last = r.nextCursor;
       cursor = r.nextCursor ?? undefined;
-      pages++;
     } while (cursor);
-    expect(pages).toBe(3);
-    expect(seen).toEqual(['m5', 'm4', 'm3', 'm2', 'm1']);
+    expect(pages).toEqual([['m5', 'm4'], ['m3', 'm2'], ['m1']]);
+    expect(last).toBeNull();
   });
 
   it('returns highlight fragments', async () => {

@@ -21,8 +21,8 @@ export function decodeCursor(raw: string): unknown[] {
   if (
     !Array.isArray(parsed) ||
     parsed.length !== 3 ||
-    typeof parsed[0] !== 'number' ||
-    typeof parsed[1] !== 'number' ||
+    !Number.isFinite(parsed[0]) ||
+    !Number.isSafeInteger(parsed[1]) ||
     typeof parsed[2] !== 'string'
   ) {
     throw new InvalidCursorError();
