@@ -59,6 +59,18 @@ describe('InternalChatClient (real HTTP stub)', () => {
     expect(stub.hits()).toBe(before + 1);
   });
 
+  it.each([
+    ['string "true"', '{"isMember":"true"}'],
+    ['missing field', '{}'],
+    ['number 1', '{"isMember":1}'],
+    ['null', '{"isMember":null}'],
+    ['not json', 'not json'],
+    ['empty body', ''],
+  ])('fails closed on a 200 with a malformed isMember (%s)', async (_name, body) => {
+    stub.setRaw(200, body);
+    await expect(client.checkMembership('r1', 'u1')).rejects.toBeInstanceOf(ChatUnavailableError);
+  });
+
   it('maps a network error (closed port) to ChatUnavailableError', async () => {
     const dead = new InternalChatClient('http://127.0.0.1:1', 'sekret', 200);
     await expect(dead.checkMembership('r1', 'u1')).rejects.toBeInstanceOf(ChatUnavailableError);

@@ -1,5 +1,5 @@
 import { Client } from '@elastic/elasticsearch';
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../app.module';
 import { CONFIG, loadConfig } from '../config';
@@ -98,6 +98,20 @@ describe('GET /rooms/:roomId/search (real ES, JWKS server, chat stub)', () => {
       expect(spy).not.toHaveBeenCalled();
     });
 
+    it('503 and no search when chat-service answers a non-boolean isMember', async () => {
+      stub.setRaw(200, '{"isMember":"true"}');
+      const spy = jest.spyOn(index, 'search');
+      expect((await search('?q=hello')).status).toBe(503);
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('logs a warning with the reason when chat-service is unavailable', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      stub.setDown('error500');
+      expect((await search('?q=hello')).status).toBe(503);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('responded 500'));
+    });
+
     it('does not let an encoded roomId reach another stub path', async () => {
       const res = await search('?q=hello', 'a/b');
       expect(res.status).toBe(403);
@@ -186,6 +200,21 @@ describe('GET /rooms/:roomId/search (real ES, JWKS server, chat stub)', () => {
       const res = await search('?q=hello');
       expect(res.status).toBe(503);
       await dead.close();
+    });
+
+    it('logs a warning when Elasticsearch is unavailable', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const wrong = new MessageIndex(es, 'index_that_does_not_exist');
+      jest.spyOn(index, 'search').mockImplementation((input) => wrong.search(input));
+      expect((await search('?q=hello')).status).toBe(503);
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('logs an error and still answers 503 on an unexpected (non-ES) failure', async () => {
+      const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      jest.spyOn(index, 'search').mockRejectedValue(new TypeError('boom internal'));
+      expect((await search('?q=hello')).status).toBe(503);
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('boom internal'));
     });
 
     it('503 when Elasticsearch answers with an error status', async () => {

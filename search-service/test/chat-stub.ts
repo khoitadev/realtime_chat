@@ -1,7 +1,7 @@
 import { createServer, IncomingMessage, ServerResponse } from 'http';
 import { AddressInfo } from 'net';
 
-export type ChatStubMode = 'ok' | 'error500' | 'redirect' | 'hang';
+export type ChatStubMode = 'ok' | 'error500' | 'redirect' | 'hang' | 'raw';
 
 export interface ChatStub {
   url: string;
@@ -9,6 +9,8 @@ export interface ChatStub {
   setMember(roomId: string, userId: string, isMember: boolean): void;
   /** ok: normal answers; error500: 500; redirect: 302; hang: never answers. */
   setDown(mode: ChatStubMode): void;
+  /** Switches to 'raw' mode: every request answers with this status and body verbatim. */
+  setRaw(status: number, body: string): void;
   /** Raw request path (still percent-encoded) of the most recent request. */
   lastPath(): string | undefined;
   /** Decoded `userId` path segment of the most recent members request. */
@@ -26,6 +28,7 @@ export async function startChatStub(): Promise<ChatStub> {
   let lastUserId: string | undefined;
   let lastSecret: string | undefined;
   let hits = 0;
+  let raw = { status: 200, body: '' };
 
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     hits++;
@@ -33,6 +36,11 @@ export async function startChatStub(): Promise<ChatStub> {
     lastSecret = req.headers['x-internal-secret'] as string | undefined;
 
     if (mode === 'hang') return;
+    if (mode === 'raw') {
+      res.statusCode = raw.status;
+      res.end(raw.body);
+      return;
+    }
     if (mode === 'error500') {
       res.statusCode = 500;
       res.end();
@@ -67,6 +75,10 @@ export async function startChatStub(): Promise<ChatStub> {
     setMember: (roomId, userId, isMember) => members.set(`${roomId}:${userId}`, isMember),
     setDown: (next) => {
       mode = next;
+    },
+    setRaw: (status, body) => {
+      mode = 'raw';
+      raw = { status, body };
     },
     lastPath: () => lastPath,
     lastUserId: () => lastUserId,

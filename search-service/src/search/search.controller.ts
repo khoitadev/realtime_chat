@@ -2,12 +2,14 @@ import {
   BadRequestException,
   Controller,
   Get,
+  Logger,
   Param,
   Query,
   ServiceUnavailableException,
   UseGuards,
   ValidationPipe,
 } from '@nestjs/common';
+import { errors } from '@elastic/elasticsearch';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { MembershipGuard } from '../chat/membership.guard';
 import { InvalidCursorError } from './cursor';
@@ -17,6 +19,8 @@ import { SearchQueryDto } from './search.dto';
 @Controller('rooms/:roomId/search')
 @UseGuards(JwtAuthGuard, MembershipGuard)
 export class SearchController {
+  private readonly logger = new Logger(SearchController.name);
+
   constructor(private readonly index: MessageIndex) {}
 
   @Get()
@@ -29,6 +33,13 @@ export class SearchController {
     } catch (err) {
       if (err instanceof InvalidCursorError) {
         throw new BadRequestException('Invalid cursor');
+      }
+      const reason = err instanceof Error ? err.message : String(err);
+      const ctx = `room=${roomId}`;
+      if (err instanceof errors.ElasticsearchClientError) {
+        this.logger.warn(`search unavailable for ${ctx}: ${reason}`);
+      } else {
+        this.logger.error(`unexpected search failure for ${ctx}: ${reason}`);
       }
       throw new ServiceUnavailableException('Search unavailable');
     }
