@@ -1,8 +1,10 @@
 import * as amqp from 'amqplib';
+import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../app.module';
 import { CONFIG, loadConfig, SearchConfig } from '../config';
 import { BrokerService } from '../broker/broker.service';
+import { SearchConsumer } from './search.consumer';
 import { MessageIndex } from '../search/message-index';
 import { resetBroker } from '../../test/broker';
 import { esClient, refresh, resetIndex } from '../../test/es';
@@ -63,9 +65,30 @@ describe('search-service lifecycle', () => {
       .compile();
     const app = moduleRef.createNestApplication();
     await app.init();
-    await waitFor(() => moduleRef.get(BrokerService).isReady());
+    await waitFor(() => moduleRef.get(SearchConsumer).isConsuming());
 
     await expect(app.close()).resolves.toBeUndefined();
     await resetBroker(url);
+  });
+
+  it('shuts down cleanly when closed right after init, while the consumer may still be starting', async () => {
+    const url = process.env.AMQP_URL!;
+    await resetBroker(url);
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(CONFIG)
+      .useValue(loadConfig())
+      .compile();
+    const app = moduleRef.createNestApplication();
+    const errors = jest.spyOn(Logger.prototype, 'error');
+    const warns = jest.spyOn(Logger.prototype, 'warn');
+    try {
+      await app.init();
+      await expect(app.close()).resolves.toBeUndefined();
+      expect(errors).not.toHaveBeenCalled();
+      expect(warns).not.toHaveBeenCalled();
+    } finally {
+      jest.restoreAllMocks();
+      await resetBroker(url);
+    }
   });
 });

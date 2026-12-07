@@ -1,3 +1,4 @@
+import { MessageIndex } from '../search/message-index';
 import { createdEvent, createHarness, Harness, waitFor } from '../../test/harness';
 import { refresh } from '../../test/es';
 
@@ -5,6 +6,7 @@ describe('SearchConsumer (real RabbitMQ + Elasticsearch)', () => {
   let h: Harness;
 
   afterEach(async () => {
+    jest.restoreAllMocks();
     await h?.close();
   });
 
@@ -30,14 +32,25 @@ describe('SearchConsumer (real RabbitMQ + Elasticsearch)', () => {
 
   it('leaves one document when the same event is delivered twice', async () => {
     h = await createHarness();
+    // Pass-through spy: counts indexing calls that have completed (the deterministic "processed" signal).
+    const messageIndex = h.moduleRef.get(MessageIndex);
+    const real = messageIndex.indexMessage.bind(messageIndex);
+    let completed = 0;
+    jest.spyOn(messageIndex, 'indexMessage').mockImplementation(async (m) => {
+      await real(m);
+      completed++;
+    });
     const event = createdEvent({ messageId: 'dup', content: 'duplicate delivery' });
     await h.publish(event);
     await h.publish(event);
+    // Messages are consumed concurrently, so the sentinel being searchable does not by itself
+    // prove the duplicates were processed: wait until all three indexing calls completed.
+    await h.publish(createdEvent({ messageId: 'sentinel', content: 'sentinel marker' }));
 
-    await waitFor(async () => (await h.docCount()) >= 1);
-    await waitFor(() => h.drained());
-    await waitFor(async () => (await h.counts())['search.retry'] === 0);
-    expect(await h.docCount()).toBe(1);
+    await waitFor(async () => (await search('sentinel')).length === 1);
+    await waitFor(() => completed === 3);
+    expect(await h.docCount()).toBe(2);
+    expect((await search('duplicate')).map((i) => i.messageId)).toEqual(['dup']);
   });
 
   it('parks an event that fails the schema in the DLQ without retrying', async () => {

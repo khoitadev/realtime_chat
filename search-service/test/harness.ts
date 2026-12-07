@@ -5,7 +5,7 @@ import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AppModule } from '../src/app.module';
 import { CONFIG, loadConfig, SearchConfig } from '../src/config';
-import { BrokerService } from '../src/broker/broker.service';
+import { SearchConsumer } from '../src/consumer/search.consumer';
 import { MessageIndex } from '../src/search/message-index';
 import { esClient, refresh, resetIndex } from './es';
 import { resetBroker, withChannel } from './broker';
@@ -64,8 +64,6 @@ export interface Harness {
   dlqMessages(): Promise<amqp.GetMessage[]>;
   /** Number of documents in the test index after a refresh. */
   docCount(): Promise<number>;
-  /** True once the work queue has no ready messages. */
-  drained(): Promise<boolean>;
   close(): Promise<void>;
 }
 
@@ -87,7 +85,7 @@ export async function createHarness(overrides: Partial<SearchConfig> = {}): Prom
     .compile();
   const app = moduleRef.createNestApplication();
   await app.init();
-  await waitFor(() => moduleRef.get(BrokerService).isReady());
+  await waitFor(() => moduleRef.get(SearchConsumer).isConsuming());
 
   const queueCount = (name: string) => withChannel(url, async (ch) => (await ch.checkQueue(name)).messageCount);
 
@@ -119,7 +117,6 @@ export async function createHarness(overrides: Partial<SearchConfig> = {}): Prom
       await refresh(es, config.esIndex);
       return (await es.count({ index: config.esIndex })).count;
     },
-    drained: async () => (await queueCount('search.work')) === 0,
     close: async () => {
       await app.close();
       await resetBroker(url);

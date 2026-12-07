@@ -11,6 +11,9 @@ import { classifyError } from './classify-error';
 export class SearchConsumer implements OnModuleInit, BeforeApplicationShutdown {
   private readonly logger = new Logger(SearchConsumer.name);
   private indexReady = false;
+  private closing = false;
+  // Every start() since boot (one per (re)connect), so shutdown can wait for a start in progress.
+  private readonly starting = new Set<Promise<void>>();
   private current?: { channel: amqp.ConfirmChannel; tag: string };
   // A Set (not one slot): handlers run concurrently (prefetch > 1) and, after a reconnect, an
   // old handler may still be running next to a new one.
@@ -23,10 +26,21 @@ export class SearchConsumer implements OnModuleInit, BeforeApplicationShutdown {
   ) {}
 
   onModuleInit(): void {
-    this.broker.onReady((channel) => this.start(channel));
+    this.broker.onReady((channel) => {
+      const start = this.start(channel).finally(() => this.starting.delete(start));
+      this.starting.add(start);
+      return start;
+    });
+  }
+
+  /** True once channel.consume has returned, i.e. messages are actually being delivered. */
+  isConsuming(): boolean {
+    return this.current !== undefined;
   }
 
   async beforeApplicationShutdown(): Promise<void> {
+    this.closing = true;
+    await Promise.allSettled([...this.starting]);
     if (this.current) {
       await this.current.channel.cancel(this.current.tag).catch(() => undefined);
       this.current = undefined;
@@ -38,6 +52,7 @@ export class SearchConsumer implements OnModuleInit, BeforeApplicationShutdown {
     // Index creation must not block or fail startup: on failure it is retried by the first message.
     await this.ensureIndex().catch((err) => this.logger.warn(`index creation failed, will retry: ${err.message}`));
     // Several messages in flight on purpose: indexing by messageId is idempotent, so concurrency is safe.
+    if (this.closing) return;
     await channel.prefetch(this.config.prefetch);
     const { consumerTag } = await channel.consume(WORK_QUEUE, (msg) => {
       if (!msg) {
