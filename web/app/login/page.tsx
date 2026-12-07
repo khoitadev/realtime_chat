@@ -33,8 +33,9 @@ export default function LoginPage() {
 
   return (
     <AuthLayout
+      command="realtime-chat login"
       title="Welcome back"
-      subtitle="Sign in to pick up your conversations."
+      subtitle="sign in to pick up your conversations"
       footer={
         <>
           No account? <a href="/register">Register</a>

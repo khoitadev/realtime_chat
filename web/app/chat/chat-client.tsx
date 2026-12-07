@@ -17,10 +17,6 @@ interface Message {
 
 const USER_LOOKUP_BATCH = 100; // matches auth-service's GET /auth/users cap
 
-// First user-perceived character (Array.from keeps surrogate pairs such as emoji whole).
-function initialOf(name: string): string {
-  return Array.from(name.trim())[0] ?? '?';
-}
 
 export function ChatClient({
   initialRooms,
@@ -39,6 +35,7 @@ export function ChatClient({
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
   const [displayNames, setDisplayNames] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState(false);
+  const [connected, setConnected] = useState(false);
   const socketRef = useRef<Socket | null>(null);
   const activeRoomIdRef = useRef<string | null>(null);
   // Ids already looked up (or in flight), so each sender is fetched once per page load.
@@ -106,7 +103,10 @@ export function ChatClient({
       if (roomId) void loadPresence(roomId);
     });
 
+    socket.on('disconnect', () => setConnected(false));
+
     socket.on('connect', () => {
+      setConnected(true);
       const roomId = activeRoomIdRef.current;
       if (roomId) {
         socket.emit('room:subscribe', { roomId });
@@ -203,93 +203,105 @@ export function ChatClient({
 
   return (
     <div className="chat-shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            <ChatIcon />
-          </span>
-          <span className="sidebar-title">Realtime Chat</span>
-        </div>
+      <div className="chat-body">
+        <aside className="sidebar">
+          <div className="brand">
+            <span className="brand-prompt" aria-hidden="true">~/</span>
+            <span className="sidebar-title">Realtime Chat</span>
+          </div>
 
-        <div className="sidebar-section-label">
-          Rooms <span className="count">{rooms.length}</span>
-        </div>
-        {rooms.length === 0 ? (
-          <p className="room-list-empty">No rooms yet. Create one or join with an id.</p>
-        ) : (
-          <ul className="room-list">
-            {rooms.map((room) => (
-              <li key={room.id}>
-                <button
-                  className={room.id === activeRoomId ? 'room-item room-item--active' : 'room-item'}
-                  onClick={() => selectRoom(room.id)}
-                >
-                  <span className="room-tile" style={toneStyle(room.id)} aria-hidden="true">
-                    {initialOf(room.name)}
-                  </span>
-                  <span className="room-name">{room.name}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+          <div className="sidebar-section-label">
+            <span>channels</span>
+            <span className="count">{rooms.length}</span>
+          </div>
+          {rooms.length === 0 ? (
+            <p className="room-list-empty">
+              <span className="comment">{'// no channels yet'}</span>
+              <br />
+              <span className="comment">{'// $ new <name> or $ join <id>'}</span>
+            </p>
+          ) : (
+            <ul className="room-list">
+              {rooms.map((room) => (
+                <li key={room.id}>
+                  <button
+                    className={room.id === activeRoomId ? 'room-item room-item--active' : 'room-item'}
+                    onClick={() => selectRoom(room.id)}
+                  >
+                    <span className="room-hash" aria-hidden="true">
+                      #
+                    </span>
+                    <span className="room-name">{room.name}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
 
-        <div className="sidebar-actions">
-          <form
-            className="inline-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (newRoomName.trim()) void createRoom();
-            }}
-          >
-            <input
-              value={newRoomName}
-              onChange={(e) => setNewRoomName(e.target.value)}
-              placeholder="New room name"
-              aria-label="New room name"
-            />
-            <button className="btn-ghost" type="submit">
-              Create
-            </button>
-          </form>
-          <form
-            className="inline-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (joinRoomId.trim()) void joinRoom();
-            }}
-          >
-            <input
-              value={joinRoomId}
-              onChange={(e) => setJoinRoomId(e.target.value)}
-              placeholder="Room id to join"
-              aria-label="Room id to join"
-            />
-            <button className="btn-ghost" type="submit">
-              Join
-            </button>
-          </form>
-        </div>
-
-        <div className="me">
-          <span className="avatar avatar--sm" style={toneStyle(me.id)} aria-hidden="true">
-            {initialOf(me.displayName)}
-          </span>
-          <span className="me-name">{me.displayName}</span>
-          <span className="me-status" aria-label="online" />
-        </div>
-      </aside>
-
-      <main className="main-column">
-        <header className="chat-header">
-          {activeRoom ? (
-            <div className="chat-header-room">
-              <span className="room-tile room-tile--lg" style={toneStyle(activeRoom.id)} aria-hidden="true">
-                {initialOf(activeRoom.name)}
+          <div className="sidebar-actions">
+            <form
+              className="cmd-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (newRoomName.trim()) void createRoom();
+              }}
+            >
+              <span className="cmd-prefix" aria-hidden="true">
+                $ new
               </span>
-              <div className="chat-header-text">
-                <span className="chat-header-title">{activeRoom.name}</span>
+              <input
+                value={newRoomName}
+                onChange={(e) => setNewRoomName(e.target.value)}
+                placeholder="New room name"
+                aria-label="New room name"
+                spellCheck={false}
+              />
+              <button className="btn-cmd" type="submit">
+                Create
+              </button>
+            </form>
+            <form
+              className="cmd-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (joinRoomId.trim()) void joinRoom();
+              }}
+            >
+              <span className="cmd-prefix" aria-hidden="true">
+                $ join
+              </span>
+              <input
+                value={joinRoomId}
+                onChange={(e) => setJoinRoomId(e.target.value)}
+                placeholder="Room id to join"
+                aria-label="Room id to join"
+                spellCheck={false}
+              />
+              <button className="btn-cmd" type="submit">
+                Join
+              </button>
+            </form>
+          </div>
+
+          <div className="me">
+            <span className="me-status" aria-hidden="true" />
+            <span className="me-name" style={toneStyle(me.id)}>
+              {me.displayName}
+            </span>
+            <span className="me-host">@realtime-chat</span>
+          </div>
+        </aside>
+
+        <main className="main-column">
+          <header className="chat-header">
+            {activeRoom ? (
+              <div className="chat-header-room">
+                <span className="chat-header-title">
+                  <span className="room-hash">#</span>
+                  {activeRoom.name}
+                </span>
                 <span className="room-id">
+                  <span className="room-id-label">id:</span>
                   <code className="room-id-value" title="Share this id so others can join">
                     {activeRoom.id}
                   </code>
@@ -298,82 +310,100 @@ export function ChatClient({
                   </button>
                 </span>
               </div>
-            </div>
-          ) : (
-            <span className="chat-header-title chat-header-title--muted">Select a room</span>
-          )}
-          {activeRoomId && (
-            <span className="presence-pill">
-              <span className="presence-dot" />
-              {onlineUserIds.length} online
-            </span>
-          )}
-        </header>
-
-        {activeRoomId ? (
-          <div className="message-list" ref={messageListRef}>
-            {messages.length === 0 && (
-              <div className="empty-room">No messages yet. Say hello 👋</div>
+            ) : (
+              <span className="chat-header-title chat-header-title--muted">Select a room</span>
             )}
-            {groups.map((group) => {
-              const mine = group.senderId === me.id;
-              const name = mine ? me.displayName : displayNames[group.senderId];
-              return (
-                <div className={mine ? 'message-group message-group--mine' : 'message-group'} key={group.messages[0].id}>
-                  {!mine && (
-                    <span className="avatar" style={toneStyle(group.senderId)} aria-hidden="true">
-                      {name ? initialOf(name) : ''}
-                    </span>
-                  )}
-                  <div className="message-stack">
-                    <div className="message-meta">
-                      {!mine && <span className="message-sender">{name ?? '…'}</span>}
-                      <time className="message-time" dateTime={group.messages[0].createdAt}>
-                        {formatTime(group.messages[0].createdAt)}
-                      </time>
-                    </div>
-                    {group.messages.map((m) => (
+            {activeRoomId && (
+              <span className="presence-pill">
+                <span className="presence-dot" />
+                {onlineUserIds.length} online
+              </span>
+            )}
+          </header>
+
+          {activeRoomId ? (
+            <div className="message-list" ref={messageListRef}>
+              <div className="log-banner">
+                <span className="comment">{`// joined #${activeRoom?.name ?? ''}. history loaded.`}</span>
+              </div>
+              {messages.length === 0 && (
+                <div className="empty-room">
+                  <span className="comment">{'// no messages yet. say hello.'}</span>
+                </div>
+              )}
+              {groups.map((group) => {
+                const mine = group.senderId === me.id;
+                const name = mine ? me.displayName : displayNames[group.senderId];
+                return (
+                  <div
+                    className={mine ? 'message-group message-group--mine' : 'message-group'}
+                    key={group.messages[0].id}
+                  >
+                    {group.messages.map((m, i) => (
                       <div className="message-row" key={m.id}>
+                        <time className="message-time" dateTime={m.createdAt}>
+                          {i === 0 ? formatTime(m.createdAt) : ''}
+                        </time>
+                        <span className="message-nick" style={toneStyle(group.senderId)}>
+                          {i === 0 && (
+                            <span className={mine ? 'message-you' : 'message-sender'}>{name ?? '…'}</span>
+                          )}
+                        </span>
                         <span className="message-content">{m.content}</span>
                       </div>
                     ))}
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="empty-state">
-            <span className="empty-state-icon" aria-hidden="true">
-              <ChatIcon />
-            </span>
-            <p className="empty-state-title">Pick a room to start chatting</p>
-            <p className="empty-state-hint">Choose one on the left, create a new one, or join with a room id.</p>
-          </div>
-        )}
-
-        {activeRoomId && (
-          <div className="composer">
-            <div className="composer-field">
-              <input
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={handleDraftKeyDown}
-                placeholder={`Message ${activeRoom?.name ?? ''}`}
-                aria-label="Message"
-              />
-              <button
-                className="btn-send"
-                onClick={sendMessage}
-                aria-label="Send"
-                disabled={!draft.trim()}
-              >
-                <SendIcon />
-              </button>
+                );
+              })}
             </div>
-          </div>
-        )}
-      </main>
+          ) : (
+            <div className="empty-state">
+              <div className="empty-state-art" aria-hidden="true">
+                realtime-chat <span className="comment">v2</span>
+                <span className="cursor" />
+              </div>
+              <p className="empty-state-title">Pick a room to start chatting</p>
+              <p className="empty-state-hint">
+                <span className="comment">{'// select a channel on the left, or run '}</span>
+                <code>$ new</code> / <code>$ join</code>
+              </p>
+            </div>
+          )}
+
+          {activeRoomId && (
+            <div className="composer">
+              <div className="composer-field">
+                <span className="composer-prompt" aria-hidden="true">
+                  ❯
+                </span>
+                <input
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={handleDraftKeyDown}
+                  placeholder={`message #${activeRoom?.name ?? ''}`}
+                  aria-label="Message"
+                  spellCheck={false}
+                />
+                <button className="btn-send" onClick={sendMessage} aria-label="Send" disabled={!draft.trim()}>
+                  ↵ send
+                </button>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+
+      <footer className="status-bar">
+        <span className={connected ? 'status-item status-ok' : 'status-item status-off'}>
+          <span className="status-dot" aria-hidden="true" />
+          {connected ? 'ws connected' : 'ws disconnected'}
+        </span>
+        {activeRoom && <span className="status-item">#{activeRoom.name}</span>}
+        {activeRoom && <span className="status-item">{messages.length} msgs</span>}
+        <span className="status-spacer" />
+        <span className="status-item">{me.displayName}</span>
+        <span className="status-item">utf-8</span>
+      </footer>
     </div>
   );
 }
@@ -385,7 +415,7 @@ interface MessageGroup {
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
 
-// Consecutive messages from one sender within 5 minutes share one header.
+// Consecutive messages from one sender within 5 minutes share one nick/time.
 function groupMessages(messages: Message[]): MessageGroup[] {
   const groups: MessageGroup[] = [];
   for (const m of messages) {
@@ -405,30 +435,13 @@ function groupMessages(messages: Message[]): MessageGroup[] {
 }
 
 function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
-// A stable colour per id, so a person or room keeps its colour everywhere.
-const TONES = ['#2f6bff', '#0f9d8a', '#e0702b', '#d63d6b', '#2a9d3f', '#c28a00', '#0d8fc4', '#5b6b82'];
+// A stable nick colour per id (terminal palette), so a person keeps their colour everywhere.
+const TONES = ['#58a6ff', '#3fb950', '#d29922', '#f778ba', '#56d4dd', '#ffa657', '#ff7b72', '#a5d6ff'];
 function toneStyle(id: string): React.CSSProperties {
   let h = 0;
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
   return { ['--tone' as string]: TONES[Math.abs(h) % TONES.length] };
-}
-
-function ChatIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
-    </svg>
-  );
-}
-
-function SendIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M22 2 11 13" />
-      <path d="M22 2 15 22l-4-9-9-4z" />
-    </svg>
-  );
 }

@@ -1,10 +1,12 @@
-// Shared frame for the login and register pages.
+// Shared frame for the login and register pages: a terminal window.
 export function AuthLayout({
+  command,
   title,
   subtitle,
   footer,
   children,
 }: {
+  command: string;
   title: string;
   subtitle: string;
   footer: React.ReactNode;
@@ -13,18 +15,25 @@ export function AuthLayout({
   return (
     <div className="auth-shell">
       <div className="auth-card">
-        <div className="auth-brand">
-          <span className="brand-mark" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
-            </svg>
+        <div className="term-titlebar">
+          <span className="term-dots" aria-hidden="true">
+            <span />
+            <span />
+            <span />
           </span>
-          <span className="auth-wordmark">Realtime Chat</span>
+          <span className="term-title">guest@realtime-chat: ~</span>
         </div>
-        <h1>{title}</h1>
-        <p className="auth-subtitle">{subtitle}</p>
-        {children}
-        <p className="auth-secondary">{footer}</p>
+        <div className="term-body">
+          <p className="term-line">
+            <span className="term-prompt">$</span> {command}
+          </p>
+          <h1>{title}</h1>
+          <p className="auth-subtitle">
+            <span className="comment">{`// ${subtitle}`}</span>
+          </p>
+          {children}
+          <p className="auth-secondary">{footer}</p>
+        </div>
       </div>
     </div>
   );

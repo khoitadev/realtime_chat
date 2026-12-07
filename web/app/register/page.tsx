@@ -34,8 +34,9 @@ export default function RegisterPage() {
 
   return (
     <AuthLayout
+      command="realtime-chat register"
       title="Create your account"
-      subtitle="Make a room, share its id, and chat in real time."
+      subtitle="make a room, share its id, chat in real time"
       footer={
         <>
           Already have an account? <a href="/login">Login</a>
