@@ -6,10 +6,16 @@ import { logRedisErrors } from '../redis/redis-error-log';
 import { EventsGateway } from './events.gateway';
 
 const CHANNEL = 'chat:message:new';
+const MEMBER_JOINED_CHANNEL = 'chat:room:member-joined';
 
 interface ChatMessagePayload {
   roomId: string;
   message: unknown;
+}
+
+interface MemberJoinedPayload {
+  roomId: string;
+  userId: string;
 }
 
 /**
@@ -34,13 +40,20 @@ export class MessageSubscriberService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleInit(): Promise<void> {
-    await this.sub.subscribe(CHANNEL);
-    this.sub.on('message', (_channel: string, raw: string) => {
+    await this.sub.subscribe(CHANNEL, MEMBER_JOINED_CHANNEL);
+    this.sub.on('message', (channel: string, raw: string) => {
       try {
+        if (channel === MEMBER_JOINED_CHANNEL) {
+          const { roomId, userId } = JSON.parse(raw) as MemberJoinedPayload;
+          this.gateway.announceMemberJoined(roomId, userId).catch((err: Error) =>
+            this.logger.error(`failed to announce member join: ${err.message}`),
+          );
+          return;
+        }
         const { roomId, message } = JSON.parse(raw) as ChatMessagePayload;
         this.gateway.server.local.to(roomId).emit('message:new', message);
       } catch (err) {
-        this.logger.error(`failed to handle ${CHANNEL} payload: ${(err as Error).message}`);
+        this.logger.error(`failed to handle ${channel} payload: ${(err as Error).message}`);
       }
     });
   }

@@ -37,11 +37,20 @@ export class RoomsService {
       throw new NotFoundException('Room not found');
     }
 
-    return this.prisma.roomMember.upsert({
+    const membership = await this.prisma.roomMember.upsert({
       where: { roomId_userId: { roomId, userId } },
       create: { roomId, userId },
       update: {},
     });
+    // Lets the gateway tell the room's open sockets that an (already online) user is now a
+    // member, since joining involves no socket connect that would broadcast presence.
+    // Best-effort: a Redis failure must not fail the join.
+    try {
+      await this.redis.publish('chat:room:member-joined', JSON.stringify({ roomId, userId }));
+    } catch (err) {
+      this.logger.warn(`could not publish chat:room:member-joined for room ${roomId}: ${(err as Error).message}`);
+    }
+    return membership;
   }
 
   async listRooms(userId: string): Promise<Room[]> {

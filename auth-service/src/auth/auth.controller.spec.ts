@@ -96,6 +96,56 @@ describe('AuthController (HTTP)', () => {
     expect(await res.json()).toMatchObject({ email: alice.email, displayName: 'Alice' });
   });
 
+  describe('GET /auth/users?ids=', () => {
+    const bob = { email: 'bob@example.com', password: 'password123', displayName: 'Bob' };
+
+    function getUsers(query: string, token?: string) {
+      return fetch(`${baseUrl}/auth/users${query}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+    }
+
+    async function idOf(token: string): Promise<string> {
+      const me = await fetch(`${baseUrl}/auth/me`, { headers: { Authorization: `Bearer ${token}` } });
+      return (await me.json()).id;
+    }
+
+    it('requires a valid token', async () => {
+      expect((await getUsers('?ids=x')).status).toBe(401);
+    });
+
+    it('returns id and displayName only (no email) for known ids, skipping unknown ones', async () => {
+      const a = (await (await post('/auth/register', alice)).json()).accessToken;
+      const b = (await (await post('/auth/register', bob)).json()).accessToken;
+      const [aliceId, bobId] = [await idOf(a), await idOf(b)];
+      const unknown = '00000000-0000-4000-8000-000000000000';
+
+      const res = await getUsers(`?ids=${aliceId},${bobId},${unknown}`, a);
+
+      expect(res.status).toBe(200);
+      const users = await res.json();
+      expect(users).toHaveLength(2);
+      expect(users).toEqual(
+        expect.arrayContaining([
+          { id: aliceId, displayName: 'Alice' },
+          { id: bobId, displayName: 'Bob' },
+        ]),
+      );
+    });
+
+    it('rejects a missing, malformed or oversized ids list with 400', async () => {
+      const a = (await (await post('/auth/register', alice)).json()).accessToken;
+      const uuid = '00000000-0000-4000-8000-000000000000';
+
+      expect((await getUsers('', a)).status).toBe(400);
+      expect((await getUsers('?ids=', a)).status).toBe(400);
+      expect((await getUsers('?ids=not-a-uuid', a)).status).toBe(400);
+      const distinct = Array.from({ length: 101 }, (_, i) => uuid.slice(0, -3) + String(i).padStart(3, '0'));
+      expect((await getUsers(`?ids=${distinct.join(',')}`, a)).status).toBe(400);
+      expect((await getUsers(`?ids=${distinct.slice(0, 100).join(',')}`, a)).status).toBe(200);
+    });
+  });
+
   it('serves a JWKS whose key verifies the issued access token header kid', async () => {
     const { accessToken } = await (await post('/auth/register', alice)).json();
     const { kid } = JSON.parse(Buffer.from(accessToken.split('.')[0], 'base64url').toString());

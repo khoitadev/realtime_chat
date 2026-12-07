@@ -8,22 +8,29 @@ interface Room {
   name: string;
 }
 
+interface Me {
+  id: string;
+  displayName: string;
+}
+
 export default async function ChatPage() {
   const accessToken = cookies().get('access_token')?.value;
   if (!accessToken) {
     redirect('/login');
   }
 
-  const res = await fetch(`${GATEWAY_URL}/rooms`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-    cache: 'no-store',
-  });
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  const [roomsRes, meRes] = await Promise.all([
+    fetch(`${GATEWAY_URL}/rooms`, { headers, cache: 'no-store' }),
+    fetch(`${GATEWAY_URL}/auth/me`, { headers, cache: 'no-store' }),
+  ]);
 
-  if (!res.ok) {
+  if (!roomsRes.ok || !meRes.ok) {
     redirect('/login');
   }
 
-  const rooms: Room[] = await res.json();
+  const rooms: Room[] = await roomsRes.json();
+  const { id, displayName }: Me = await meRes.json();
 
-  return <ChatClient initialRooms={rooms} />;
+  return <ChatClient initialRooms={rooms} me={{ id, displayName }} />;
 }

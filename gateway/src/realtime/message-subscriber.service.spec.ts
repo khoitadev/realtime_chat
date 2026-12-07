@@ -90,6 +90,42 @@ describe('MessageSubscriberService', () => {
     expect(await received).toEqual(message);
     socket.disconnect();
   });
+
+  it('emits presence:update to the room when an online user joins it (chat:room:member-joined)', async () => {
+    const watcherId = randomUUID();
+    const joinerId = randomUUID();
+    const roomId = randomUUID();
+    stub.setMember(roomId, watcherId, true);
+
+    const watcher = await connectWithTicket(await wsTicketService.issue(watcherId));
+    await new Promise<void>((resolve) => watcher.emit('room:subscribe', { roomId }, () => resolve()));
+    // The joiner is online (connected) but not yet a member of this room.
+    const joiner = await connectWithTicket(await wsTicketService.issue(joinerId));
+
+    const received = new Promise((resolve) => watcher.once('presence:update', resolve));
+    await redis.publish('chat:room:member-joined', JSON.stringify({ roomId, userId: joinerId }));
+
+    expect(await received).toEqual({ userId: joinerId, online: true });
+    watcher.disconnect();
+    joiner.disconnect();
+  });
+
+  it('does not emit presence:update when the joining user is offline', async () => {
+    const watcherId = randomUUID();
+    const roomId = randomUUID();
+    stub.setMember(roomId, watcherId, true);
+
+    const watcher = await connectWithTicket(await wsTicketService.issue(watcherId));
+    await new Promise<void>((resolve) => watcher.emit('room:subscribe', { roomId }, () => resolve()));
+
+    const events: unknown[] = [];
+    watcher.on('presence:update', (e) => events.push(e));
+    await redis.publish('chat:room:member-joined', JSON.stringify({ roomId, userId: randomUUID() }));
+    await new Promise((r) => setTimeout(r, 500));
+
+    expect(events).toEqual([]);
+    watcher.disconnect();
+  });
 });
 
 describe('MessageSubscriberService with Redis unreachable', () => {

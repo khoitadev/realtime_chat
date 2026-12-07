@@ -122,6 +122,16 @@ export class EventsGateway implements OnGatewayInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * A user just joined `roomId`. If they are online, the room's open sockets must re-sync
+   * presence: joining is a REST call, so no connect event would have announced them.
+   * Every gateway instance receives the pub/sub message, so each emits to its local sockets only.
+   */
+  async announceMemberJoined(roomId: string, userId: string): Promise<void> {
+    if (!(await this.presenceService.isOnline(userId))) return;
+    this.server.local.to(roomId).emit('presence:update', { userId, online: true });
+  }
+
   /** Tells every room the user belongs to (on any instance, via the adapter). */
   private async broadcastPresence(userId: string, online: boolean): Promise<void> {
     const roomIds = await this.internalChatClient.listRoomIds(userId);
