@@ -6,9 +6,14 @@ import { BrokerService } from './broker/broker.service';
 import { SearchConsumer } from './consumer/search.consumer';
 import { ES_CLIENT, EsClientCloser } from './search/es-client';
 import { MessageIndex } from './search/message-index';
+import { AuthModule } from './auth/auth.module';
+import { InternalChatClient } from './chat/internal-chat.client';
+import { MembershipGuard } from './chat/membership.guard';
+import { SearchController } from './search/search.controller';
 
 @Module({
-  imports: [ConfigModule],
+  imports: [ConfigModule, AuthModule],
+  controllers: [SearchController],
   providers: [
     {
       provide: ES_CLIENT,
@@ -21,6 +26,12 @@ import { MessageIndex } from './search/message-index';
       inject: [ES_CLIENT, CONFIG],
       useFactory: (client: Client, c: SearchConfig) => new MessageIndex(client, c.esIndex),
     },
+    {
+      provide: InternalChatClient,
+      inject: [CONFIG],
+      useFactory: (c: SearchConfig) => new InternalChatClient(c.chatServiceUrl, c.internalSecret),
+    },
+    MembershipGuard,
     EsClientCloser,
     BrokerService,
     SearchConsumer,
