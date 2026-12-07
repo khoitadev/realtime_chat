@@ -707,4 +707,32 @@ describe('sendMessage Redis publish', () => {
     await sub.unsubscribe('chat:message:new');
     await sub.quit();
   });
+
+  it('publishes {roomId, userId} on chat:room:member-joined after a join', async () => {
+    const owner = randomUUID();
+    const joiner = randomUUID();
+    const room = await service.createRoom(owner, { name: 'JoinPubSub' });
+
+    const sub = redis.duplicate();
+    await sub.subscribe('chat:room:member-joined');
+    const received = new Promise<{ roomId: string; userId: string }>((resolve) => {
+      sub.on('message', (_channel, raw) => resolve(JSON.parse(raw)));
+    });
+
+    await service.joinRoom(joiner, room.id);
+
+    expect(await received).toEqual({ roomId: room.id, userId: joiner });
+    await sub.unsubscribe('chat:room:member-joined');
+    await sub.quit();
+  });
+
+  it('still joins when the member-joined publish fails', async () => {
+    const owner = randomUUID();
+    const joiner = randomUUID();
+    const room = await service.createRoom(owner, { name: 'JoinPubSubDown' });
+    const spy = jest.spyOn(injectedRedis, 'publish').mockRejectedValueOnce(new Error('redis down'));
+
+    await expect(service.joinRoom(joiner, room.id)).resolves.toMatchObject({ userId: joiner });
+    spy.mockRestore();
+  });
 });
