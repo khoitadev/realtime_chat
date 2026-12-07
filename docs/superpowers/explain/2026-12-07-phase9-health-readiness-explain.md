@@ -134,6 +134,7 @@ Các commit của Phase 9 (`git log --oneline master..HEAD`):
 | `52e3085` | Task 6 — giới hạn thời gian dọn presence ở gateway |
 | `9acafef` | analytics-service: cổng mặc định 3020 → 3030 |
 | `90070c5`, `0c6076e` | Task 7 — smoke test và gia cố phần dọn dẹp |
+| `a8ddbfa` | Sau review cuối — listener `'error'` cho mọi client Redis, log lỗi lệnh của adapter (warn có giới hạn tần suất) |
 
 ---
 
@@ -213,14 +214,19 @@ export const DEFAULT_HEALTH_TIMEOUT_MS = 2000;
 | số nguyên dương (`/^\d+$/`, safe integer, > 0) | giá trị đó |
 | khác (`abc`, `-5`, `1.5`, `0`) | **ném** → `useFactory` lỗi → app **không khởi động** (fail-fast) |
 
-Chuỗi rỗng = mặc định vì file `.env` thường có dòng `HEALTH_CHECK_TIMEOUT_MS=` để trống.
+Chuỗi rỗng được coi như không đặt — nhất quán với các helper đọc env khác trong repo (ví dụ `positiveInt` của notification-service).
 
 ### 2.2 `health.controller.ts`
 
 ```ts
 @Controller('health')
 export class HealthController {
-  constructor(@Inject(HEALTH_CHECKS) checks: HealthCheck[], @Inject(HEALTH_TIMEOUT_MS) timeoutMs: number) {}
+  private readonly logger = new Logger(HealthController.name);
+
+  constructor(
+    @Inject(HEALTH_CHECKS) private readonly checks: HealthCheck[],
+    @Inject(HEALTH_TIMEOUT_MS) private readonly timeoutMs: number,
+  ) {}
 
   @Get('live')  live() { return { status: 'ok' }; }
 
@@ -433,8 +439,20 @@ Gateway có **bốn** kết nối Redis, không chỉ một:
 
 Chi tiết tinh vi ở adapter: `@socket.io/redis-adapter` **không bao giờ xử lý kết quả** các lệnh nó gửi
 (`SUBSCRIBE`, `PUBLISH`, `(P)UNSUBSCRIBE`). Khi kết nối bị cắt, ioredis reject các lệnh đang chờ → **unhandled
-rejection**. `markCommandsHandled()` bọc `sendCommand` để gắn `.catch(() => undefined)` vào promise của mọi
-lệnh — người gọi vẫn nhận **cùng promise** đó, chỉ là nó không còn "unhandled".
+rejection**. `markCommandsHandled()` bọc `sendCommand` để gắn `.catch(...)` vào promise của mọi
+lệnh — người gọi vẫn nhận **cùng promise** đó, chỉ là nó không còn "unhandled". (Sau review cuối, commit
+`a8ddbfa`: `.catch` không còn nuốt im lặng mà log một dòng warn `Redis adapter command failed: <message>`,
+có giới hạn tần suất — lần đầu, khi message đổi, còn lặp lại cùng message thì tối đa một lần mỗi 30 s —
+dùng chung cho `pub` và `sub`.)
+
+Cũng ở commit đó, mọi client Redis (client chung `REDIS` của chat/gateway/notification, bản `duplicate()`
+của subscriber, `pub`/`sub` của adapter) có listener `'error'` (`logRedisErrors()` trong
+`redis-error-log.ts`): một dòng warn `Redis ... connection issue: <message>`, không stack, cùng cách giới hạn
+tần suất. Không có listener thì ioredis in `[ioredis] Unhandled error event` kèm stack ở **mỗi** lần
+reconnect thất bại; `pub`/`sub` của adapter thì in `missing 'error' handler on this Redis client`
+(`duplicate()` không chép listener). Test: client ở cổng đóng, theo dõi đúng điều kiện ioredis dùng
+(`silentEmit('error')` lúc không có listener) — spy `console.error` không dùng được vì trong sandbox Jest
+lỗi socket đến từ realm khác nên `error instanceof Error` của ioredis là `false` và nó không in gì.
 
 ### 6.5 Lỗi thứ hai, tìm ra ở review: dọn presence (commit `52e3085`)
 
@@ -470,7 +488,7 @@ bị chặn ở 2000 ms; đo thực tế gateway đóng trên Redis treo mất �
 | 3. Redis dừng | chat, gateway, notification → 503; auth, analytics, search vẫn 200; body gateway `{"redis":"down"}`; `live` 200 ở cả 6. Bật lại → tất cả 200 |
 | 4. RabbitMQ dừng | chat, analytics, search, notification → 503; auth, gateway vẫn 200; `live` 200. Bật lại → tất cả 200 |
 | 5. Sau hồi phục | Gửi tin mới, cả ba consumer lại log id mới — consumer thật sự consume lại |
-| 6. Log | Không dòng `error|exception` nào ngoài **allowlist** các dòng hợp lệ lúc gây lỗi |
+| 6. Log | Không dòng `error|exception` nào ngoài **allowlist** các dòng hợp lệ lúc gây lỗi (sau `a8ddbfa` chỉ còn các dòng lỗi AMQP; dòng `[ioredis] Unhandled error event` / `missing 'error' handler` không còn được phép) |
 
 | Chi tiết | Vì sao |
 |---|---|
@@ -528,7 +546,7 @@ Trong lúc viết smoke phát hiện thêm: **analytics-service mặc định `P
 | Tình huống | Hệ thống phản ứng |
 |---|---|
 | Postgres chết | chat/auth/analytics: `/ready` 503 `postgres: down`; `/live` 200 |
-| Redis chết | chat/gateway/notification: 503 `redis: down`; các service khác 200; `/live` 200 ở mọi nơi; log có dòng `[ioredis] Unhandled error event` |
+| Redis chết | chat/gateway/notification: 503 `redis: down`; các service khác 200; `/live` 200 ở mọi nơi; log có warn `Redis connection issue: ...` (một dòng, có giới hạn tần suất) |
 | Redis treo (nhận TCP, không trả lời) | `PING` không về → check `down` sau 2000 ms; `/ready` trả 503 trong ~2 s, không treo |
 | RabbitMQ chết | chat 503 (publisher không có channel); analytics/search/notification 503 (`isConsuming()` false); auth/gateway 200. Gửi tin **vẫn thành công** (publish best-effort) |
 | RabbitMQ về lại | Broker tự reconnect, consumer consume lại trên channel mới → `isConsuming()` true → 200 |
@@ -555,10 +573,13 @@ Trong lúc viết smoke phát hiện thêm: **analytics-service mặc định `P
 4. **Check `rabbitmq` của chat-service có thể rút chat khỏi cân bằng tải khi chỉ RabbitMQ chết**, dù gửi tin vẫn hoạt động (publish best-effort). Spec ghi đây là điểm cần người dùng xác nhận.
 5. **Gateway không khởi động được khi Redis chết/treo:** `MessageSubscriberService.onModuleInit` `await subscribe(...)` lúc boot.
 6. **search-service chưa `listen` (nên chưa có cả `/live`) cho tới khi `ensureIndex` hết giờ (~5 s)** nếu Elasticsearch treo lúc boot — `ensureIndex` chạy trong handler `onReady` mà `BrokerService.onModuleInit` chờ.
-7. **Client Redis ở gateway/notification/chat không có listener `'error'`** → trong lúc Redis chết log có dòng `[ioredis] Unhandled error event` (smoke đưa vào allowlist).
-8. **Lỗi `PUBLISH`/`SUBSCRIBE` của adapter Socket.IO bị nuốt im lặng** (`markCommandsHandled`) — không có log khi realtime cross-instance hỏng.
+7. ~~**Client Redis ở gateway/notification/chat không có listener `'error'`** → trong lúc Redis chết log có dòng `[ioredis] Unhandled error event` (smoke đưa vào allowlist).~~ **Đã sửa trong Phase 9** (commit `a8ddbfa`): mọi client có listener log warn một dòng, có giới hạn tần suất; smoke bỏ hai dòng ioredis khỏi allowlist.
+8. ~~**Lỗi `PUBLISH`/`SUBSCRIBE` của adapter Socket.IO bị nuốt im lặng** (`markCommandsHandled`) — không có log khi realtime cross-instance hỏng.~~ **Đã sửa trong Phase 9** (commit `a8ddbfa`): lệnh bị reject được log warn có giới hạn tần suất; promise trả cho người gọi không đổi.
 9. **Lệnh Redis trên đường request không có timeout riêng từng lệnh** (ngoài cache 250 ms của Phase 8).
-10. **Offline queue của ioredis giữ các `PING` quá hạn health:** check đã trả `down` sau 2000 ms nhưng lệnh vẫn nằm trong hàng đợi tới khi ioredis tự loại (`maxRetriesPerRequest: 3`).
+10. **Probe quá hạn health vẫn giữ tài nguyên sau khi check đã trả `down` (2000 ms):**
+    - *Redis chết (mất kết nối):* `PING` nằm trong offline queue cho tới khi ioredis loại nó sau `maxRetriesPerRequest: 3` lần reconnect.
+    - *Redis treo (nhận TCP, không trả lời):* client vẫn `ready`, nên mỗi `PING` quá hạn nằm trong hàng đợi lệnh **không giới hạn** cho tới khi socket chết (không đặt `commandTimeout`).
+    - *Postgres treo:* mỗi `SELECT 1` quá hạn giữ bận một kết nối trong pool Prisma; probe mới chờ kết nối rảnh tối đa `pool_timeout` của Prisma rồi thất bại.
 11. **Gateway đóng trên Redis treo mất ≈ 6 s** (có giới hạn nhưng không nhanh); cần để grace period của orchestrator lớn hơn.
 12. **Lỗi Redis/Postgres/ES trong test jest là lỗi phía client** (cổng đóng, server không trả lời, relay giết/đóng băng); **dừng/bật dependency thật chỉ có ở smoke script**.
 13. **Helper test (`closedPort`, `hangingServer`, `tcpRelay`, `waitFor`, `getJson`) được copy theo từng package** (theo nếp repo), có thể lệch nhau theo thời gian.
@@ -585,7 +606,7 @@ Trong lúc viết smoke phát hiện thêm: **analytics-service mặc định `P
 16. Vì sao ở trạng thái `reconnecting`, `disconnect()` một mình không đủ?
 17. Vì sao `closeRedis` ở trạng thái `ready` phải chờ cả `'end'` chứ không chỉ `quit()`?
 18. Gateway có mấy kết nối Redis và mỗi cái được đóng ở đâu? Vì sao bỏ `UNSUBSCRIBE` trước khi đóng subscriber?
-19. `markCommandsHandled` làm gì và vì sao người gọi vẫn nhận cùng promise?
+19. `markCommandsHandled` làm gì, vì sao log warn của nó có giới hạn tần suất, và vì sao người gọi vẫn nhận cùng promise?
 20. Vì sao sửa `closeRedis` vẫn chưa đủ cho gateway có socket đang kết nối? Vì sao chọn giới hạn ở hook thay vì `commandTimeout`?
 21. Test shutdown của analytics/search chứng minh điều gì? "Kiểm tra đột biến" ở đây là gì và vì sao nó quan trọng?
 22. Vì sao smoke script bắt buộc tên container và kiểm danh tính trước? Chuyện gì xảy ra nếu bị Ctrl-C khi Redis đang dừng?

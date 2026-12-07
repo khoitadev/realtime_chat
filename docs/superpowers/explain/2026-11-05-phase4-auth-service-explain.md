@@ -518,7 +518,7 @@ Sinh key mới bằng `gen-jwt-keys.sh` cho lần chạy → xác nhận key đi
 - **Migration drop không đảo ngược** nếu thiếu backup — luôn `pg_dump` trước.
 - Chưa tự động rotate key theo lịch.
 - *Quan sát thêm:* `GET /auth/me` ở auth-service gọi `findUniqueOrThrow` — user không tồn tại sẽ ra lỗi 500 thay vì 404 (hiếm vì token hợp lệ ⇒ user tồn tại, trừ khi user bị xoá).
-- *Quan sát thêm:* `iss`/`aud` mặc định hardcode ở cả hai phía qua env — sai lệch cấu hình giữa service sẽ cho ra 401 hàng loạt (nên có test cấu hình khi deploy, Phase 9).
+- *Quan sát thêm:* `iss`/`aud` mặc định hardcode ở cả hai phía qua env — sai lệch cấu hình giữa service sẽ cho ra 401 hàng loạt (nên có test cấu hình khi deploy, Phase 9). (Phase 9: hoãn deploy; vẫn mở.)
 
 ---
 
