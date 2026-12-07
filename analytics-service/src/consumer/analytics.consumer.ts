@@ -24,6 +24,14 @@ export class AnalyticsConsumer implements OnModuleInit, BeforeApplicationShutdow
     this.broker.onReady((channel) => this.start(channel));
   }
 
+  /**
+   * True only while the consumer is registered on the broker's current channel: false once that
+   * connection drops (the stale `current` points at a dead channel) until the reconnect consumes again.
+   */
+  isConsuming(): boolean {
+    return this.current !== undefined && this.current.channel === this.broker.currentChannel();
+  }
+
   async beforeApplicationShutdown(): Promise<void> {
     if (this.current) {
       await this.current.channel.cancel(this.current.tag).catch(() => undefined);

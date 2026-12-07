@@ -8,7 +8,7 @@ import { SearchConsumer } from './search.consumer';
 import { MessageIndex } from '../search/message-index';
 import { resetBroker } from '../../test/broker';
 import { esClient, refresh, resetIndex } from '../../test/es';
-import { createdEvent, waitFor } from '../../test/harness';
+import { createdEvent, createHarness, waitFor } from '../../test/harness';
 
 describe('search-service lifecycle', () => {
   it('starts without a broker and connects, then consumes, once the broker is reachable', async () => {
@@ -89,6 +89,25 @@ describe('search-service lifecycle', () => {
     } finally {
       jest.restoreAllMocks();
       await resetBroker(url);
+    }
+  });
+
+  it('isConsuming follows the connection: true, false after the connection drops, true again after reconnect', async () => {
+    const h = await createHarness({ reconnectDelayMs: 1500 });
+    const consumer = h.moduleRef.get(SearchConsumer);
+    const broker = h.moduleRef.get(BrokerService);
+    try {
+      await waitFor(() => consumer.isConsuming());
+      expect(consumer.isConsuming()).toBe(true);
+
+      await broker.restart();
+      await waitFor(() => !consumer.isConsuming());
+      expect(consumer.isConsuming()).toBe(false);
+
+      await waitFor(() => consumer.isConsuming());
+      expect(consumer.isConsuming()).toBe(true);
+    } finally {
+      await h.close();
     }
   });
 });

@@ -33,9 +33,12 @@ export class SearchConsumer implements OnModuleInit, BeforeApplicationShutdown {
     });
   }
 
-  /** True once channel.consume has returned, i.e. messages are actually being delivered. */
+  /**
+   * True only while the consumer is registered on the broker's current channel: false once that
+   * connection drops (the stale `current` points at a dead channel) until the reconnect consumes again.
+   */
   isConsuming(): boolean {
-    return this.current !== undefined;
+    return this.current !== undefined && this.current.channel === this.broker.currentChannel();
   }
 
   async beforeApplicationShutdown(): Promise<void> {

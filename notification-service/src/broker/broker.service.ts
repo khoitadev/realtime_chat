@@ -32,6 +32,11 @@ export class BrokerService implements OnModuleInit, OnApplicationShutdown {
     return this.channel !== undefined;
   }
 
+  /** The channel currently held; undefined while disconnected (or shutting down). */
+  currentChannel(): amqp.ConfirmChannel | undefined {
+    return this.channel;
+  }
+
   /** The first attempt is awaited; a failure schedules a retry instead of throwing. */
   async onModuleInit(): Promise<void> {
     await this.connect();
