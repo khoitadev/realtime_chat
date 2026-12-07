@@ -46,7 +46,7 @@ auth() { curl -s "$@" -H "Authorization: Bearer $TOKEN"; }
 # search <room> <token> <q>
 search() { curl -s "localhost:3020/rooms/$1/search?q=$3" -H "Authorization: Bearer $2"; }
 # wait_search <room> <token> <q> <message id>: poll until the id appears in results (indexing is async)
-wait_search() { for _ in $(seq 1 40); do search "$1" "$2" "$3" | grep -q "$4" && return 0; sleep 0.5; done; return 1; }
+wait_search() { for _ in $(seq 1 40); do body="$(search "$1" "$2" "$3")"; [[ "$body" == *"$4"* ]] && return 0; sleep 0.5; done; return 1; }
 
 STAMP=$(date +%s)
 reg() { curl -s -X POST localhost:3020/auth/register -H 'Content-Type: application/json' -d "{\"email\":\"$1$STAMP@x.com\",\"password\":\"password123\",\"displayName\":\"$1\"}"; }
@@ -74,11 +74,18 @@ check "empty q (400)" 400 "$(code "localhost:3020/rooms/$ROOM/search?q=" -H "Aut
 
 # 6. getMessages first-page cache-aside
 first_page() { curl -s "localhost:3020/rooms/$ROOM/messages?limit=20" -H "Authorization: Bearer $TA"; }
-first_page >/dev/null; first_page >/dev/null
-keys="$(redis-cli -u "$REDIS_URL" --scan --pattern 'chat:msgs:*')"
-check "cache holds a first-page data key (db $REDIS_DB)" 1 "$(printf '%s\n' "$keys" | grep -c ":$ROOM:v.*:first:" | awk '{print ($1>=1)?1:0}')"
+# The cache bounds each Redis call to 250 ms, so a cold first read may skip the store: poll until a data key
+# (not the chat:msgs:ver:<room> version key) shows up.
+FOUND=0
+for _ in $(seq 1 20); do
+  first_page >/dev/null
+  keys="$(redis-cli -u "$REDIS_URL" --scan --pattern "chat:msgs:$ROOM:v*:first:*")"
+  [ -n "$keys" ] && { FOUND=1; break; }
+  sleep 0.5
+done
+check "cache holds a first-page data key (db $REDIS_DB)" 1 "$FOUND"
 M2=$(send "$ROOM" "after cache")
-first_page | grep -q "$M2" && R=fresh || R=stale
+PAGE="$(first_page)"; [[ "$PAGE" == *"$M2"* ]] && R=fresh || R=stale
 check "new message visible on next first page (version bump)" fresh "$R"
 
 grep -ciE "error|exception" "$TMP"/*.log | grep -v ":0" || echo "ok   no errors in service logs (see $TMP)"
