@@ -36,8 +36,16 @@ export function ChatClient({
   const [displayNames, setDisplayNames] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState(false);
   const [connected, setConnected] = useState(false);
+  // Unread counts per room: messages from others in a room you are not looking at
+  // (another room, or the active one while the tab is hidden).
+  const [unread, setUnread] = useState<Record<string, number>>({});
+  const [notifyPermission, setNotifyPermission] = useState<NotificationPermission | 'unsupported'>('default');
   const socketRef = useRef<Socket | null>(null);
   const activeRoomIdRef = useRef<string | null>(null);
+  // Mirrors of state read by the socket handlers, which close over the first render.
+  const roomsRef = useRef<Room[]>(initialRooms);
+  const displayNamesRef = useRef<Record<string, string>>({});
+  const notifyQueueRef = useRef<Promise<void>>(Promise.resolve());
   // Ids already looked up (or in flight), so each sender is fetched once per page load.
   // Only refs and functional setState here: the socket handler below calls this from a
   // closure created on mount.
@@ -66,6 +74,38 @@ export function ChatClient({
     activeRoomIdRef.current = activeRoomId;
   }, [activeRoomId]);
 
+  useEffect(() => {
+    displayNamesRef.current = displayNames;
+  }, [displayNames]);
+
+  // Subscribe to every room you belong to (not only the open one), so messages in
+  // other rooms arrive and can be counted as unread. Re-run when the list changes.
+  useEffect(() => {
+    roomsRef.current = rooms;
+    if (connected) subscribeAll(socketRef.current, rooms);
+  }, [rooms, connected]);
+
+  useEffect(() => {
+    setNotifyPermission(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
+  }, []);
+
+  // Back on the tab: the open room's unread lines have now been seen.
+  useEffect(() => {
+    function onVisible() {
+      const roomId = activeRoomIdRef.current;
+      if (document.visibilityState === 'visible' && roomId) {
+        setUnread((prev) => (prev[roomId] ? { ...prev, [roomId]: 0 } : prev));
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+
+  const totalUnread = Object.values(unread).reduce((a, b) => a + b, 0);
+  useEffect(() => {
+    document.title = totalUnread > 0 ? `(${totalUnread}) Realtime Chat` : 'Realtime Chat';
+  }, [totalUnread]);
+
   // Keep the newest message in view.
   useEffect(() => {
     const list = messageListRef.current;
@@ -90,10 +130,18 @@ export function ChatClient({
     });
 
     socket.on('message:new', (message: Message) => {
-      if (message.roomId === activeRoomIdRef.current) {
+      const isActive = message.roomId === activeRoomIdRef.current;
+      if (isActive) {
         setMessages((prev) => [...prev, message]);
-        void loadDisplayNames([message.senderId]);
       }
+      void loadDisplayNames([message.senderId]);
+
+      if (message.senderId === me.id) return; // your own lines never count as new
+      const seen = isActive && document.visibilityState === 'visible';
+      if (seen) return;
+      setUnread((prev) => ({ ...prev, [message.roomId]: (prev[message.roomId] ?? 0) + 1 }));
+      // Queued so notifications appear in arrival order even though the name lookup is async.
+      notifyQueueRef.current = notifyQueueRef.current.then(() => notifyDesktop(message));
     });
 
     // The event may concern a user outside the active room (sockets stay subscribed
@@ -107,9 +155,9 @@ export function ChatClient({
 
     socket.on('connect', () => {
       setConnected(true);
+      subscribeAll(socket, roomsRef.current); // (re)subscribe: a reconnect drops room membership
       const roomId = activeRoomIdRef.current;
       if (roomId) {
-        socket.emit('room:subscribe', { roomId });
         void loadPresence(roomId); // deltas may have been missed while disconnected
       }
     });
@@ -121,6 +169,38 @@ export function ChatClient({
     };
   }, []);
 
+  async function senderName(senderId: string): Promise<string> {
+    const known = displayNamesRef.current[senderId];
+    if (known) return known;
+    try {
+      const res = await fetch(`/api/users?ids=${encodeURIComponent(senderId)}`);
+      const users: { id: string; displayName: string }[] = res.ok ? await res.json() : [];
+      return users[0]?.displayName ?? 'someone';
+    } catch {
+      return 'someone';
+    }
+  }
+
+  async function notifyDesktop(message: Message) {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    const room = roomsRef.current.find((r) => r.id === message.roomId);
+    const sender = await senderName(message.senderId);
+    const n = new Notification(`${sender} in #${room?.name ?? 'room'}`, {
+      body: message.content.length > 140 ? `${message.content.slice(0, 140)}…` : message.content,
+      tag: `room-${message.roomId}`, // one notification per room, replaced by the newest
+    });
+    n.onclick = () => {
+      window.focus();
+      void selectRoom(message.roomId);
+      n.close();
+    };
+  }
+
+  async function enableNotifications() {
+    if (typeof Notification === 'undefined') return;
+    setNotifyPermission(await Notification.requestPermission());
+  }
+
   async function loadPresence(roomId: string) {
     const res = await fetch(`/api/rooms/${roomId}/presence`);
     if (!res.ok) return;
@@ -131,6 +211,7 @@ export function ChatClient({
   async function selectRoom(roomId: string) {
     setActiveRoomId(roomId);
     setOnlineUserIds([]);
+    setUnread((prev) => (prev[roomId] ? { ...prev, [roomId]: 0 } : prev));
     activeRoomIdRef.current = roomId;
     socketRef.current?.emit('room:subscribe', { roomId });
     void loadPresence(roomId);
@@ -173,9 +254,19 @@ export function ChatClient({
 
   function sendMessage() {
     if (!activeRoomId || !draft.trim()) return;
-    socketRef.current?.emit('message:send', { roomId: activeRoomId, content: draft }, () => {
-      setDraft('');
-    });
+    const content = draft;
+    // Clear at once, not in the ack: a late ack would wipe whatever was typed next.
+    setDraft('');
+    socketRef.current?.emit(
+      'message:send',
+      { roomId: activeRoomId, content },
+      (res?: { success: boolean; error?: string }) => {
+        if (res && !res.success) {
+          console.error('Failed to send message', res.error);
+          setDraft((current) => (current === '' ? content : current)); // give it back to retry
+        }
+      },
+    );
   }
 
   function handleDraftKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -222,19 +313,31 @@ export function ChatClient({
             </p>
           ) : (
             <ul className="room-list">
-              {rooms.map((room) => (
-                <li key={room.id}>
-                  <button
-                    className={room.id === activeRoomId ? 'room-item room-item--active' : 'room-item'}
-                    onClick={() => selectRoom(room.id)}
-                  >
-                    <span className="room-hash" aria-hidden="true">
-                      #
-                    </span>
-                    <span className="room-name">{room.name}</span>
-                  </button>
-                </li>
-              ))}
+              {rooms.map((room) => {
+                const count = unread[room.id] ?? 0;
+                const classes = ['room-item'];
+                if (room.id === activeRoomId) classes.push('room-item--active');
+                if (count > 0) classes.push('room-item--unread');
+                return (
+                  <li key={room.id}>
+                    <button
+                      className={classes.join(' ')}
+                      onClick={() => selectRoom(room.id)}
+                      aria-label={count > 0 ? `${room.name}, ${count} unread` : room.name}
+                    >
+                      <span className="room-hash" aria-hidden="true">
+                        #
+                      </span>
+                      <span className="room-name">{room.name}</span>
+                      {count > 0 && (
+                        <span className="unread-badge" aria-hidden="true">
+                          {count > 99 ? '99+' : count}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
 
@@ -400,12 +503,31 @@ export function ChatClient({
         </span>
         {activeRoom && <span className="status-item">#{activeRoom.name}</span>}
         {activeRoom && <span className="status-item">{messages.length} msgs</span>}
+        {totalUnread > 0 && <span className="status-item status-unread">{totalUnread} unread</span>}
         <span className="status-spacer" />
+        {notifyPermission === 'default' && (
+          <button className="status-item status-button" onClick={enableNotifications}>
+            🔔 enable notifications
+          </button>
+        )}
+        {notifyPermission === 'granted' && <span className="status-item">🔔 notifications on</span>}
+        {notifyPermission === 'denied' && (
+          <span className="status-item" title="Allow notifications for this site in your browser settings">
+            🔕 notifications blocked
+          </span>
+        )}
         <span className="status-item">{me.displayName}</span>
         <span className="status-item">utf-8</span>
       </footer>
     </div>
   );
+}
+
+// room:subscribe is idempotent on the gateway (Socket.IO join), so re-sending for
+// rooms already joined is harmless.
+function subscribeAll(socket: Socket | null, rooms: Room[]) {
+  if (!socket?.connected) return;
+  for (const room of rooms) socket.emit('room:subscribe', { roomId: room.id });
 }
 
 interface MessageGroup {
