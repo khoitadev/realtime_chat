@@ -22,7 +22,14 @@ function initialOf(name: string): string {
   return Array.from(name.trim())[0] ?? '?';
 }
 
-export function ChatClient({ initialRooms }: { initialRooms: Room[] }) {
+export function ChatClient({
+  initialRooms,
+  me,
+}: {
+  initialRooms: Room[];
+  me: { id: string; displayName: string };
+}) {
+  const messageListRef = useRef<HTMLDivElement | null>(null);
   const [rooms, setRooms] = useState<Room[]>(initialRooms);
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -61,6 +68,12 @@ export function ChatClient({ initialRooms }: { initialRooms: Room[] }) {
   useEffect(() => {
     activeRoomIdRef.current = activeRoomId;
   }, [activeRoomId]);
+
+  // Keep the newest message in view.
+  useEffect(() => {
+    const list = messageListRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [messages]);
 
   useEffect(() => {
     // Unlike the previous "fetch ticket then create socket" shape, io(...) is
@@ -186,60 +199,105 @@ export function ChatClient({ initialRooms }: { initialRooms: Room[] }) {
   }
 
   const activeRoom = rooms.find((room) => room.id === activeRoomId) ?? null;
+  const groups = groupMessages(messages);
 
   return (
     <div className="chat-shell">
       <aside className="sidebar">
-        <div className="sidebar-title">Realtime Chat</div>
-        <ul className="room-list">
-          {rooms.map((room) => (
-            <li key={room.id}>
-              <button
-                className={
-                  room.id === activeRoomId ? 'room-item room-item--active' : 'room-item'
-                }
-                onClick={() => selectRoom(room.id)}
-              >
-                {room.name}
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            <ChatIcon />
+          </span>
+          <span className="sidebar-title">Realtime Chat</span>
+        </div>
+
+        <div className="sidebar-section-label">
+          Rooms <span className="count">{rooms.length}</span>
+        </div>
+        {rooms.length === 0 ? (
+          <p className="room-list-empty">No rooms yet. Create one or join with an id.</p>
+        ) : (
+          <ul className="room-list">
+            {rooms.map((room) => (
+              <li key={room.id}>
+                <button
+                  className={room.id === activeRoomId ? 'room-item room-item--active' : 'room-item'}
+                  onClick={() => selectRoom(room.id)}
+                >
+                  <span className="room-tile" style={toneStyle(room.id)} aria-hidden="true">
+                    {initialOf(room.name)}
+                  </span>
+                  <span className="room-name">{room.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
         <div className="sidebar-actions">
-          <div className="sidebar-action-group">
+          <form
+            className="inline-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (newRoomName.trim()) void createRoom();
+            }}
+          >
             <input
               value={newRoomName}
               onChange={(e) => setNewRoomName(e.target.value)}
               placeholder="New room name"
+              aria-label="New room name"
             />
-            <button className="btn-secondary" onClick={createRoom}>
+            <button className="btn-ghost" type="submit">
               Create
             </button>
-          </div>
-          <div className="sidebar-action-group">
+          </form>
+          <form
+            className="inline-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (joinRoomId.trim()) void joinRoom();
+            }}
+          >
             <input
               value={joinRoomId}
               onChange={(e) => setJoinRoomId(e.target.value)}
               placeholder="Room id to join"
+              aria-label="Room id to join"
             />
-            <button className="btn-secondary" onClick={joinRoom}>
+            <button className="btn-ghost" type="submit">
               Join
             </button>
-          </div>
+          </form>
+        </div>
+
+        <div className="me">
+          <span className="avatar avatar--sm" style={toneStyle(me.id)} aria-hidden="true">
+            {initialOf(me.displayName)}
+          </span>
+          <span className="me-name">{me.displayName}</span>
+          <span className="me-status" aria-label="online" />
         </div>
       </aside>
+
       <main className="main-column">
         <header className="chat-header">
           {activeRoom ? (
             <div className="chat-header-room">
-              <span className="chat-header-title">{activeRoom.name}</span>
-              <span className="room-id">
-                <span className="room-id-label">Room id</span>
-                <code className="room-id-value">{activeRoom.id}</code>
-                <button className="btn-copy" onClick={() => copyRoomId(activeRoom.id)}>
-                  {copied ? 'Copied' : 'Copy'}
-                </button>
+              <span className="room-tile room-tile--lg" style={toneStyle(activeRoom.id)} aria-hidden="true">
+                {initialOf(activeRoom.name)}
               </span>
+              <div className="chat-header-text">
+                <span className="chat-header-title">{activeRoom.name}</span>
+                <span className="room-id">
+                  <code className="room-id-value" title="Share this id so others can join">
+                    {activeRoom.id}
+                  </code>
+                  <button className="btn-copy" onClick={() => copyRoomId(activeRoom.id)}>
+                    {copied ? 'Copied' : 'Copy'}
+                  </button>
+                </span>
+              </div>
             </div>
           ) : (
             <span className="chat-header-title chat-header-title--muted">Select a room</span>
@@ -247,43 +305,130 @@ export function ChatClient({ initialRooms }: { initialRooms: Room[] }) {
           {activeRoomId && (
             <span className="presence-pill">
               <span className="presence-dot" />
-              Online now: {onlineUserIds.length}
+              {onlineUserIds.length} online
             </span>
           )}
         </header>
+
         {activeRoomId ? (
-          <div className="message-list">
-            {messages.map((m) => {
-              const name = displayNames[m.senderId];
+          <div className="message-list" ref={messageListRef}>
+            {messages.length === 0 && (
+              <div className="empty-room">No messages yet. Say hello 👋</div>
+            )}
+            {groups.map((group) => {
+              const mine = group.senderId === me.id;
+              const name = mine ? me.displayName : displayNames[group.senderId];
               return (
-                <div className="message-row" key={m.id}>
-                  <span className="avatar" aria-hidden="true">
-                    {name ? initialOf(name) : ''}
-                  </span>
-                  <div className="message-body">
-                    <span className="message-sender">{name ?? '…'}</span>
-                    <span className="message-content">{m.content}</span>
+                <div className={mine ? 'message-group message-group--mine' : 'message-group'} key={group.messages[0].id}>
+                  {!mine && (
+                    <span className="avatar" style={toneStyle(group.senderId)} aria-hidden="true">
+                      {name ? initialOf(name) : ''}
+                    </span>
+                  )}
+                  <div className="message-stack">
+                    <div className="message-meta">
+                      {!mine && <span className="message-sender">{name ?? '…'}</span>}
+                      <time className="message-time" dateTime={group.messages[0].createdAt}>
+                        {formatTime(group.messages[0].createdAt)}
+                      </time>
+                    </div>
+                    {group.messages.map((m) => (
+                      <div className="message-row" key={m.id}>
+                        <span className="message-content">{m.content}</span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               );
             })}
           </div>
         ) : (
-          <div className="empty-state">Select a room to start chatting</div>
+          <div className="empty-state">
+            <span className="empty-state-icon" aria-hidden="true">
+              <ChatIcon />
+            </span>
+            <p className="empty-state-title">Pick a room to start chatting</p>
+            <p className="empty-state-hint">Choose one on the left, create a new one, or join with a room id.</p>
+          </div>
         )}
+
         {activeRoomId && (
           <div className="composer">
-            <input
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={handleDraftKeyDown}
-            />
-            <button className="btn-send" onClick={sendMessage}>
-              Send
-            </button>
+            <div className="composer-field">
+              <input
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={handleDraftKeyDown}
+                placeholder={`Message ${activeRoom?.name ?? ''}`}
+                aria-label="Message"
+              />
+              <button
+                className="btn-send"
+                onClick={sendMessage}
+                aria-label="Send"
+                disabled={!draft.trim()}
+              >
+                <SendIcon />
+              </button>
+            </div>
           </div>
         )}
       </main>
     </div>
+  );
+}
+
+interface MessageGroup {
+  senderId: string;
+  messages: Message[];
+}
+
+const GROUP_WINDOW_MS = 5 * 60 * 1000;
+
+// Consecutive messages from one sender within 5 minutes share one header.
+function groupMessages(messages: Message[]): MessageGroup[] {
+  const groups: MessageGroup[] = [];
+  for (const m of messages) {
+    const last = groups[groups.length - 1];
+    const prev = last?.messages[last.messages.length - 1];
+    if (
+      last &&
+      last.senderId === m.senderId &&
+      new Date(m.createdAt).getTime() - new Date(prev!.createdAt).getTime() < GROUP_WINDOW_MS
+    ) {
+      last.messages.push(m);
+    } else {
+      groups.push({ senderId: m.senderId, messages: [m] });
+    }
+  }
+  return groups;
+}
+
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+// A stable colour per id, so a person or room keeps its colour everywhere.
+const TONES = ['#2f6bff', '#0f9d8a', '#e0702b', '#d63d6b', '#2a9d3f', '#c28a00', '#0d8fc4', '#5b6b82'];
+function toneStyle(id: string): React.CSSProperties {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return { ['--tone' as string]: TONES[Math.abs(h) % TONES.length] };
+}
+
+function ChatIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
+    </svg>
+  );
+}
+
+function SendIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M22 2 11 13" />
+      <path d="M22 2 15 22l-4-9-9-4z" />
+    </svg>
   );
 }

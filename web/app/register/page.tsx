@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { AuthLayout } from '../auth-layout';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -8,63 +9,74 @@ export default function RegisterPage() {
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    const res = await fetch('/api/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password, displayName }),
-    });
-    if (!res.ok) {
-      const body = await res.json();
-      setError(body.message ?? 'Register failed');
-      return;
+    setPending(true);
+    try {
+      const res = await fetch('/api/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, displayName }),
+      });
+      if (!res.ok) {
+        const body = await res.json();
+        setError(body.message ?? 'Register failed');
+        return;
+      }
+      router.push('/chat');
+    } finally {
+      setPending(false);
     }
-    router.push('/chat');
   }
 
   return (
-    <div className="auth-shell">
-      <div className="auth-wordmark">Realtime Chat</div>
-      <div className="auth-card">
-        <h1>Register</h1>
-        <form className="auth-form" onSubmit={handleSubmit}>
-          {error && <p className="error-banner">{error}</p>}
-          <label className="field">
-            <span>Email</span>
-            <input
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-          <label className="field">
-            <span>Display name</span>
-            <input
-              placeholder="Display name"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-            />
-          </label>
-          <label className="field">
-            <span>Password</span>
-            <input
-              placeholder="Password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
-          <button className="btn-primary" type="submit">
-            Register
-          </button>
-        </form>
-        <p className="auth-secondary">
+    <AuthLayout
+      title="Create your account"
+      subtitle="Make a room, share its id, and chat in real time."
+      footer={
+        <>
           Already have an account? <a href="/login">Login</a>
-        </p>
-      </div>
-    </div>
+        </>
+      }
+    >
+      <form className="auth-form" onSubmit={handleSubmit}>
+        {error && <p className="error-banner">{error}</p>}
+        <label className="field">
+          <span>Email</span>
+          <input
+            type="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>Display name</span>
+          <input
+            autoComplete="nickname"
+            placeholder="How others see you"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>Password</span>
+          <input
+            type="password"
+            autoComplete="new-password"
+            placeholder="At least 8 characters"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+        <button className="btn-primary" type="submit" disabled={pending}>
+          {pending ? 'Creating account…' : 'Register'}
+        </button>
+      </form>
+    </AuthLayout>
   );
 }
