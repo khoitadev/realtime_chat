@@ -646,7 +646,7 @@ gọi NestJS. Trình duyệt không bao giờ thấy JWT.
 ## Giới hạn đã biết
 
 - `presence:update` là **advisory** — có thể đảo thứ tự giữa các instance; client coi REST là nguồn sự thật.
-- Instance crash **không phát** `online:false` (không ai chạy handler). Có thể thêm "reaper" ở Phase 9.
+- Instance crash **không phát** `online:false` (không ai chạy handler). Có thể thêm "reaper" ở Phase 9. (Phase 9: không làm; vẫn mở.)
 - Pub/sub fire-and-forget: instance mất Redis tạm thời lỡ event đang bay.
 - Lua tự ghép tên key → **không dùng được với Redis Cluster** (ngoài phạm vi).
 - *Quan sát thêm:* mỗi `broadcastPresence` truy vấn DB (`listRoomIdsOf`) — user có nhiều phòng và nhiều lần

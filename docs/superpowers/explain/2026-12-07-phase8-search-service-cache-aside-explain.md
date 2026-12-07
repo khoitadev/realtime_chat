@@ -311,7 +311,7 @@ Cùng bộ xương Phase 7, chỉ điểm khác/đáng nhớ:
 | Copy + `sendToQueue` **chờ confirm** rồi mới `ack` | Không bao giờ mất message giữa các queue |
 | Bỏ header `x-death` | Tránh header dead-letter của broker lẫn vào logic retry |
 | `starting` (Set các promise `start`) | Shutdown phải **chờ lần start đang dở**; nếu không có thể hủy consumer trước khi nó kịp tạo → rò |
-| `isConsuming()` chỉ `true` khi `channel.consume` đã trả về | Bản đầu báo "sẵn sàng" quá sớm → race khi tắt (sửa ở commit `4e6cfc6`) |
+| `isConsuming()` chỉ `true` khi `channel.consume` đã trả về | Bản đầu báo "sẵn sàng" quá sớm → race khi tắt (sửa ở commit `4e6cfc6`). (Phase 9: thêm điều kiện `current.channel === broker.currentChannel()`, commit `9dd8bd1`) |
 | `closing` | Sau khi bắt đầu shutdown thì không start thêm consumer mới |
 | `msg === null` → `broker.restart()` | Broker hủy consumer thì tự nối lại |
 
@@ -581,14 +581,14 @@ Có test riêng khi **từng** lệnh `get`, `set`, `incr`, `expire` bị lỗi 
 3. **Cần chạy search-service ít nhất một lần trước khi đưa vào dùng** để queue `search.work` được tạo; nếu không, event publish trước đó **không có queue nào bắt** (exchange topic bỏ message không có binding).
 4. **Gateway trả 500 khi service phía sau không với tới được** (mẫu có sẵn của gateway, chưa đổi). Search-service tự trả 503 đúng, nhưng nếu nó sập hẳn thì client thấy 500 qua gateway.
 5. **Index bị xoá lúc đang chạy sẽ được tạo lại với mapping động** (sai analyzer): vì `indexReady` đã được cache nên consumer không biết phải `ensureIndex` lại.
-6. **`SearchConsumer.current` không bị xoá khi kết nối lại** — `isConsuming()` có thể báo `true` sai ngay sau reconnect. Cần sửa trước khi làm health/readiness ở Phase 9.
+6. **`SearchConsumer.current` không bị xoá khi kết nối lại** — `isConsuming()` có thể báo `true` sai ngay sau reconnect. Cần sửa trước khi làm health/readiness ở Phase 9. (Phase 9: đã sửa ở commit `9dd8bd1` — `isConsuming()` so `current.channel` với `broker.currentChannel()`, ở cả ba consumer.)
 7. **Analytics đổi hành vi:** vì phòng một người nay cũng publish, analytics đếm các tin này **từ nay**; tin trước Phase 8 trong các phòng đó vẫn không được đếm → số liệu lịch sử là **hỗn hợp**.
 8. **Độ trễ publish pub/sub khi Redis chết chưa được chặn** (có từ trước): timeout 250ms chỉ áp cho cache, không áp cho `redis.publish('chat:message:new')`.
 9. **Chưa có test cho token hết hạn / sai issuer / sai audience / `kid` lạ** ở search-service (logic copy từ gateway đã được test ở đó).
 10. **Smoke script chưa kiểm cổng trống trước khi chạy** (nếu cổng bận có thể kiểm nhầm service khác).
 11. **Khối ES trong `test-infra.sh` chỉ mới kiểm cú pháp**, chưa chạy thật; hạ tầng test chạy qua Docker.
 12. **Không có UI** cho ô tìm kiếm, không tìm xuyên phòng, không đồng bộ sửa/xoá tin (hệ thống chưa có), không analyzer tiếng Việt chuyên dụng.
-13. **Chưa có health/readiness và metrics DLQ** → Phase 9.
+13. **Chưa có health/readiness và metrics DLQ** → Phase 9. (Phase 9: health/readiness đã làm — xem [`phase9-explain`](./2026-12-07-phase9-health-readiness-explain.md); metrics DLQ vẫn mở.)
 
 ---
 

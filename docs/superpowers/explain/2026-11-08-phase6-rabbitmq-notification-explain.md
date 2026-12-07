@@ -218,7 +218,7 @@ Repo gồm nhiều project độc lập (`gateway`, `auth-service`, `web`, …) 
 | `test/redis-cleanup.ts` | `cleanRedis()` gọi `flushdb` nhưng **từ chối chạy trên db 0** — chốt an toàn tránh xóa nhầm dữ liệu dev |
 | `src/app.module.ts`, `src/main.ts` | **Placeholder** — Task 6 và 7 sẽ thay thế |
 
-`main.ts` dùng `NestFactory.createApplicationContext` (không phải `create`): service này **không có HTTP**, chỉ là consumer. Dòng `import 'reflect-metadata'` ở đầu file cần thiết để NestJS đọc được metadata của decorator (nền tảng của dependency injection) — phải nạp **trước** khi các class có decorator được import.
+`main.ts` dùng `NestFactory.createApplicationContext` (không phải `create`): service này **không có HTTP**, chỉ là consumer. (Phase 9: nay dùng `NestFactory.create` + `listen(HEALTH_PORT)` (mặc định 3050) cho một listener HTTP **chỉ có** `/health/live` và `/health/ready` — vẫn không có API nghiệp vụ; xem [`phase9-explain`](./2026-12-07-phase9-health-readiness-explain.md).) Dòng `import 'reflect-metadata'` ở đầu file cần thiết để NestJS đọc được metadata của decorator (nền tảng của dependency injection) — phải nạp **trước** khi các class có decorator được import.
 
 ### 1.5 `test/amqp.ts` cho chat-service
 
@@ -567,6 +567,8 @@ export class AppModule {}
 - `@Global()` để `RedisModule`, các service đều `@Inject(CONFIG)` mà khỏi import lặp.
 - Test chỉ cần `overrideProvider(CONFIG).useValue(config)` để đổi TTL/URL.
 
+> (Phase 9: bốn provider consumer chuyển sang `ConsumerModule` (export `NotificationConsumer`) để `HealthModule` inject đúng instance; `AppModule` = `ConfigModule, RedisModule, ConsumerModule, HealthModule`.)
+
 ### 6.2 `harness.ts` — bộ dựng môi trường test
 
 `createHarness(overrides?)` trong một lần gọi: reset broker → dựng webhook sink → ghép config (TTL retry `[200,400,600]` ms, timeout 1s) → tạo Nest app thật → dọn Redis → chờ broker ready. Trả về các tiện ích: `publish(event)`, `publishRaw(buf)`, `counts()` (số message mọi queue), `dlqMessages()`, `closeApp()`, `close()`. `publish` mở **kết nối ngắn hạn riêng** để chịu được việc broker bị restart giữa test.
@@ -699,6 +701,8 @@ app.enableShutdownHooks();   // SIGTERM/SIGINT → chạy chuỗi shutdown ở 6
 bootstrap().catch((err) => { logger.error(...); process.exit(1); });
 ```
 
+> (Phase 9: `createApplicationContext` → `NestFactory.create` + `app.listen(healthPort)` cho listener chỉ có `/health`; thêm `@nestjs/platform-express`. Chuỗi shutdown giữ nguyên.)
+
 - `enableShutdownHooks()`: không có dòng này Nest **không** lắng nghe SIGTERM → vòng đời shutdown không bao giờ chạy.
 - `.catch(... process.exit(1))`: lỗi cấu hình (thiếu `AMQP_URL`) thoát với mã khác 0 để Docker/systemd biết là lỗi.
 - Bước 4 của plan chạy `node dist/main.js` thật, gửi SIGTERM, xác nhận mã thoát (143 là mã Nest re-raise SIGTERM) và không có stack trace.
@@ -741,7 +745,7 @@ Không hợp lệ → trả `undefined` (nơi gọi sẽ tự sinh UUID). Test t
 | **Confirm channel** + chờ confirm tối đa `confirmTimeoutMs` (2s) | Biết chắc broker đã nhận; nhưng **không chờ vô hạn** |
 | `persistent: true`, `contentType`, `messageId = eventId`, header `x-correlation-id` | Sống sót qua restart broker; metadata giúp debug/dedupe |
 | `publishMessageCreated` **không bao giờ reject** | Mọi lỗi bị bắt, ghi log, tăng bộ đếm; người gọi không cần try/catch |
-| `stats = { published, failed, skipped }` | Bộ đếm để quan sát (metrics đầy đủ để Phase 9). `skipped` = broker không sẵn sàng; `failed` = đã thử nhưng lỗi/timeout |
+| `stats = { published, failed, skipped }` | Bộ đếm để quan sát (metrics đầy đủ để Phase 9; Phase 9 không làm metrics — vẫn mở). `skipped` = broker không sẵn sàng; `failed` = đã thử nhưng lỗi/timeout |
 | Không có `AMQP_URL` → **no-op im lặng** (có cảnh báo lúc khởi động) | Chạy dev cục bộ không cần RabbitMQ |
 | `onModuleInit` chờ đúng một lần thử kết nối, **không throw** | App lên được dù broker chưa sẵn sàng; reconnect tự lo |
 | `onApplicationShutdown`: chờ mọi publish đang bay (`Promise.allSettled([...inflight])`) rồi mới đóng | Không làm rơi event vừa gửi lúc tắt |
@@ -862,7 +866,7 @@ client (có thể kèm X-Correlation-Id)
   → webhook: header X-Correlation-Id
 ```
 
-Phạm vi Phase 6 chỉ nối đoạn *gateway → chat-service → event → notification → webhook*; đưa nó qua **mọi** proxy/service là Phase 9.
+Phạm vi Phase 6 chỉ nối đoạn *gateway → chat-service → event → notification → webhook*; đưa nó qua **mọi** proxy/service là Phase 9. (Phase 9: gateway vốn đã forward header ở mọi route proxy; `scripts/smoke-phase9.sh` khoá cùng một id tới log của cả ba consumer và header webhook.)
 
 ---
 
@@ -962,9 +966,9 @@ lý do plan có một vòng review cuối. Analytics-service ở Phase 7 đã á
 3. **Đảo thứ tự** thông báo khi có retry — chấp nhận.
 4. **Đổi TTL retry phải xóa/tạo lại queue** (argument queue không đổi được) — ghi trong runbook; test dùng vhost sạch.
 5. **Chưa lọc người nhận theo presence** (đang online vẫn bị thông báo), chưa có web push/unread count → Phase 10.
-6. **Chưa có metrics/alert cho DLQ** → Phase 9. Hiện message nằm trong DLQ chỉ có người nhìn mới thấy.
+6. **Chưa có metrics/alert cho DLQ** → Phase 9. Hiện message nằm trong DLQ chỉ có người nhìn mới thấy. (Phase 9: không làm; vẫn mở. Phase 9 thêm `/health/ready` cho notification-service — xem [`phase9-explain`](./2026-12-07-phase9-health-readiness-explain.md).)
 7. **Provider là giả lập**, chưa có FCM/email thật.
-8. **Correlation id mới nối một đoạn** (gateway → chat → event → notification → webhook); nối xuyên mọi service → Phase 9.
+8. **Correlation id mới nối một đoạn** (gateway → chat → event → notification → webhook); nối xuyên mọi service → Phase 9. (Phase 9: đã khoá bằng smoke đầu-cuối gateway → chat → event → notification/analytics/search → webhook.)
 9. `validate` event viết tay chưa kiểm `occurredAt`/giới hạn `preview`.
 10. `RabbitMQ` tài khoản test `chat/chat` với quyền `.*` **chỉ dành cho môi trường test** — không dùng production.
 

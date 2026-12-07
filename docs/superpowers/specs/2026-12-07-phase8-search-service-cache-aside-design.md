@@ -38,7 +38,8 @@ Hai việc, độc lập về code nhưng cùng chạm `message.created` / luồ
 - Đồng bộ sửa/xoá message (hệ thống chưa có edit/delete; Phase 10).
 - Outbox: publish vẫn best-effort nên event mất thì message thiếu trong index.
   Known limitation, cùng loại với Phase 6-7.
-- Health/readiness (Phase 9), UI web cho ô tìm kiếm, cache cho `isMember`.
+- Health/readiness (Phase 9), UI web cho ô tìm kiếm, cache cho `isMember`. (Phase 9, 2026-12-07:
+  health/readiness đã làm.)
 - Analyzer tiếng Việt chuyên dụng (tách từ). Chỉ làm khớp không dấu (xem dưới).
 
 **Anti-goals** (thất bại dù test xanh):

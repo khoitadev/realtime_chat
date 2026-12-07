@@ -513,7 +513,7 @@ Sinh key mới bằng `gen-jwt-keys.sh` cho lần chạy → xác nhận key đi
 ## Giới hạn đã biết
 
 - **Không thu hồi sớm access token** (≤ 15 phút) — đánh đổi cố hữu của verify stateless.
-- **JWKS là phụ thuộc lúc chạy**: đã giảm bằng cache/stale-on-error/rate-limit; chưa có metric/alert (Phase 9).
+- **JWKS là phụ thuộc lúc chạy**: đã giảm bằng cache/stale-on-error/rate-limit; chưa có metric/alert (Phase 9). (Phase 9: không làm metric/alert; readiness của gateway cố ý không kiểm JWKS — xem [`phase9-explain`](./2026-12-07-phase9-health-readiness-explain.md).)
 - **Mất toàn vẹn FK**: user bị xoá ở auth không kéo theo dữ liệu chat; cần sự kiện/broker (Phase 6+) khi có tính năng xoá user.
 - **Migration drop không đảo ngược** nếu thiếu backup — luôn `pg_dump` trước.
 - Chưa tự động rotate key theo lịch.

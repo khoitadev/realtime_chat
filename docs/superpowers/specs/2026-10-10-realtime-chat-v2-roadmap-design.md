@@ -37,7 +37,7 @@ xem trang Notion "Ôn tập: Kiến trúc Realtime Chat System"), với 2 mục 
 | 6 | Đưa RabbitMQ vào, tách **notification-service** (consumer đầu tiên) — idempotency-rollback đúng từ đầu (set key sau side-effect hoặc rollback khi fail), `prefetch` set đúng (tránh non-deterministic ordering), retry bền ở broker (TTL + Dead Letter Exchange, không `setTimeout` trong RAM), payload event có field `correlationId` | Fix #3, #4, #5 (một phần), #9 |
 | 7 | Tách **analytics-service** — xử lý đúng side-effect non-commutative (so sánh timestamp trước khi ghi đè `readAt`, tránh last-write-wins sai do xử lý concurrent) | Fix #5 (phần còn lại) |
 | 8 | Tách **search-service** (Elasticsearch) + cache-aside thật cho trang đầu message (nối `getMessages()` không-cursor với Redis cache, không để cache write-only) | Fix #6 |
-| 9 | Cross-cutting: `/health` thành readiness check thật (ping Postgres/Redis/RabbitMQ, trả `503` khi dependency chết), correlation-id forward xuyên suốt mọi proxy HTTP, graceful shutdown dùng 1 cách nhất quán (không giữ abstraction chết kiểu `ShutdownService` cũ), deploy có rollback khi smoke test fail | Fix #7, #8 |
+| 9 | Cross-cutting: `/health` thành readiness check thật (ping Postgres/Redis/RabbitMQ, trả `503` khi dependency chết), correlation-id forward xuyên suốt mọi proxy HTTP, graceful shutdown dùng 1 cách nhất quán (không giữ abstraction chết kiểu `ShutdownService` cũ), deploy có rollback khi smoke test fail (Phase 9, 2026-12-07: đã làm `/health/live` + `/health/ready` ở cả 6 service, khoá shutdown và correlation-id bằng test/smoke; **hoãn** deploy có rollback vì repo chưa có Dockerfile/CI — xem `2026-12-07-phase9-health-readiness-design.md`) | Fix #7, #8 |
 | 10 (tuỳ chọn) | Chọn 1-2 tính năng mới từ danh sách đã brainstorm (typing indicator, edit/delete message, room roles, Web Push, unread count...) | — |
 
 ## Ngoài phạm vi (giai đoạn này)
@@ -47,7 +47,9 @@ xem trang Notion "Ôn tập: Kiến trúc Realtime Chat System"), với 2 mục 
   trước cho "gọn".
 - Không làm end-to-end encryption (xung đột kiến trúc với search/analytics —
   đã phân tích ở phần brainstorm tính năng, xem Notion).
-- Chưa xác định quy mô Phase 9 — sẽ brainstorm riêng khi tới.
+- ~~Chưa xác định quy mô Phase 9 — sẽ brainstorm riêng khi tới.~~ (Phase 9, 2026-12-07: đã chốt quy mô ở
+  `2026-12-07-phase9-health-readiness-design.md` — health/readiness, shutdown, correlation-id; deploy có
+  rollback, metrics/đếm DLQ nằm ngoài Phase 9.)
 
 ## Bước tiếp theo
 

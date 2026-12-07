@@ -508,7 +508,7 @@ if (given.length !== expected.length || !timingSafeEqual(given, expected)) throw
           providers: [AnalyticsRepository, BrokerService, AnalyticsConsumer, InternalSecretGuard] })
 ```
 
-Khác Phase 6: `main.ts` dùng `NestFactory.create` (có **HTTP**, cổng mặc định 3020 qua `PORT`) chứ không phải `createApplicationContext`, vì service này phục vụ stats API. `enableShutdownHooks()` để SIGTERM chạy chuỗi shutdown (hoàn tất message đang dở, rồi đóng channel và Prisma).
+Khác Phase 6: `main.ts` dùng `NestFactory.create` (có **HTTP**, cổng mặc định 3020 qua `PORT` — Phase 9: sửa thành **3030**, vì 3020 trùng gateway; `AppModule` nay import `ConsumerModule` + `HealthModule`) chứ không phải `createApplicationContext`, vì service này phục vụ stats API. `enableShutdownHooks()` để SIGTERM chạy chuỗi shutdown (hoàn tất message đang dở, rồi đóng channel và Prisma).
 
 Ledger ghi: **Task 7 cũ (stats API) được gộp vào Task 6** vì spec của consumer cần dựng `AppModule` đầy đủ.
 
@@ -608,7 +608,7 @@ root **105** test, analytics-service **51**, notification-service **75** (2 skip
 1. **Thành viên chưa đọc lần nào không có trong `readers`** (và không có `unreadCount`). Unread cho mọi thành viên → Phase 10.
 2. **Phòng chỉ có 1 thành viên:** `message.created` không được publish (Phase 6 không publish khi không có người nhận) nên analytics **không đếm** các tin đó.
 3. **Chưa có UI web** để đánh dấu đã đọc / hiển thị unread → Phase 10.
-4. **Chưa có health/readiness và metrics cho DLQ** → Phase 9.
+4. **Chưa có health/readiness và metrics cho DLQ** → Phase 9. (Phase 9: health/readiness đã làm — xem [`phase9-explain`](./2026-12-07-phase9-health-readiness-explain.md); metrics DLQ vẫn mở.)
 5. **Chưa có outbox:** chat-service crash giữa lưu DB và publish thì mất event (giống Phase 6).
 6. **Hạ tầng test chạy qua Docker** trong phiên này; script `test-infra.sh` native chưa được chạy thật.
 7. **Thứ tự phá hòa theo `messageId`** là tuần tự theo giá trị chuỗi — nhất quán và đủ để cho thứ tự toàn phần, nhưng không phản ánh "tin nào gửi trước" khi hai tin trùng mili-giây.

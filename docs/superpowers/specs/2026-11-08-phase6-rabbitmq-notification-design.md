@@ -45,8 +45,10 @@ Phase này sửa đúng từ đầu các lỗi đã phát hiện ở bản gốc
   unread count — Phase 10.
 - Provider thật (email/FCM): webhook là giả lập.
 - Correlation-id forward xuyên **mọi** proxy và mọi service — Phase 9 (ở đây chỉ
-  làm đoạn gateway → chat-service → event → notification-service).
-- Metrics/alert cho DLQ — Phase 9.
+  làm đoạn gateway → chat-service → event → notification-service). (Phase 9, 2026-12-07: không cần code
+  mới — gateway đã forward header cho mọi route proxy; `scripts/smoke-phase9.sh` khoá giá trị đi tới cả ba
+  consumer và webhook.)
+- Metrics/alert cho DLQ — Phase 9. (Phase 9, 2026-12-07: không làm; vẫn mở.)
 - analytics-service (Phase 7) — nhưng topology được thiết kế để consumer thứ hai
   không bị nhận trùng (xem "Retry").
 
@@ -57,7 +59,7 @@ realtime-chat-v2/
 ├── notification-service/              # MỚI — NestJS app độc lập, không HTTP
 │   ├── package.json  tsconfig*.json  nest-cli.json  jest.config.js
 │   ├── src/
-│   │   ├── main.ts                    # createApplicationContext + shutdown hooks
+│   │   ├── main.ts                    # createApplicationContext + shutdown hooks (Phase 9: NestFactory.create + listener chỉ cho /health, HEALTH_PORT 3050)
 │   │   ├── app.module.ts
 │   │   ├── config/                    # env: AMQP_URL, REDIS_URL, PUSH_WEBHOOK_URL, TTL
 │   │   ├── broker/

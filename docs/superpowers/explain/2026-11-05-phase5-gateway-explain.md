@@ -162,7 +162,7 @@ thay user X". Chat-service tin `X-Internal-User-Id` **chỉ vì** secret đúng.
 
 **Vì sao `typeof userId !== 'string'`?** Header lặp có thể thành mảng; bắt buộc là chuỗi.
 
-> Hệ quả bảo mật (đã ghi ở spec): `INTERNAL_SECRET` là lớp phòng thủ **duy nhất** ở Phase 5 (chưa cách ly mạng — Phase 9).
+> Hệ quả bảo mật (đã ghi ở spec): `INTERNAL_SECRET` là lớp phòng thủ **duy nhất** ở Phase 5 (chưa cách ly mạng — Phase 9; Phase 9 hoãn deploy nên vẫn mở).
 > Lộ secret ⇒ giả danh được **bất kỳ user** ở route này.
 
 ### Task 4 — `InternalController` (2 endpoint nội bộ)
@@ -436,7 +436,7 @@ Kiểm toàn bộ tiêu chí: đăng ký/đăng nhập qua gateway → auth-serv
 
 ## Giới hạn đã biết
 
-- **`INTERNAL_SECRET` là lớp phòng thủ duy nhất** cho API nội bộ — chưa cách ly mạng (Phase 9). Lộ secret ⇒ giả danh được bất kỳ user ở route `sendMessage`.
+- **`INTERNAL_SECRET` là lớp phòng thủ duy nhất** cho API nội bộ — chưa cách ly mạng (Phase 9; Phase 9 hoãn deploy nên vẫn mở). Lộ secret ⇒ giả danh được bất kỳ user ở route `sendMessage`.
 - **Gateway là single point of failure mới**; chưa retry/circuit breaker khi auth-service/chat-service sập giữa lúc proxy (lỗi axios trả thô).
 - **Thêm một hop HTTP** cho `room:subscribe` / `message:send` so với gọi trong process.
 - **Không đảm bảo thứ tự** giữa ack và `message:new`.

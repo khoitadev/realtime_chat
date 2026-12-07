@@ -53,7 +53,7 @@ socketId còn sống.
 - Broadcast `online:false` cho instance đã crash (xem "Giới hạn đã biết").
 - Connection state recovery / streams adapter.
 - Redis Cluster, Sentinel, TLS.
-- Rate limit, metrics (Phase 9).
+- Rate limit, metrics (Phase 9). (Phase 9, 2026-12-07: không làm — Phase 9 chỉ làm health/readiness, shutdown, correlation-id; vẫn mở.)
 
 ## Kiến trúc & cấu trúc repo
 
@@ -193,7 +193,7 @@ nếu cần), sau đó mới đóng Redis. Nest `enableShutdownHooks()` bật tr
 - Instance crash: `GET .../presence` đúng sau ≤ TTL, nhưng event
   `online:false` **không được phát** (không ai chạy handler). Client xử lý
   bằng cách gọi lại `GET .../presence` khi reconnect/mở room. Có thể bổ
-  sung "reaper" định kỳ ở Phase 9.
+  sung "reaper" định kỳ ở Phase 9. (Phase 9, 2026-12-07: không làm; vẫn mở.)
 - Pub/sub là fire-and-forget: instance mất kết nối Redis tạm thời sẽ lỡ
   `message:new`/`presence:update` đang bay; lịch sử vẫn lấy lại được qua REST
   cursor.

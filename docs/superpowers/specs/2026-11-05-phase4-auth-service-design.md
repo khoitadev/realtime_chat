@@ -47,7 +47,7 @@ chỉ giữ public key).
 - Tự động rotate key theo lịch (chỉ hỗ trợ cơ chế: JWKS nhiều key + `kid`).
 - Revoke access token đang sống (token sống tối đa 15 phút; đánh đổi cố hữu của
   verify stateless).
-- Docker image / deploy cho từng service (Phase 9).
+- Docker image / deploy cho từng service (Phase 9). (Phase 9, 2026-12-07: hoãn — Phase 9 bỏ deploy; vẫn mở.)
 
 ## Kiến trúc & cấu trúc repo
 
@@ -211,7 +211,8 @@ mở WS bằng ticket.
   refresh token; access token còn sống tối đa 15 phút. Chấp nhận như đánh đổi
   của verify stateless.
 - **JWKS là điểm phụ thuộc lúc chạy:** đã giảm bằng cache, giữ key cũ khi lỗi,
-  giới hạn refetch. Chưa có metric/alert (Phase 9).
+  giới hạn refetch. Chưa có metric/alert (Phase 9). (Phase 9, 2026-12-07: không làm metric/alert; readiness
+  của gateway cố ý không kiểm JWKS.)
 - **Mất ràng buộc FK:** user bị xoá ở auth không kéo theo dữ liệu chat. Chưa có
   luồng xoá user; sẽ cần sự kiện (broker, Phase 6) khi có.
 - **Migration drop là không thể đảo ngược** nếu thiếu backup.
