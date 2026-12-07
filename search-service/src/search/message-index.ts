@@ -81,7 +81,8 @@ export class MessageIndex {
           { messageId: 'desc' },
         ],
         ...(searchAfter ? { search_after: searchAfter as (number | string)[] } : {}),
-        highlight: { fields: { content: {} } },
+        // `highlight` is HTML-safe (encoded, only <em> is added) while `content` is plain text.
+        highlight: { encoder: 'html', fields: { content: {} } },
       });
     } catch (err) {
       // Defensive: a cursor the codec accepts but Elasticsearch refuses as search_after.

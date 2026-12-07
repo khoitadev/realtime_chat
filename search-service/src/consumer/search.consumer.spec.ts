@@ -23,6 +23,17 @@ describe('SearchConsumer (real RabbitMQ + Elasticsearch)', () => {
     expect((await search('budget'))[0]).toMatchObject({ messageId: 'm1', roomId: 'room-1', senderId: 'sender-1' });
   });
 
+  it('indexes a 4000-code-point emoji message and finds a word inside it', async () => {
+    h = await createHarness();
+    // chat-service cuts content to 4000 code points before publishing; non-BMP chars are 2 UTF-16 units.
+    const content = `zebrafinch ${'\u{1F600}'.repeat(3989)}`;
+    expect(Array.from(content)).toHaveLength(4000);
+    await h.publish(createdEvent({ messageId: 'emoji', content }));
+
+    await waitFor(async () => (await search('zebrafinch')).length === 1);
+    expect((await search('zebrafinch'))[0]).toMatchObject({ messageId: 'emoji', roomId: 'room-1' });
+  });
+
   it('indexes a message in a room with no recipients', async () => {
     h = await createHarness();
     await h.publish(createdEvent({ messageId: 'solo', content: 'note to self', recipientIds: [] }));

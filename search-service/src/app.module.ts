@@ -11,6 +11,9 @@ import { InternalChatClient } from './chat/internal-chat.client';
 import { MembershipGuard } from './chat/membership.guard';
 import { SearchController } from './search/search.controller';
 
+// Bounds a hung Elasticsearch so it cannot hold a search request or startup ensureIndex for 30 s.
+const ES_REQUEST_TIMEOUT_MS = 5000;
+
 @Module({
   imports: [ConfigModule, AuthModule],
   controllers: [SearchController],
@@ -19,7 +22,7 @@ import { SearchController } from './search/search.controller';
       provide: ES_CLIENT,
       inject: [CONFIG],
       // No client-side retries: the retry queue is the single, bounded retry mechanism.
-      useFactory: (c: SearchConfig) => new Client({ node: c.esUrl, maxRetries: 0 }),
+      useFactory: (c: SearchConfig) => new Client({ node: c.esUrl, maxRetries: 0, requestTimeout: ES_REQUEST_TIMEOUT_MS }),
     },
     {
       provide: MessageIndex,

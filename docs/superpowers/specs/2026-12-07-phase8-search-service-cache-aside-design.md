@@ -168,6 +168,15 @@ Tôi tự chốt (builder có thể đổi nếu có lý do, ghi vào plan):
 - Nếu môi trường test không có Docker lẫn mạng để lấy ES thì plan phải nêu
   phương án dự phòng ngay từ task đầu; test cần ES không được lặng lẽ bị bỏ qua.
 
+## Tác động lên analytics-service
+
+Từ Phase 8, `message.created` cũng được publish cho phòng chỉ có một thành
+viên, nên analytics-service giờ đếm cả những tin nhắn này (`messageCount`,
+unread) cho tin nhắn **mới**. Điều này gỡ giới hạn đã biết của Phase 7
+(`docs/superpowers/specs/2026-12-02-phase7-analytics-read-receipts-design.md`)
+kể từ nay trở đi; tuy nhiên tin nhắn gửi trước Phase 8 trong các phòng đó vẫn
+không được đếm, nên số liệu lịch sử là hỗn hợp (có phòng đếm, có phòng thiếu).
+
 ## Để builder quyết
 
 Cổng của search-service, tên biến môi trường, cấu trúc module/file (theo

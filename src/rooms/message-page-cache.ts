@@ -79,7 +79,9 @@ export class MessagePageCache {
     const key = this.versionKey(roomId);
     try {
       await this.withTimeout(this.redis.incr(key));
-      // Data keys live 60s, so a version key that expires and restarts at 0 cannot resurrect one.
+      // Under TTL expiry alone a version key that restarts at 0 cannot resurrect an old page (data
+      // keys live 60s). Redis evicting the version key (eviction policy) while data keys from the
+      // last 60s are still alive could.
       await this.withTimeout(this.redis.expire(key, VERSION_TTL_SECONDS));
     } catch (err) {
       this.logger.warn(`cache invalidate failed for room ${roomId}: ${(err as Error).message}`);

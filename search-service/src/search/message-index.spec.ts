@@ -54,6 +54,15 @@ describe('MessageIndex (real Elasticsearch)', () => {
     }
   });
 
+  it('returns HTML-encoded highlight fragments so message markup cannot execute', async () => {
+    await seed(msg({ messageId: 'm1', content: '<b>hi</b> hello' }));
+    const r = await index.search({ roomId: 'A', q: 'hello', limit: 10 });
+    const fragments = r.items[0].highlight.join(' ');
+    expect(fragments).toContain('&lt;b&gt;');
+    expect(fragments).toContain('<em>hello</em>');
+    expect(fragments).not.toContain('<b>');
+  });
+
   it('isolates rooms', async () => {
     await seed(msg({ messageId: 'a1' }), msg({ messageId: 'b1', roomId: 'B' }));
     const r = await index.search({ roomId: 'A', q: 'xin chào', limit: 10 });

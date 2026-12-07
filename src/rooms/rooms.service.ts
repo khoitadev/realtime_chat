@@ -167,6 +167,9 @@ export class RoomsService {
       return this.queryMessages(roomId, cursor, limit);
     }
 
+    // On both the hit and the miss path the returned page is the JSON round-tripped copy, so
+    // createdAt is a string at runtime although typed Message[]; the only caller
+    // (rooms.controller.ts) serialises it straight to HTTP.
     const cached = await this.pageCache.lookup(roomId, limit);
     if ('hit' in cached) {
       return cached.hit;
