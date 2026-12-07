@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { Test, TestingModule } from '@nestjs/testing';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import Redis from 'ioredis';
 import { RoomsService } from './rooms.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -10,6 +10,8 @@ import { MessagingModule } from '../messaging/messaging.module';
 import { EventPublisher } from '../messaging/event.publisher';
 import { listenForEvents, resetExchange, EventListener } from '../../test/amqp';
 import { waitFor } from '../../test/helpers';
+import { cleanRedis } from '../../test/redis-cleanup';
+import { MessagePageCache } from './message-page-cache';
 
 /** Drops the publisher's channel so it behaves as if the broker were down; returns an undo. */
 function simulateBrokerDown(publisher: EventPublisher): () => void {
@@ -33,6 +35,7 @@ describe('RoomsService', () => {
       imports: [MessagingModule],
       providers: [
         RoomsService,
+        MessagePageCache,
         PrismaService,
         { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
       ],
@@ -145,7 +148,12 @@ describe('RoomsService', () => {
   });
 
   describe('getMessages', () => {
-    async function seedMessages(roomId: string, senderId: string, count: number) {
+    async function seedMessages(
+      roomId: string,
+      senderId: string,
+      count: number,
+      startMs = Date.now(),
+    ) {
       const messages = [];
       for (let i = 0; i < count; i++) {
         const message = await prisma.message.create({
@@ -153,7 +161,7 @@ describe('RoomsService', () => {
             roomId,
             senderId,
             content: `message-${i}`,
-            createdAt: new Date(Date.now() + i * 1000), // strictly increasing
+            createdAt: new Date(startMs + i * 1000), // strictly increasing
           },
         });
         messages.push(message);
@@ -233,6 +241,108 @@ describe('RoomsService', () => {
 
       const page2 = await roomsService.getMessages(user.id, room.id, page1.nextCursor!, 2);
       expect(page2.items.map((m) => m.content)).toEqual(['message-0', 'message-1']);
+    });
+
+    describe('first-page cache', () => {
+      let redisClient: Redis;
+      let findMany: jest.SpyInstance;
+
+      async function cacheKeys(): Promise<string[]> {
+        return redisClient.keys('chat:msgs:*');
+      }
+
+      beforeEach(async () => {
+        redisClient = injectedRedis;
+        await cleanRedis(redisClient);
+        findMany = jest.spyOn(prisma.message, 'findMany');
+      });
+
+      afterEach(() => {
+        findMany.mockRestore();
+      });
+
+      it('serves a repeat call from the cache with an identical body and no second query', async () => {
+        const user = await createUser('cachehit@example.com');
+        const room = await roomsService.createRoom(user.id, { name: 'Cached' });
+        await seedMessages(room.id, user.id, 3);
+
+        const first = await roomsService.getMessages(user.id, room.id);
+        const second = await roomsService.getMessages(user.id, room.id);
+
+        expect(second).toEqual(first);
+        expect(JSON.stringify(second)).toBe(JSON.stringify(first));
+        expect(findMany).toHaveBeenCalledTimes(1);
+      });
+
+      it('shows a newly sent message at the end of the page (invalidation)', async () => {
+        const user = await createUser('cacheinv@example.com');
+        const room = await roomsService.createRoom(user.id, { name: 'Inv' });
+        await seedMessages(room.id, user.id, 2, Date.now() - 60_000);
+        await roomsService.getMessages(user.id, room.id); // warm
+
+        const sent = await roomsService.sendMessage(user.id, room.id, { content: 'fresh' });
+        const page = await roomsService.getMessages(user.id, room.id);
+
+        expect(page.items[page.items.length - 1].id).toBe(sent.id);
+      });
+
+      it('still rejects a non-member when the cache is warm', async () => {
+        const owner = await createUser('cacheowner@example.com');
+        const outsider = await createUser('cacheoutsider@example.com');
+        const room = await roomsService.createRoom(owner.id, { name: 'Warm' });
+        await roomsService.getMessages(owner.id, room.id);
+
+        await expect(roomsService.getMessages(outsider.id, room.id)).rejects.toThrow(
+          ForbiddenException,
+        );
+      });
+
+      it('does not cache when a cursor is given or the limit exceeds 50', async () => {
+        const user = await createUser('cachebypass@example.com');
+        const room = await roomsService.createRoom(user.id, { name: 'Bypass' });
+        await seedMessages(room.id, user.id, 3);
+
+        await roomsService.getMessages(user.id, room.id, '2999-01-01T00:00:00.000Z|zzz', 2);
+        await roomsService.getMessages(user.id, room.id, undefined, 51);
+
+        expect(await cacheKeys()).toEqual([]);
+      });
+
+      it('shares one entry between the default limit and an explicit limit of 20', async () => {
+        const user = await createUser('cachelimit@example.com');
+        const room = await roomsService.createRoom(user.id, { name: 'Limit' });
+        await seedMessages(room.id, user.id, 2);
+
+        await roomsService.getMessages(user.id, room.id);
+        await roomsService.getMessages(user.id, room.id, undefined, 20);
+
+        expect(findMany).toHaveBeenCalledTimes(1);
+        const dataKeys = (await cacheKeys()).filter((k) => !k.includes(':ver:'));
+        expect(dataKeys).toEqual([`chat:msgs:${room.id}:v0:first:20`]);
+      });
+
+      it('keeps getMessages and sendMessage working when Redis commands fail', async () => {
+        const user = await createUser('cachefail@example.com');
+        const room = await roomsService.createRoom(user.id, { name: 'Down' });
+        await seedMessages(room.id, user.id, 2, Date.now() - 60_000);
+        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+
+        const reject = () => Promise.reject(new Error('redis down'));
+        const spies = (['get', 'incr', 'set', 'expire'] as const).map((cmd) =>
+          jest.spyOn(redisClient, cmd).mockImplementation(reject as never),
+        );
+        try {
+          const before = await roomsService.getMessages(user.id, room.id);
+          expect(before.items).toHaveLength(2);
+
+          const sent = await roomsService.sendMessage(user.id, room.id, { content: 'still ok' });
+          const after = await roomsService.getMessages(user.id, room.id);
+          expect(after.items[after.items.length - 1].id).toBe(sent.id);
+        } finally {
+          spies.forEach((s) => s.mockRestore());
+          warn.mockRestore();
+        }
+      });
     });
   });
 
@@ -522,6 +632,7 @@ describe('sendMessage Redis publish', () => {
       imports: [MessagingModule],
       providers: [
         RoomsService,
+        MessagePageCache,
         PrismaService,
         { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
       ],

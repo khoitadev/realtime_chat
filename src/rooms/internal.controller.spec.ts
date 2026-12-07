@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { AddressInfo } from 'net';
 import Redis from 'ioredis';
+import { MessagePageCache } from './message-page-cache';
 import { RoomsService } from './rooms.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { InternalController } from './internal.controller';
@@ -26,6 +27,7 @@ describe('InternalController', () => {
       controllers: [InternalController],
       providers: [
         RoomsService,
+        MessagePageCache,
         PrismaService,
         InternalAuthGuard,
         { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
