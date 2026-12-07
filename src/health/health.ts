@@ -1,5 +1,5 @@
 /**
- * Generic readiness primitives. Self-contained on purpose (Node + Nest only) so the same file
+ * Generic readiness primitives. Self-contained on purpose (Node only) so the same file
  * can be copied verbatim into every service; only health.module.ts is service-specific.
  */
 
@@ -18,7 +18,10 @@ export const HEALTH_TIMEOUT_MS = Symbol('HEALTH_TIMEOUT_MS');
 
 export const DEFAULT_HEALTH_TIMEOUT_MS = 2000;
 
-/** Reads HEALTH_CHECK_TIMEOUT_MS (positive integer, default 2000); throws on anything else. */
+/**
+ * Reads HEALTH_CHECK_TIMEOUT_MS (positive integer). Unset or empty falls back to 2000; anything
+ * else that is not a positive integer throws.
+ */
 export function healthTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.HEALTH_CHECK_TIMEOUT_MS;
   if (raw === undefined || raw === '') return DEFAULT_HEALTH_TIMEOUT_MS;
