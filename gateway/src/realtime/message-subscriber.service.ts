@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import Redis from 'ioredis';
 import { REDIS } from '../redis/redis.constants';
+import { closeRedis } from '../redis/close-redis';
 import { EventsGateway } from './events.gateway';
 
 const CHANNEL = 'chat:message:new';
@@ -42,7 +43,8 @@ export class MessageSubscriberService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.sub.unsubscribe(CHANNEL).catch(() => undefined);
-    await this.sub.quit().catch(() => undefined);
+    // Closing the connection ends the subscription; no UNSUBSCRIBE first, which would wait
+    // forever on a Redis that hangs.
+    await closeRedis(this.sub);
   }
 }
