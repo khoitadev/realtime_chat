@@ -1,0 +1,86 @@
+{
+  "note": "base = end of the previous phase (the code state a reader starts from); end = last code commit of the phase. Docs-only commits after `end` are irrelevant.",
+  "phases": [
+    {
+      "phase": 1,
+      "title": "Auth + Rooms + Messages (NestJS monolith)",
+      "base": "e890cc9",
+      "end": "aff4e97",
+      "plan": "docs/superpowers/plans/2026-10-11-phase1-auth-rooms-messages-plan.md",
+      "explain": "docs/superpowers/explain/2026-10-11-phase1-auth-rooms-messages-explain.md",
+      "spec": "docs/superpowers/specs/2026-10-11-phase1-auth-rooms-messages-design.md"
+    },
+    {
+      "phase": 2,
+      "title": "Realtime qua Socket.IO + BFF ticket",
+      "base": "aff4e97",
+      "end": "9fbe2bc",
+      "plan": "docs/superpowers/plans/2026-11-01-phase2-realtime-websocket-plan.md",
+      "explain": "docs/superpowers/explain/2026-11-01-phase2-realtime-websocket-explain.md",
+      "spec": "docs/superpowers/specs/2026-11-01-phase2-realtime-websocket-design.md"
+    },
+    {
+      "phase": 3,
+      "title": "Redis adapter + presence bằng Redis Set",
+      "base": "9fbe2bc",
+      "end": "ebe951a",
+      "plan": "docs/superpowers/plans/2026-11-03-phase3-redis-scale-readiness-plan.md",
+      "explain": "docs/superpowers/explain/2026-11-03-phase3-redis-scale-readiness-explain.md",
+      "spec": "docs/superpowers/specs/2026-11-03-phase3-redis-scale-readiness-design.md"
+    },
+    {
+      "phase": 4,
+      "title": "Tách auth-service (RS256 + JWKS)",
+      "base": "ebe951a",
+      "end": "335796e",
+      "plan": "docs/superpowers/plans/2026-11-05-phase4-auth-service-plan.md",
+      "explain": "docs/superpowers/explain/2026-11-05-phase4-auth-service-explain.md",
+      "spec": "docs/superpowers/specs/2026-11-05-phase4-auth-service-design.md"
+    },
+    {
+      "phase": 5,
+      "title": "Tách gateway (WS + HTTP proxy)",
+      "base": "335796e",
+      "end": "c3d3bb5",
+      "plan": "docs/superpowers/plans/2026-11-05-phase5-gateway-plan.md",
+      "explain": "docs/superpowers/explain/2026-11-05-phase5-gateway-explain.md",
+      "spec": "docs/superpowers/specs/2026-11-05-phase5-gateway-design.md"
+    },
+    {
+      "phase": 6,
+      "title": "RabbitMQ + notification-service",
+      "base": "c3d3bb5",
+      "end": "4fba247",
+      "plan": "docs/superpowers/plans/2026-11-08-phase6-rabbitmq-notification-plan.md",
+      "explain": "docs/superpowers/explain/2026-11-08-phase6-rabbitmq-notification-explain.md",
+      "spec": "docs/superpowers/specs/2026-11-08-phase6-rabbitmq-notification-design.md"
+    },
+    {
+      "phase": 7,
+      "title": "analytics-service + read receipts",
+      "base": "4fba247",
+      "end": "47df049",
+      "plan": "docs/superpowers/plans/2026-12-02-phase7-analytics-read-receipts-plan.md",
+      "explain": "docs/superpowers/explain/2026-12-02-phase7-analytics-read-receipts-explain.md",
+      "spec": "docs/superpowers/specs/2026-12-02-phase7-analytics-read-receipts-design.md"
+    },
+    {
+      "phase": 8,
+      "title": "search-service (Elasticsearch) + cache-aside",
+      "base": "47df049",
+      "end": "21314c6",
+      "plan": "docs/superpowers/plans/2026-12-07-phase8-search-service-cache-aside-plan.md",
+      "explain": "docs/superpowers/explain/2026-12-07-phase8-search-service-cache-aside-explain.md",
+      "spec": "docs/superpowers/specs/2026-12-07-phase8-search-service-cache-aside-design.md"
+    },
+    {
+      "phase": 9,
+      "title": "Health / readiness xuyên suốt",
+      "base": "21314c6",
+      "end": "bd25d34",
+      "plan": "docs/superpowers/plans/2026-12-07-phase9-health-readiness-plan.md",
+      "explain": "docs/superpowers/explain/2026-12-07-phase9-health-readiness-explain.md",
+      "spec": "docs/superpowers/specs/2026-12-07-phase9-health-readiness-design.md"
+    }
+  ]
+}
