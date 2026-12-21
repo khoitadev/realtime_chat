@@ -74,3 +74,8 @@ test('parseHunks rejects stray text and unterminated hunks', () => {
 test('unterminated fence is an error', () => {
   assert.throws(() => parsePlan('```bash run\necho'), /unterminated/);
 });
+
+test('noeol flag writes the block without a trailing newline', () => {
+  const { steps } = parsePlan('## Task 1\n```text file=a.toml noeol\nx = 1\n```\n');
+  assert.equal(steps[0].content, 'x = 1');
+});

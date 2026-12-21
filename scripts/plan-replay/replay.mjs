@@ -12,6 +12,7 @@
 //   --resume          reuse the existing workdir instead of recreating it from the base commit
 //   --from N          skip steps belonging to tasks < N (use with --resume; 0 = preamble)
 //   --to N            stop after task N
+//   --only N          shorthand for --from N --to N (and skips the end-commit comparison)
 //   --no-compare      do not compare with the end commit
 //   --check           parse and lint only; do not touch anything
 //   --no-lock         do not take the global replay lock
@@ -38,6 +39,10 @@ function parseArgs(argv) {
     else if (a === '--resume') opts.resume = true;
     else if (a === '--from') opts.from = Number(argv[++i]);
     else if (a === '--to') opts.to = Number(argv[++i]);
+    else if (a === '--only') {
+      opts.from = Number(argv[++i]);
+      opts.to = opts.from;
+    }
     else if (a === '--no-compare') opts.compare = false;
     else if (a === '--no-lock') opts.lock = false;
     else if (a === '--check') opts.check = true;
@@ -94,6 +99,9 @@ function lint(steps, meta) {
     if (!tasks.includes(n)) problems.push(`no executable step found in Task ${n}`);
   }
   for (const s of steps) {
+    if (s.kind === 'run' && s.expect === 'fail' && s.match === undefined) {
+      problems.push(`WARN line ${s.line}: RED step (expect=fail) has no match=\"...\"; it would pass for ANY failure`);
+    }
     if (s.kind === 'run' && s.command.trim() === '') problems.push(`line ${s.line}: empty run block`);
     if (s.kind === 'write' && /\.\.\.\s*$/m.test(s.content) && /(^|\n)\s*(\/\/|#)\s*\.\.\.\s*(\n|$)/.test(s.content)) {
       problems.push(`line ${s.line}: file ${s.file} contains a "..." placeholder line`);
@@ -117,10 +125,9 @@ async function main() {
   const problems = lint(steps, { ...meta, base, end });
   const counts = steps.reduce((acc, s) => ({ ...acc, [s.kind]: (acc[s.kind] ?? 0) + 1 }), {});
   console.log(`plan: ${basename(planPath)}  steps: ${JSON.stringify(counts)}  base=${base} end=${end}`);
-  if (problems.length) {
-    problems.forEach((p) => console.error(`LINT: ${p}`));
-    if (opts.check) process.exit(1);
-  }
+  const hard = problems.filter((p) => !p.startsWith('WARN'));
+  problems.forEach((p) => console.error(`LINT: ${p}`));
+  if (opts.check && hard.length) process.exit(1);
   if (opts.check) {
     console.log('lint ok');
     return;
@@ -152,16 +159,19 @@ async function main() {
     }
 
     const total = steps.length;
+    const taskSeconds = {};
     for (let index = 0; index < total; index++) {
       const step = steps[index];
       if (opts.from !== undefined && step.task < opts.from) continue;
       if (opts.to !== undefined && step.task > opts.to) break;
 
-      const label = `[task ${step.task} · line ${step.line}] ${step.kind}`;
+      const label = `[${index + 1}/${total} task ${step.task} · line ${step.line}] ${step.kind}`;
       const started = Date.now();
       try {
         if (step.kind === 'run') {
-          process.stdout.write(`${label}: ${step.command.split('\n')[0].slice(0, 90)} ... `);
+          const cmdLines = step.command.split('\n');
+          const more = cmdLines.length > 1 ? ` (+${cmdLines.length - 1} lines)` : '';
+          process.stdout.write(`${label}: ${cmdLines[0].slice(0, 80)}${more} ... `);
           const result = await runCommand(step, workdir);
           const bad = judge(step, result);
           const seconds = ((Date.now() - started) / 1000).toFixed(1);
@@ -175,6 +185,7 @@ async function main() {
             break;
           }
           console.log(`ok (${seconds}s)`);
+          taskSeconds[step.task] = (taskSeconds[step.task] ?? 0) + Number(seconds);
           report.steps.push({ label, ok: true });
         } else {
           applyFileStep(workdir, step);
@@ -188,6 +199,9 @@ async function main() {
         break;
       }
     }
+
+    const slow = Object.entries(taskSeconds).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    if (slow.length) console.log(`\nslowest tasks: ${slow.map(([t, sec]) => `task ${t} ${sec.toFixed(0)}s`).join(', ')}`);
 
     if (!failed && opts.compare && end && opts.from === undefined && opts.to === undefined) {
       const diffs = compareWithCommit(workdir, end, ignore);

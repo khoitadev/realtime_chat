@@ -1,7 +1,7 @@
 // Parser for the executable plan format (see docs/superpowers/plans/README.md).
 //
 // A plan is ordinary Markdown. Only fenced code blocks with a machine marker are executed:
-//   ```ts file=path/to/file.ts            -> write the full file
+//   ```ts file=path/to/file.ts [exec|append|noeol] -> write the full file (noeol: no trailing newline)
 //   ```edit file=path/to/file.ts          -> apply SEARCH/REPLACE hunks
 //   ```delete                             -> remove the listed paths (one per line)
 //   ```bash run [expect=fail] [match=..]  -> run a command
@@ -113,7 +113,7 @@ export function parsePlan(markdown) {
       const paths = body.split('\n').map((p) => p.trim()).filter(Boolean);
       steps.push({ ...base, kind: 'delete', paths });
     } else if (attrs.file) {
-      const content = body === '' ? '' : `${body}\n`;
+      const content = body === '' || flags.has('noeol') ? body : `${body}\n`;
       steps.push({
         ...base,
         kind: 'write',

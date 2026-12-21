@@ -42,6 +42,8 @@ Các mục, theo thứ tự (đánh số `0, 1, 2…` như explain cũ):
 
 Tiêu đề task **bắt buộc** có dạng `## Task N: <tên>` (công cụ replay dựa vào đó để biết bước thuộc task nào).
 
+Các khối `run` đứng **trước** `## Task 1` (mục 4 "Chuẩn bị môi trường") thuộc *task 0*: replay vẫn chạy chúng, và `--from 0` / `--only 0` chạy lại riêng phần này.
+
 ## 2. Viết bằng tiếng Việt, giải thích để hiểu — không chỉ để chép
 
 - Văn bản tiếng Việt; **code, tên file, lệnh, comment trong code giữ tiếng Anh ngắn gọn** (theo quy ước dự án).
@@ -89,9 +91,9 @@ git add -A && git commit -qm "feat: …"
 
 Quy tắc:
 
-1. **TDD thật**: bước RED chạy ra đỏ **đúng lý do** (dùng `expect=fail` + `match=` để máy kiểm). Đỏ vì thiếu file/hàm thì `match` là thông báo TypeScript/Jest tương ứng.
+1. **TDD thật**: bước RED chạy ra đỏ **đúng lý do** (dùng `expect=fail` + `match=` để máy kiểm). Đỏ vì thiếu file/hàm thì `match` là thông báo của TypeScript/Jest (`Cannot find module`, `TS2307`, `Received promise resolved instead of rejected`…). **Đừng** dùng `match` là chuỗi cũng xuất hiện trong chính mã test (ví dụ tên case, thông báo lỗi mong đợi) — nó luôn khớp nên không chứng minh gì. `replay --check` cảnh báo khi RED không có `match`.
 2. **I/O thật**: Postgres, Redis, RabbitMQ, Elasticsearch, Socket.IO, HTTP đều thật. Không mock Prisma/Redis/socket/broker. Server giả ở tầng mạng (JWKS, webhook sink) là hạ tầng test hợp lệ, phải ghi rõ vì sao.
-3. **Mỗi bước kết thúc ở trạng thái xanh** (trừ RED có chủ đích): không để repo hỏng giữa hai task.
+3. **Mỗi bước kết thúc ở trạng thái xanh** (trừ RED có chủ đích): không để repo hỏng giữa hai task. Nếu lịch sử git cho thấy một commit từng làm repo không biên dịch (ví dụ module tham chiếu file chưa tồn tại), **đổi thứ tự bước** trong plan để mọi task đều xanh — và ghi lý do trong hộp lỗi. Plan là bản "làm đúng", không phải bản ghi lại từng commit.
 4. **Commit** là một bước chạy được (`git add -A && git commit`); thông điệp commit giữ nguyên tinh thần commit thật. **Không** thêm dòng `Co-Authored-By`.
 5. Task nhỏ vừa đủ để một người làm trong một lần ngồi và có thể kiểm chứng độc lập.
 
@@ -101,7 +103,7 @@ Chỉ các khối code có **dấu hiệu máy** mới được replay chạy; c
 
 | Khối | Ý nghĩa |
 |---|---|
-| ` ```ts file=đường/dẫn.ts ` | Ghi **toàn bộ** file (tạo mới hoặc ghi đè). Thêm cờ `exec` để `chmod +x`, cờ `append` để nối thêm. Nội dung = file, thêm `\n` cuối. |
+| ` ```ts file=đường/dẫn.ts ` | Ghi **toàn bộ** file (tạo mới hoặc ghi đè). Thêm cờ `exec` để `chmod +x`, `append` để nối thêm, `noeol` khi file **không** có dấu xuống dòng cuối (ví dụ `migration_lock.toml`). Mặc định nội dung = khối + `\n` cuối. |
 | ` ```edit file=đường/dẫn ` | Sửa file có sẵn bằng một hoặc nhiều hunk (bên dưới). |
 | ` ```delete ` | Mỗi dòng là một đường dẫn bị xoá. |
 | ` ```bash run ` | Chạy lệnh (bash, `-e -o pipefail`). Thuộc tính: `cwd=thư-mục`, `expect=pass\|fail` (mặc định pass), `match="regex"` (output phải khớp), `nomatch="regex"`, `timeout=giây` (mặc định 600). |
@@ -153,6 +155,18 @@ Nguồn để tìm các lỗi này: `git log <base>..<end>` (commit `fix:`/`test
 6. **Thời gian**: test dựa vào sleep thật phải ghi rõ ngưỡng và lý do; nếu từng flaky, nêu trong hộp lỗi.
 7. **Không** đưa vào plan nội dung ngoài phạm vi phase (ví dụ UI redesign sau Phase 9) — để người dùng tự thêm Phase 10, 11.
 
+## 6b. Test có tính ngẫu nhiên / phụ thuộc thời gian
+
+Lỗi chỉ hiện ngẫu nhiên (race, DB dùng chung giữa các worker…) thì bước RED phải **tái hiện được**: viết vòng lặp lệnh có giới hạn số lần và `expect=fail`, ví dụ
+
+````markdown
+```bash run expect=fail match="Foreign key constraint"
+for i in $(seq 1 15); do npx jest --maxWorkers=2 || exit 1; done
+```
+````
+
+Nêu rõ trong hộp lỗi tỉ lệ đỏ đã quan sát được. Test dùng `sleep` thật phải nêu ngưỡng và lý do (xem §6.6).
+
 ## 7. Kiểm chứng bằng máy (replay)
 
 Điều kiện: Postgres, Redis, RabbitMQ (và Elasticsearch từ Phase 8) đang chạy. Dựng bằng `./scripts/plan-replay/infra.sh`.
@@ -164,14 +178,34 @@ node scripts/plan-replay/replay.mjs docs/superpowers/plans/<plan>.md --check
 # Replay đầy đủ: tạo worktree từ `base`, áp dụng/chạy từng bước, so với `end`
 node scripts/plan-replay/replay.mjs docs/superpowers/plans/<plan>.md
 
-# Sửa một task ở giữa mà không làm lại từ đầu
-node scripts/plan-replay/replay.mjs <plan> --resume --from 7 --to 7 --no-compare
+# Chạy lại riêng một task trong worktree đã có (không so với commit cuối)
+node scripts/plan-replay/replay.mjs <plan> --resume --only 7
+# hoặc một khoảng: --resume --from 7 --to 9
 ```
 
 - Mặc định replay giữ một **khoá toàn cục** (`.git/plan-replay.lock`) vì mọi phase dùng chung Postgres/Redis/RabbitMQ/cổng — các replay chạy lần lượt.
 - Worktree nằm ở `../.plan-replay/<tên-plan>` (ngoài repo). Khi một bước thất bại, replay in lệnh, vấn đề và 60 dòng output cuối rồi **giữ nguyên thư mục** để điều tra.
 - Sau khi mọi bước xanh, replay `git add -A` rồi so cây file với commit `end`: báo file **thiếu / thừa / khác nội dung**. Chỉ khi cây khớp (bỏ qua các mục ignore) mới in `REPLAY OK`.
 - Công cụ có test riêng: `node --test scripts/plan-replay/test/*.test.mjs`.
+
+## 7b. Công cụ hỗ trợ viết plan (đừng gõ code bằng tay)
+
+Code trong plan phải **bằng đúng** code trong git. Dùng bộ sinh plan:
+
+```bash
+node scripts/plan-replay/build-plan.mjs <thư-mục-parts> <file-plan-đầu-ra>
+```
+
+Mỗi file `*.md` trong thư mục *parts* là một đoạn văn bản viết tay (tiếng Việt, giải thích); nối theo tên file. Một dòng chỉ chứa macro sẽ được thay bằng khối code lấy từ git:
+
+| Macro | Sinh ra |
+|---|---|
+| `@@FILE <commit> <đường-dẫn> [exec\|append]` | khối `file=` với nội dung file tại `<commit>` (tự thêm `noeol` nếu cần) |
+| `@@EDIT <commit> <đường-dẫn>` | khối `edit` cho thay đổi `<commit>^ → <commit>` (tự nới ngữ cảnh đến khi SEARCH duy nhất) |
+| `@@EDIT <từ>..<đến> <đường-dẫn>` | khối `edit` cho thay đổi giữa hai commit bất kỳ (trạng thái file trong replay phải bằng `<từ>`) |
+| `@@PKG <project-dir> <commit>` | `package.json` của project tại `<commit>` với phiên bản **ghim chính xác** từ lockfile |
+
+Sửa plan = sửa *parts* rồi sinh lại. `pins.mjs` in bảng phiên bản; `replay.mjs --check` kiểm bố cục.
 
 ## 8. Checklist trước khi coi một plan là xong
 
