@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Brings up the native services every replay needs (Postgres 5432, Redis 6379, RabbitMQ 5672).
+# Brings up the native services every replay needs (Postgres 5432, Redis 6379, RabbitMQ 5672,
+# and Elasticsearch 9200 when installed via scripts/plan-replay/es.sh install).
 # Not part of any plan: it only prepares the machine the replay runs on. Idempotent.
 set -euo pipefail
 
@@ -26,4 +27,8 @@ else
   echo "rabbitmq-server is not installed (needed from Phase 6)" >&2
 fi
 
-echo "replay infra: postgres:5432 redis:6379 rabbitmq:$(rabbitmqctl status >/dev/null 2>&1 && echo up || echo down)"
+if [ -x /opt/elasticsearch/bin/elasticsearch ]; then
+  "$(dirname "$0")/es.sh" start >/dev/null 2>&1 || echo "elasticsearch failed to start (needed from Phase 8)" >&2
+fi
+
+echo "replay infra: postgres:5432 redis:6379 rabbitmq:$(rabbitmqctl status >/dev/null 2>&1 && echo up || echo down) elasticsearch:$(curl -fs localhost:9200 >/dev/null 2>&1 && echo up || echo down)"
