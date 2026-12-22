@@ -1,176 +1,364 @@
-# Phase 5 — Gateway Extraction Implementation Plan
+# Phase 5 — Tách gateway: WebSocket + reverse proxy, chat-service chỉ còn rooms/messages
+<!-- replay: base=335796e end=c3d3bb5 -->
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
-**Goal:** Extract a standalone `gateway/` NestJS service that owns all WebSocket connections and reverse-proxies REST traffic to `auth-service`/chat-service (`src/`), so chat-service no longer runs any WebSocket code and instead notifies gateway of new messages via Redis pub/sub.
-
-**Architecture:** `gateway/` is a new, independent NestJS project (own `package.json`, own Postgres-free — it never touches Prisma) that owns `EventsGateway`, ws-ticket issuance, and a dumb HTTP reverse proxy. chat-service keeps rooms/messages/presence-read and gains two internal-only endpoints plus a `JwtOrInternalAuthGuard` so gateway can act on a WS user's behalf without a real JWT. `web/` talks to gateway exclusively.
-
-**Tech Stack:** NestJS 10, `ioredis` (shared Redis, pub/sub + presence Sets), `socket.io` + `@socket.io/redis-adapter` (moves to gateway), `@nestjs/axios` (new, gateway's reverse proxy), Jest + real I/O (Postgres for chat-service, Redis for both, a lightweight real HTTP stub standing in for chat-service in gateway's own test suite — same pattern Phase 4 already established with `startJwksServer`).
-
-**Spec:** `docs/superpowers/specs/2026-11-05-phase5-gateway-design.md`
-
-## Global Constraints
-
-- REST through gateway is a **dumb proxy**: forward the `Authorization` header as-is, do not verify it in the proxy path. `auth-service`/chat-service keep verifying JWTs themselves exactly as today.
-- Internal calls (gateway → chat-service) use header `X-Internal-Secret` (must equal env `INTERNAL_SECRET` on both sides) and, where a trusted identity is needed, `X-Internal-User-Id`.
-- `message:send` over WS must NOT call `RoomsService` directly (gateway has no DB access) — it calls `POST /rooms/:roomId/messages` internally and relies on `RoomsService.sendMessage()` publishing to Redis channel `chat:message:new` for the actual `message:new` emit. The gateway's own WS handler never emits `message:new` directly — only the pub/sub subscriber does, so REST-originated sends also broadcast (closing today's gap where REST sends never notified WS clients).
-- `room:subscribe` membership check and presence `roomIds` lookup also go through internal HTTP calls (`GET /internal/rooms/:roomId/members/:userId`, `GET /internal/users/:userId/room-ids`) — gateway never queries Postgres.
-- `POST /ws-ticket` moves to gateway entirely (not proxied) — gateway needs its own `JwksService`/`JwtStrategy`/`JwtAuthGuard` copy, same `AUTH_JWKS_URL`/`JWT_ISSUER`/`JWT_AUDIENCE` env contract as chat-service.
-- TDD with real I/O (no mocking Prisma/Redis/socket/HTTP) — same convention as Phases 1-4. For gateway's own test suite specifically, "real I/O" for its chat-service dependency means a real (if minimal) HTTP server standing in for chat-service — exactly the precedent `test/jwt.ts`'s `startJwksServer` already set for the auth-service boundary, not a mocked function.
-- Ports: chat-service `3000` (unchanged), auth-service `3010` (unchanged), gateway `3020` (new).
-- `tsconfig.json`/`tsconfig.build.json` at repo root must exclude `gateway` (same as they already exclude `web` and `auth-service`).
+> **Phase này làm gì.** Tách **toàn bộ lớp realtime** (Socket.IO, ws-ticket, presence ghi) ra khỏi chat-service thành một service mới tên **gateway** (cổng 3020), đồng thời để gateway làm **reverse proxy "ngu"** cho REST (`/auth/*` → auth-service, `/rooms*` → chat-service). Web (Next.js) từ nay chỉ biết **một** địa chỉ: `GATEWAY_URL`. Vì chat-service không còn giữ socket, nó báo tin mới cho gateway qua **Redis pub/sub** (`chat:message:new`), và hai service nói chuyện với nhau bằng một **API nội bộ** bảo vệ bằng `INTERNAL_SECRET`.
+>
+> - **Spec:** [`2026-11-05-phase5-gateway-design.md`](../specs/2026-11-05-phase5-gateway-design.md)
+> - **Điều kiện đọc trước:** Phase 2 (WebSocket + ticket), Phase 3 (Redis adapter + presence), Phase 4 (auth-service, JWKS). Plan này giả định bạn đang đứng ở code **cuối Phase 4** (commit `335796e`).
+> - **Trạng thái xác minh:** plan được kiểm chứng bằng công cụ replay (`scripts/plan-replay`): áp từng bước lên commit nền `335796e`, chạy lệnh thật trên Postgres + Redis thật (không mock), rồi so cây file với commit cuối phase `c3d3bb5`. Lần replay xanh gần nhất: **2026-12-22**.
+> - **Cách đọc:** làm lần lượt từ Task 1 đến hết. Mỗi task kết thúc bằng một commit và ở trạng thái xanh. Phase này có **8 lỗi thật** (lỗ hổng bảo mật, guard bị AND, tin nhắn tới 2 lần, ack treo, path injection…) — mỗi lỗi nằm ở một **Task riêng** hoặc hộp "⚠ Lỗi hay gặp" với đủ: triệu chứng, nguyên nhân gốc, các phương án, vì sao chọn, cách sửa, cách kiểm chứng. Đừng bỏ qua các hộp này: đó chính là phần plan cũ đã thiếu.
 
 ---
 
-## File Structure
+## 0. Bài toán
+
+Sau Phase 4, chat-service vẫn là một "cục" làm hai việc rất khác nhau:
+
+1. **REST + DB**: rooms, messages, membership (cần Postgres, scale theo tải ghi).
+2. **Realtime**: giữ hàng nghìn kết nối WebSocket, presence, ticket (cần RAM/connection, scale theo số kết nối, *không đụng DB*).
+
+Hai việc này scale khác nhau và hỏng khác nhau, nhưng đang dính chung một process. Ngoài ra `web/` phải biết **hai** backend (`AUTH_URL`, `NEST_URL`) cộng thêm WebSocket nối thẳng vào chat-service. Phase 5 giải bằng cách:
+
+| # | Vấn đề | Hậu quả nếu để nguyên | Cách giải ở Phase 5 | Task |
+|---|---|---|---|---|
+| 1 | Socket và DB cùng process | Muốn scale số kết nối phải nhân bản cả service giữ DB | Gateway giữ **mọi socket**, không có DB; chat-service là HTTP thuần | 8, 9–21 |
+| 2 | Web phải biết 2–3 địa chỉ backend | Mỗi service mới ⇒ sửa web; không có chỗ chung để gắn rate limit/log | **Một điểm vào**: gateway; web chỉ dùng `GATEWAY_URL` | 20, 22 |
+| 3 | chat-service lưu tin xong nhưng **không còn socket** để phát | Client WS không thấy tin mới | chat-service `PUBLISH chat:message:new`; gateway `SUBSCRIBE` rồi `emit('message:new')` | 6, 19 |
+| 4 | Gửi tin bằng REST (`curl`) không ai nhận realtime (lỗ hổng cũ) | Chỉ tin gửi qua WS mới realtime | **Mọi** đường gửi tin đi qua `RoomsService.sendMessage()` ⇒ đều publish | 6, 19 |
+| 5 | Gateway không có DB nhưng cần biết "user này có trong room này không?" | Phải copy DB hoặc tin client | **API nội bộ** của chat-service (`/internal/...`), bảo vệ bằng `INTERNAL_SECRET` | 1, 2, 5, 16 |
+| 6 | Gateway gọi chat-service hộ user WS nhưng **không có JWT** của user | Không gửi tin được | `JwtOrInternalAuthGuard`: chấp nhận JWT **hoặc** (secret + user id nội bộ) | 3, 4, 7 |
+
+**Các lỗi thật gặp trên đường đi** (mỗi lỗi có hộp 6 mục tại task ghi bên phải):
+
+| Lỗi | Hậu quả | Task |
+|---|---|---|
+| `undefined === undefined` trong guard khi thiếu secret | **Bypass xác thực**, giả danh user bất kỳ | 4 |
+| Guard cấp class + guard cấp method bị **AND** | Gateway luôn bị `401` khi gửi tin | 7 |
+| Helper test thiếu hàm giả mạo JWT | Test không biên dịch | 10 |
+| Test fixture quên cấp quyền member cho "watcher" | Test presence đỏ dù code đúng | 18 |
+| Hai decorator `@All` chồng trên một method | `/rooms/*` trả 404 âm thầm | 20 |
+| Mọi gateway instance đều emit qua Redis adapter | **Mỗi client nhận N bản** tin khi có N instance | 23 |
+| Không `try/catch`, không kiểm `res.ok`, không timeout | Client treo mãi; lỗi cấu hình bị đọc thành "không phải member" | 24 |
+| Ghép `roomId`/`userId` thẳng vào đường dẫn | **Path injection** vào API nội bộ (confused deputy) | 25 |
+
+**Phạm vi — không làm ở phase này:** message broker bền vững (RabbitMQ — Phase 6), notification-service, cách ly mạng cho `INTERNAL_SECRET` (hạ tầng — Phase 9), retry/circuit breaker ở gateway.
+
+---
+
+## 1. Khái niệm cần nắm
+
+| Thuật ngữ | Nghĩa đơn giản | Liên hệ với code |
+|---|---|---|
+| **API Gateway** | Một điểm vào duy nhất đứng trước các service | `gateway/` (cổng 3020) |
+| **Reverse proxy** | Nhận request rồi chuyển tiếp tới server phía sau, trả kết quả về | `ProxyController` |
+| **Proxy "ngu" (dumb proxy)** | Chỉ chuyển tiếp, **không xác thực**, không biến đổi nghiệp vụ; service đích vẫn tự bảo vệ | gateway chỉ chuyển header `Authorization`, auth-service/chat-service tự verify JWT |
+| **Redis pub/sub** | `PUBLISH kênh nội-dung` ⇒ mọi connection đang `SUBSCRIBE kênh` nhận được. *Fire-and-forget*: không lưu, ai không nghe lúc đó thì mất | kênh `chat:message:new` |
+| **Subscriber connection** | Connection Redis ở chế độ subscribe **không chạy được lệnh thường** ⇒ phải tạo connection riêng (`duplicate()`) | `MessageSubscriberService` |
+| **API nội bộ (internal API)** | Endpoint chỉ dành cho service gọi nhau, không dành cho người dùng cuối | `GET /internal/...` của chat-service |
+| **Shared secret** | Chuỗi bí mật hai service cùng biết, gửi kèm request để chứng minh "tôi là service của nhà" | header `X-Internal-Secret` = `INTERNAL_SECRET` |
+| **Confused deputy** | Service đáng tin bị lừa làm việc *thay* kẻ tấn công. Ở đây: gateway tự gắn secret vào request, nên nếu client chèn được đường dẫn tuỳ ý, gateway sẽ "gọi hộ" với quyền của mình | lỗi ở Task 25 |
+| **Guard (NestJS)** | Class quyết định request có được vào route không. **Nhiều guard xếp chồng theo AND** (phải qua hết) | lỗi ở Task 7 |
+| **`server.local`** | Phát tới socket của **instance gateway hiện tại** thôi, *không* đi qua Redis adapter | Task 23 |
+| **Ack (acknowledgement)** | Callback mà client truyền vào `emit`; server trả lời qua nó. Nếu server không bao giờ gọi ack thì client treo | Task 24 |
+| **Stub HTTP thật** | Server HTTP tối giản đóng vai chat-service trong test của gateway. Không mock hàm: đi qua mạng thật | `gateway/test/chat-stub.ts` |
+| **Path injection** | Đưa `/`, `#`, `..` vào tham số để thay đổi đường dẫn thực sự được gọi | Task 25 |
+
+### 1.1 Vấn đề cốt lõi: ai `emit('message:new')`?
+
+Trước Phase 5, handler WebSocket lưu DB rồi tự `server.to(room).emit('message:new')` — vì socket và DB nằm cùng process. Sau khi tách:
+
+- chat-service lưu DB nhưng **không giữ socket nào**;
+- gateway giữ socket nhưng **không biết có tin mới**.
+
+Cần một kênh báo tin. Phase 5 chọn **Redis pub/sub**:
 
 ```
-gateway/                                  # NEW — independent NestJS project
-├── package.json  tsconfig.json  tsconfig.build.json  nest-cli.json  jest.config.js
-├── src/
-│   ├── main.ts
-│   ├── app.module.ts
-│   ├── auth/                             # copied from src/auth/ (JWKS verify), unchanged logic
-│   │   ├── jwks.service.ts  jwks.service.spec.ts
-│   │   ├── jwt.strategy.ts
-│   │   ├── jwt-auth.guard.ts
-│   │   └── auth.module.ts
-│   ├── redis/                            # copied from src/redis/, unchanged
-│   │   ├── redis.constants.ts
-│   │   ├── redis.module.ts  redis.module.spec.ts
-│   │   ├── redis-io.adapter.ts  redis-io.adapter.spec.ts
-│   ├── proxy/
-│   │   └── proxy.controller.ts  proxy.controller.spec.ts      # NEW
-│   └── realtime/
-│       ├── ws-ticket.service.ts  ws-ticket.service.spec.ts    # moved verbatim from src/realtime/
-│       ├── ws-ticket.controller.ts  ws-ticket.controller.spec.ts  # moved, no proxy fallback route
-│       ├── presence.service.ts  presence.service.spec.ts      # moved verbatim (full read+write)
-│       ├── internal-chat.client.ts  internal-chat.client.spec.ts  # NEW
-│       ├── message-subscriber.service.ts  message-subscriber.service.spec.ts  # NEW
-│       └── events.gateway.ts  events.gateway.spec.ts          # NEW (rewritten against internal-chat.client)
-└── test/                                 # gateway's own self-contained test helpers
-    ├── jest.env.ts
-    ├── helpers.ts                        # copied from root test/helpers.ts
-    ├── redis-cleanup.ts                  # copied from root test/redis-cleanup.ts
-    ├── jwt.ts                            # copied from root test/jwt.ts
-    └── chat-stub.ts                      # NEW — real minimal HTTP server standing in for chat-service
+chat-service: lưu DB ──► redis.publish('chat:message:new', {roomId, message})
+gateway     : subscribe 'chat:message:new' ──► server.local.to(roomId).emit('message:new', message)
+```
 
-src/                                      # chat-service — modified
-├── auth/
-│   ├── internal-auth.guard.ts  internal-auth.guard.spec.ts           # NEW
-│   └── jwt-or-internal-auth.guard.ts  jwt-or-internal-auth.guard.spec.ts  # NEW
-├── realtime/
-│   ├── presence.service.ts               # TRIMMED to isOnline/onlineAmong only
-│   ├── presence.service.spec.ts          # TRIMMED to the 3 read-path tests
-│   ├── presence.controller.ts            # unchanged
-│   ├── presence.controller.spec.ts       # REWRITTEN (seeds Redis directly, no real sockets)
-│   └── presence.module.ts                # renamed from realtime.module.ts, trimmed
-│   # DELETED: events.gateway.ts, events.gateway.spec.ts, ws-ticket.controller.ts,
-│   #          ws-ticket.controller.spec.ts, ws-ticket.service.ts, ws-ticket.service.spec.ts,
-│   #          multi-instance.spec.ts, presence.lifecycle.spec.ts, realtime.module.ts
-└── rooms/
-    ├── rooms.service.ts                  # + isMember(), sendMessage() publishes to Redis
-    ├── rooms.controller.ts               # sendMessage route guard -> JwtOrInternalAuthGuard
-    ├── internal.controller.ts  internal.controller.spec.ts     # NEW
+**Quy tắc xuyên suốt:** gateway **không bao giờ** tự `emit('message:new')` từ handler WS; chỉ `MessageSubscriberService` làm việc đó. Nhờ vậy mọi đường gửi tin (WS, REST qua gateway, REST gọi thẳng chat-service bằng `curl`) đều đi qua `RoomsService.sendMessage()` ⇒ đều publish ⇒ đều realtime. Đây cũng là cách vá "lỗ hổng cũ": trước đây tin gửi bằng REST không ai nhận được realtime.
 
+> **Vì sao pub/sub mà không để chat-service gọi ngược gateway?** chat-service không biết gateway có mấy instance, ở đâu. Pub/sub tách rời: chat-service chỉ "nói to" lên một kênh; bao nhiêu gateway lắng nghe cũng được.
+
+---
+
+## 2. Bức tranh tổng thể
+
+```
+                         ┌───────────────────────── gateway :3020 ─────────────────────────┐
+ Trình duyệt ──REST──►   │ ProxyController: /auth/* ───────────────────────────► auth-service :3010
+ (qua Next.js BFF)       │                  /rooms* ────────────────────────────► chat-service :3000
+                         │ POST /ws-ticket (xử lý tại chỗ, verify JWT bằng JWKS)    ▲   ▲
+                         │                                                          │   │
+ Trình duyệt ──WebSocket►│ EventsGateway                                            │   │ X-Internal-Secret
+                         │   room:subscribe  ──► InternalChatClient ── HTTP ────────┘   │ (+ X-Internal-User-Id)
+                         │   message:send    ──►        │                               │
+                         │   presence        ──► Redis (Set + heartbeat)                │
+                         │                                                              │
+                         │ MessageSubscriberService ◄── Redis pub/sub "chat:message:new" ◄── chat-service
+                         └──────────────────────────────────────────────────────────────┘     (sau khi lưu DB)
+```
+
+Điểm quan trọng: **gateway không có DB và không import code từ `src/`** — nó chỉ nói chuyện với phần còn lại qua **HTTP** (API nội bộ) và **Redis** (pub/sub + ticket + presence). Vì thế gateway là một project npm độc lập (`gateway/package.json`, `node_modules` riêng, test helper riêng).
+
+**Ba project cùng tồn tại sau phase này** (cộng `web/`):
+
+| Project | Cổng | Vai trò | Có DB? |
+|---|---|---|---|
+| `/` (chat-service) | 3000 | rooms, messages, membership, API nội bộ, `GET /rooms/:id/presence` (đọc) | Postgres `chat_*` |
+| `auth-service/` | 3010 | đăng ký/đăng nhập, phát JWT (RS256), JWKS | Postgres `auth_*` |
+| `gateway/` | 3020 | reverse proxy REST + toàn bộ WebSocket + presence ghi + ws-ticket | **không** (chỉ Redis) |
+| `web/` | 3001 | Next.js (BFF) — chỉ gọi gateway | không |
+
+**Cây file thay đổi trong phase** (`+` mới, `−` xoá, `~` sửa):
+
+```
+chat-service (thư mục gốc)
+  ~ package.json  ~ tsconfig.json  ~ tsconfig.build.json     # bỏ dependency WS; loại gateway/ khỏi build
+  ~ src/app.module.ts   ~ src/main.ts
+  + src/auth/internal-auth.guard.ts (+ .spec)
+  + src/auth/jwt-or-internal-auth.guard.ts (+ .spec)
+  + src/rooms/internal.controller.ts (+ .spec)   + src/rooms/rooms.controller.spec.ts
+  ~ src/rooms/rooms.service.ts (+ .spec)   ~ src/rooms/rooms.controller.ts   ~ src/rooms/rooms.module.ts
+  ~ src/realtime/presence.service.ts (+ .spec)   ~ src/realtime/presence.controller.spec.ts
+  + src/realtime/presence.module.ts
+  − src/realtime/{events.gateway, ws-ticket.service, ws-ticket.controller, realtime.module}.ts + các spec WS
+  − src/redis/redis-io.adapter.ts (+ .spec)
+  ~ test/helpers.ts   ~ test/instance.ts
+gateway/                                                      # project mới (toàn bộ là +)
+  package.json  tsconfig.json  tsconfig.build.json  nest-cli.json  jest.config.js
+  test/{jest.env, helpers, jwt, redis-cleanup, chat-stub}.ts
+  src/{main, app.module}.ts
+  src/redis/{redis.constants, redis.module, redis-io.adapter}.ts (+ spec)
+  src/auth/{auth.module, jwks.service, jwt.strategy, jwt-auth.guard}.ts (+ spec)
+  src/realtime/{ws-ticket.service, ws-ticket.controller, presence.service, internal-chat.client,
+                events.gateway, message-subscriber.service}.ts (+ spec)
+  src/proxy/proxy.controller.ts (+ spec)
 web/
-├── lib/gateway.ts                        # NEW, replaces lib/nest.ts + lib/auth.ts
-├── lib/nest-fetch.ts                     # MODIFIED — GATEWAY_URL only
-├── middleware.ts                         # MODIFIED — GATEWAY_URL for refresh
-├── app/api/**/route.ts                   # MODIFIED — import gateway.ts instead of nest.ts/auth.ts
-└── app/chat/page.tsx, chat-client.tsx    # MODIFIED — GATEWAY_URL / NEXT_PUBLIC_GATEWAY_URL
-
-docker-compose.yml                        # unchanged (gateway needs no new container)
-tsconfig.json / tsconfig.build.json       # + "gateway" to exclude list
+  + lib/gateway.ts   − lib/nest.ts   − lib/auth.ts   ~ lib/nest-fetch.ts  ~ middleware.ts
+  ~ app/api/{login,register}/route.ts  ~ app/chat/{page,chat-client}.tsx
 ```
+
+**Nhịp làm việc của plan:**
+
+| Task | Nội dung |
+|---|---|
+| 1–7 | chat-service: `isMember`, hai guard nội bộ (**+ hai lỗi bảo mật**), API nội bộ, publish Redis |
+| 8 | chat-service: gỡ toàn bộ lớp WebSocket, `PresenceService` chỉ còn đọc |
+| 9–16 | Dựng `gateway/`: scaffold, helper test, Redis, JWKS, ticket, presence, **stub chat-service**, `InternalChatClient` |
+| 17–19 | `EventsGateway`: kết nối + presence, `room:subscribe`, `message:send` + subscriber |
+| 20–22 | Reverse proxy, ráp module + biến môi trường, web dùng `GATEWAY_URL` |
+| 23–25 | **Củng cố sau review**: `.local`, ack/timeout, path injection |
+| 26 | Nghiệm thu: typecheck + toàn bộ test + smoke test 3 process |
 
 ---
 
-## Part A — chat-service: internal API surface
+## 3. Quy ước & ràng buộc (không được phá)
 
-### Task 1: `RoomsService.isMember()` (TDD)
+- **TDD với I/O thật**: Postgres, Redis, Socket.IO, HTTP đều thật. Không mock Prisma/Redis/socket. Hai ngoại lệ có chủ đích, đều ghi rõ: (1) `gateway/test/chat-stub.ts` là **server HTTP thật** đóng vai chat-service (hạ tầng test ở tầng mạng, giống `startJwksServer` của Phase 4); (2) unit test thuần logic của `JwtOrInternalAuthGuard` (Task 3–4) dùng một `JwtAuthGuard` giả (`jest.fn`) để kiểm *thứ tự quyết định* — còn hành vi đầu-cuối của hai guard ghép vào route được kiểm bằng HTTP thật trong `rooms.controller.spec.ts` (Task 7).
+- **Gateway tự đủ**: không import gì từ `src/`; test helper của gateway nằm trong `gateway/test/`. Đánh đổi: lặp code (JWKS, Redis, presence) — chấp nhận được để mỗi service độc lập thật sự.
+- **Gateway KHÔNG tự `emit('message:new')`** từ handler WS; chỉ `MessageSubscriberService` phát (mục 1.1).
+- **Dữ liệu qua ranh giới service luôn bị coi là không tin cậy**: header "nội bộ" có thể thiếu, tham số đường dẫn do client điều khiển, phản hồi của service khác có thể lỗi (ba lỗi ở Task 4, 24, 25 đều thuộc nguyên tắc này).
+- **Channel Redis**: `chat:message:new`, payload JSON `{ roomId, message }`. Tests luôn dùng Redis **db 1** (`REDIS_URL=…/1`); `cleanRedis` từ chối flush db 0.
+- **Jest chạy tuần tự** (`maxWorkers: 1`) ở cả hai project: các spec dùng chung Postgres/Redis test và cổng.
+- Code, tên file, lệnh và comment trong code viết tiếng Anh ngắn gọn; giải thích bằng tiếng Việt.
+- **Không** thêm dòng `Co-Authored-By` vào commit khi làm theo plan này.
 
-**Files:**
-- Modify: `src/rooms/rooms.service.ts`, `src/rooms/rooms.service.spec.ts`
+---
+## 4. Chuẩn bị môi trường
 
-**Interfaces:**
-- Produces: `RoomsService.isMember(userId: string, roomId: string): Promise<boolean>` — consumed by Task 4's `InternalController` and reused inside `assertMember()`.
+### 4.1 Công cụ
 
-- [ ] **Step 1: Write the failing test**
+| Công cụ | Phiên bản | Ghi chú |
+|---|---|---|
+| Node.js | **20 LTS trở lên** (plan được replay trên Node 22) | `fetch`, `AbortSignal.timeout` có sẵn từ Node 18+; gateway dùng chúng cho API nội bộ |
+| npm | 10.x | |
+| PostgreSQL | 16 | các database `chat_dev`, `chat_test`, `auth_dev`, `auth_test` (đã có từ Phase 4) |
+| Redis | 7 | cổng 6379; test dùng **db 1** |
+| git | bất kỳ | mỗi task kết thúc bằng một commit |
 
-Add to `src/rooms/rooms.service.spec.ts`, inside the existing `describe('RoomsService', ...)` block (reuse whatever user/room factory helpers that file already has for `createRoom`/`assertMember` tests):
+Bạn đang đứng ở **thư mục gốc repo, tại code cuối Phase 4** (commit `335796e`). Mọi lệnh dưới đây chạy từ thư mục gốc, trừ khi ghi `cwd=`.
 
-```typescript
-describe('isMember', () => {
-  it('returns true for a member and false for a non-member', async () => {
-    const owner = randomUUID();
-    const outsider = randomUUID();
-    const room = await service.createRoom(owner, { name: 'IsMember' });
-
-    expect(await service.isMember(owner, room.id)).toBe(true);
-    expect(await service.isMember(outsider, room.id)).toBe(false);
-  });
-
-  it('returns false for a non-existent room', async () => {
-    expect(await service.isMember(randomUUID(), 'does-not-exist')).toBe(false);
-  });
-});
+```bash run
+node -e 'const [major] = process.versions.node.split(".").map(Number); if (major < 20) { console.error("need Node >= 20, got " + process.version); process.exit(1); }'
+npm --version
 ```
 
-(Match the exact variable names already used by the surrounding tests in this file — e.g. if the service instance is bound to a different local name than `service`, use that name instead.)
+### 4.2 Hạ tầng — hai đường
 
-- [ ] **Step 2: Run test to verify it fails**
+Phase này cần **Postgres + Redis** (chưa cần RabbitMQ).
 
-Run: `npm test -- rooms.service`
-Expected: FAIL — `service.isMember is not a function`.
-
-- [ ] **Step 3: Write minimal implementation**
-
-In `src/rooms/rooms.service.ts`, replace the existing `assertMember` method with:
-
-```typescript
-async isMember(userId: string, roomId: string): Promise<boolean> {
-  const membership = await this.prisma.roomMember.findUnique({
-    where: { roomId_userId: { roomId, userId } },
-  });
-  return membership !== null;
-}
-
-async assertMember(userId: string, roomId: string): Promise<void> {
-  if (!(await this.isMember(userId, roomId))) {
-    throw new ForbiddenException('Not a member of this room');
-  }
-}
-```
-
-- [ ] **Step 4: Run test to verify it passes**
-
-Run: `npm test -- rooms.service`
-Expected: PASS, all existing tests plus the 2 new ones (no behavior change to `assertMember`'s exceptions/messages).
-
-- [ ] **Step 5: Commit**
+**Đường A — Docker (minh hoạ, máy của bạn nếu có Docker).** `docker-compose.yml` (từ Phase 4) đã khai báo đủ dịch vụ:
 
 ```bash
-git add src/rooms/rooms.service.ts src/rooms/rooms.service.spec.ts
-git commit -m "feat: add RoomsService.isMember, reuse it inside assertMember"
+docker compose up -d postgres-dev postgres-test postgres-auth-dev postgres-auth-test redis
+docker compose ps        # tất cả ở trạng thái running
+```
+
+Cổng map: chat dev `5434`, chat test `5433`, auth dev `5435`, auth test `5436`, Redis `6379`. Khi dùng đường Docker, sửa `DATABASE_URL` trong các `.env.test` cho đúng cổng (xem mục 4.2 của Phase 4).
+
+**Đường B — Linux native (đường replay chạy thật).** Một Postgres 16 (cổng 5432, user/password `postgres`/`postgres`) và một Redis (6379) chạy sẵn trên máy. Script `scripts/test-infra.sh` (từ Phase 3–4) **idempotent**: bật Postgres/Redis nếu chưa chạy, tạo bốn database, và tạo `.env.test` cho chat-service (`chat_test`) và auth-service (`auth_test`) nếu chưa có.
+
+```bash run match="postgres:5432 redis:6379 ready"
+./scripts/test-infra.sh
+```
+
+**Đặt lại hai database test về trạng thái sạch (khuyến nghị).** Database test chỉ chứa dữ liệu vứt đi, nhưng nó có thể còn "rác" từ lần chạy phase trước (ví dụ bảng `User` còn dòng) khiến migration của Phase 4 từ chối chạy (`Refusing to drop "User": it still has rows`). Xoá và tạo lại là cách nhanh và an toàn nhất; **đừng làm điều này với `chat_dev`/`auth_dev`**.
+
+```bash run
+for db in chat_test auth_test; do
+  su postgres -c "psql -p 5432 -qc 'DROP DATABASE IF EXISTS $db WITH (FORCE)'"
+  su postgres -c "createdb -p 5432 $db"
+done
+redis-cli -n 1 flushdb
+```
+
+> Không có quyền `su postgres`? Tự tạo bốn database bằng `psql "postgresql://postgres:postgres@localhost:5432/postgres" -c 'CREATE DATABASE chat_test'` (…tương tự cho `chat_dev`, `auth_dev`, `auth_test`) và tự viết `.env.test` như Phase 4 mô tả.
+
+### 4.3 Dependency của các project đã có
+
+Gateway **chưa tồn tại** (sẽ tạo ở Task 9). Hai project cũ và `web/` cần có `node_modules` + Prisma Client + migration trên DB test. `npm ci` cài đúng phiên bản trong `package-lock.json` (khác `npm install` ở chỗ không tự nâng phiên bản).
+
+```bash run timeout=900
+npm ci
+npx prisma generate
+npm run prisma:migrate:test
+(cd auth-service && npm ci && npx prisma generate && npm run prisma:migrate:test)
+(cd web && npm ci)
+```
+
+### 4.4 Kiểm tra điểm xuất phát (đang xanh)
+
+Trước khi sửa gì, chắc chắn chat-service và auth-service **đang xanh**. Nếu bước này đỏ thì lỗi nằm ở Phase 4/môi trường của bạn, không phải ở plan này.
+
+```bash run timeout=900 match="Tests:.*passed"
+npx tsc --noEmit && npx jest
+(cd auth-service && npx tsc --noEmit && npx jest)
+```
+
+---
+# Phần A — chat-service: mở "cửa nội bộ" cho gateway
+
+Gateway không có DB, nên mọi câu hỏi kiểu "user này có trong phòng này không?" phải hỏi chat-service. Phần A dựng **mặt nội bộ** đó trước, vì gateway (Phần B–C) sẽ gọi vào nó. Thứ tự: hàm `isMember` → hai guard (kiểm tra "người gọi có phải gateway không") → hai endpoint nội bộ → publish Redis khi lưu tin → gỡ WebSocket khỏi chat-service.
+
+## Task 1: `RoomsService.isMember()` — trả `boolean` thay vì ném 403
+
+**Mục tiêu.** Thêm `isMember(userId, roomId): Promise<boolean>` và cho `assertMember` dùng lại nó. **Vì sao ở lúc này:** API nội bộ (Task 5) phải trả `{ isMember: true/false }` chứ **không** ném `403`; ta cần một hàm trả boolean làm nền trước khi làm endpoint.
+
+**File:** Sửa `src/rooms/rooms.service.spec.ts`, `src/rooms/rooms.service.ts`.
+
+**Hợp đồng (interface) tạo ra:** `RoomsService.isMember(userId, roomId): Promise<boolean>` — `true` nếu có dòng `RoomMember` tương ứng, `false` nếu không (kể cả phòng không tồn tại). `assertMember` giữ nguyên hành vi (ném `ForbiddenException('Not a member of this room')`).
+
+### Bước 1 — Viết test trước (RED)
+
+Hai case: (1) thành viên → `true`, người ngoài → `false`; (2) phòng không tồn tại → `false` (không ném lỗi — đây là điểm khác `assertMember`).
+
+```edit file=src/rooms/rooms.service.spec.ts
+<<<<<<< SEARCH
+    });
+  });
+
+  describe('member lookups', () => {
+    it('listMemberIds returns the userIds of every member of the room', async () => {
+      const a = await createUser('lm-a@example.com');
+=======
+    });
+  });
+
+  describe('isMember', () => {
+    it('returns true for a member and false for a non-member', async () => {
+      const owner = await createUser('im-owner@example.com');
+      const outsider = await createUser('im-outsider@example.com');
+      const room = await roomsService.createRoom(owner.id, { name: 'IsMember' });
+
+      expect(await roomsService.isMember(owner.id, room.id)).toBe(true);
+      expect(await roomsService.isMember(outsider.id, room.id)).toBe(false);
+    });
+
+    it('returns false for a non-existent room', async () => {
+      const user = await createUser('im-lonely@example.com');
+
+      expect(await roomsService.isMember(user.id, 'does-not-exist')).toBe(false);
+    });
+  });
+
+  describe('member lookups', () => {
+    it('listMemberIds returns the userIds of every member of the room', async () => {
+      const a = await createUser('lm-a@example.com');
+>>>>>>> REPLACE
+```
+
+```bash run expect=fail match="Property 'isMember' does not exist on type 'RoomsService'"
+npx jest src/rooms/rooms.service
+```
+
+**Vì sao đỏ.** Hàm `isMember` chưa tồn tại nên ts-jest báo lỗi biên dịch `TS2339`. Đỏ vì *thiếu hàm*, đúng lý do ta muốn.
+
+### Bước 2 — Viết `isMember` và cho `assertMember` dùng lại (GREEN)
+
+```edit file=src/rooms/rooms.service.ts
+<<<<<<< SEARCH
+    return rows.map((r) => r.roomId);
+  }
+
+  async assertMember(userId: string, roomId: string): Promise<void> {
+    const membership = await this.prisma.roomMember.findUnique({
+      where: { roomId_userId: { roomId, userId } },
+    });
+    if (!membership) {
+      throw new ForbiddenException('Not a member of this room');
+    }
+  }
+=======
+    return rows.map((r) => r.roomId);
+  }
+
+  async isMember(userId: string, roomId: string): Promise<boolean> {
+    const membership = await this.prisma.roomMember.findUnique({
+      where: { roomId_userId: { roomId, userId } },
+    });
+    return membership !== null;
+  }
+
+  async assertMember(userId: string, roomId: string): Promise<void> {
+    if (!(await this.isMember(userId, roomId))) {
+      throw new ForbiddenException('Not a member of this room');
+    }
+  }
+>>>>>>> REPLACE
+```
+
+1. *Nghĩa là gì:* `isMember` tìm đúng một dòng `RoomMember` theo khoá duy nhất ghép `roomId_userId` rồi trả `membership !== null`. `assertMember` gọi `isMember` và ném 403 nếu `false`.
+2. *Vì sao cần:* endpoint nội bộ trả boolean, còn `sendMessage`/`getMessages` vẫn cần ném 403.
+3. *Vì sao chọn cách này:* **một nguồn logic duy nhất** — nếu cách tính "là thành viên" đổi (ví dụ thêm role ở phase sau), chỉ sửa một chỗ. Dùng `findUnique` trên khoá ghép `@@unique([roomId, userId])` nên là một truy vấn có index.
+4. *Hoạt động thế nào:* `findUnique` trả `null` nếu không có dòng ⇒ `false`; phòng không tồn tại cũng không có dòng ⇒ `false` (không cần kiểm phòng riêng).
+
+```bash run match="Tests:.*passed"
+npx jest src/rooms/rooms.service && npx tsc --noEmit
+```
+
+### Bước 3 — Commit
+
+```bash run
+git add -A && git commit -qm "feat: add RoomsService.isMember, reuse it inside assertMember"
 ```
 
 ---
 
-### Task 2: `InternalAuthGuard` (TDD)
+## Task 2: `InternalAuthGuard` — chỉ cho request mang đúng secret
 
-**Files:**
-- Create: `src/auth/internal-auth.guard.ts`, `src/auth/internal-auth.guard.spec.ts`
+**Mục tiêu.** Một guard NestJS chỉ cho qua request có header `X-Internal-Secret` **đúng bằng** biến môi trường `INTERNAL_SECRET`. **Vì sao ở lúc này:** hai endpoint nội bộ (Task 5) cần được bảo vệ ngay từ lúc tạo ra; làm guard trước để endpoint có chỗ "treo" vào.
 
-**Interfaces:**
-- Consumes: env `INTERNAL_SECRET`.
-- Produces: `InternalAuthGuard` (implements `CanActivate`) — consumed by Task 4's `InternalController`.
+**File:** Tạo `src/auth/internal-auth.guard.ts`, `src/auth/internal-auth.guard.spec.ts`.
 
-- [ ] **Step 1: Write the failing test**
+**Hợp đồng:** `new InternalAuthGuard().canActivate(ctx)` trả `true` nếu header `x-internal-secret` khớp `process.env.INTERNAL_SECRET`; ngược lại ném `UnauthorizedException('Invalid internal secret')`.
 
-```typescript
-// src/auth/internal-auth.guard.spec.ts
+### Bước 1 — Test trước (RED)
+
+Ba case: secret đúng → `true`; secret sai → 401; không có header → 401. Test đọc `process.env.INTERNAL_SECRET` mỗi lần (đặt `'test-internal-secret'` trong `beforeEach`).
+
+```typescript file=src/auth/internal-auth.guard.spec.ts
 import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { InternalAuthGuard } from './internal-auth.guard';
 
@@ -212,15 +400,13 @@ describe('InternalAuthGuard', () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+```bash run expect=fail match="Cannot find module './internal-auth.guard'"
+npx jest src/auth/internal-auth
+```
 
-Run: `npm test -- internal-auth.guard`
-Expected: FAIL — `Cannot find module './internal-auth.guard'`.
+### Bước 2 — Viết guard (GREEN)
 
-- [ ] **Step 3: Write minimal implementation**
-
-```typescript
-// src/auth/internal-auth.guard.ts
+```typescript file=src/auth/internal-auth.guard.ts
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 
 @Injectable()
@@ -236,33 +422,40 @@ export class InternalAuthGuard implements CanActivate {
 }
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+1. *Nghĩa là gì:* đọc header, so với biến môi trường, không khớp thì ném 401.
+2. *Vì sao cần:* gateway và chat-service là hai process; chat-service phải phân biệt "gateway gọi" với "ai đó trên mạng gọi". Ở Phase 5 chưa có cách ly mạng nên đây là **lớp phòng thủ duy nhất** của API nội bộ.
+3. *Vì sao chọn cách này:* secret dùng chung là cách đơn giản nhất đủ cho phase này (phương án khác: mTLS, JWT service-to-service — nặng hơn nhiều, để dành khi có hạ tầng). **Chú ý dòng `!secret ||`**: nó chặn trường hợp *cả header lẫn biến môi trường cùng `undefined`* (xem hộp lỗi ở Task 4 — một lỗi bảo mật thật xảy ra với guard *thứ hai*, cùng gốc rễ).
+4. *Hoạt động thế nào:* Nest gọi `canActivate` trước controller; trả `true` thì cho qua, ném exception thì trả `401`.
 
-Run: `npm test -- internal-auth.guard`
-Expected: PASS, 3 tests.
+```bash run match="Tests:.*3 passed"
+npx jest src/auth/internal-auth && npx tsc --noEmit
+```
 
-- [ ] **Step 5: Commit**
+### Bước 3 — Commit
 
-```bash
-git add src/auth/internal-auth.guard.ts src/auth/internal-auth.guard.spec.ts
-git commit -m "feat: add InternalAuthGuard for gateway-only chat-service endpoints"
+```bash run
+git add -A && git commit -qm "feat: add InternalAuthGuard for gateway-only chat-service endpoints"
 ```
 
 ---
 
-### Task 3: `JwtOrInternalAuthGuard` (TDD)
+## Task 3: `JwtOrInternalAuthGuard` (bản đầu) — nhận JWT **hoặc** secret nội bộ
 
-**Files:**
-- Create: `src/auth/jwt-or-internal-auth.guard.ts`, `src/auth/jwt-or-internal-auth.guard.spec.ts`
+**Mục tiêu.** Một guard cho route `POST /rooms/:roomId/messages` chấp nhận **một trong hai**: (a) JWT hợp lệ như cũ (người dùng gọi REST), hoặc (b) `X-Internal-Secret` đúng + `X-Internal-User-Id` (gateway gọi hộ user đang kết nối WebSocket). **Vì sao ở lúc này:** user WS xác thực bằng *ticket*, **không có JWT**. Khi gateway chuyển tin của họ sang chat-service thì không có JWT để gửi — nó phải "khai báo" thay user và chứng minh bằng secret.
 
-**Interfaces:**
-- Consumes: `InternalAuthGuard`'s secret check logic (inlined, not reused by composition, to keep this guard self-contained and directly testable), `JwtAuthGuard` (already exists at `src/auth/jwt-auth.guard.ts`).
-- Produces: `JwtOrInternalAuthGuard` — consumed by Task 5 (`rooms.controller.ts`'s `sendMessage` route).
+**File:** Tạo `src/auth/jwt-or-internal-auth.guard.ts`, `src/auth/jwt-or-internal-auth.guard.spec.ts`.
 
-- [ ] **Step 1: Write the failing test**
+**Hợp đồng:**
+- Có `x-internal-secret` khớp ⇒ yêu cầu thêm `x-internal-user-id` (chuỗi); đặt `req.user = { id: userId }`, trả `true`, **không** gọi JWT guard.
+- Ngược lại ⇒ giao cho `JwtAuthGuard.canActivate(context)` (JWT thật).
 
-```typescript
-// src/auth/jwt-or-internal-auth.guard.spec.ts
+> ⚠ **Task này cố ý viết bản "ngây thơ" như trực giác của đa số người làm (và như plan cũ), rồi Task 4 vá lỗ hổng của nó.** Lý do: đây là bài học bảo mật thật — bạn sẽ tự thấy test đỏ và hiểu *vì sao*. Đừng triển khai bản này lên môi trường thật khi chưa làm Task 4.
+
+### Bước 1 — Test trước (RED)
+
+Bốn case: secret + user id đúng ⇒ `req.user` đặt đúng; secret đúng nhưng thiếu user id ⇒ 401; không có secret ⇒ rơi xuống JWT guard; secret **sai** ⇒ rơi xuống JWT guard (và nhận lỗi của nó). Test dùng một `JwtAuthGuard` giả (`jest.fn`) chỉ để kiểm **thứ tự quyết định** của guard — đây là unit test thuần logic; đầu-cuối thật nằm ở Task 7.
+
+```typescript file=src/auth/jwt-or-internal-auth.guard.spec.ts
 import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { JwtOrInternalAuthGuard } from './jwt-or-internal-auth.guard';
 import { JwtAuthGuard } from './jwt-auth.guard';
@@ -327,17 +520,13 @@ describe('JwtOrInternalAuthGuard', () => {
 });
 ```
 
-This test mocks `JwtAuthGuard` itself (a thin passport wrapper with no business logic of its own — Phase 1 already covers real JWT verification end-to-end elsewhere) rather than Prisma/Redis/HTTP, so it stays within the "don't mock real I/O" rule.
+```bash run expect=fail match="Cannot find module './jwt-or-internal-auth.guard'"
+npx jest src/auth/jwt-or-internal
+```
 
-- [ ] **Step 2: Run test to verify it fails**
+### Bước 2 — Viết guard bản đầu (GREEN)
 
-Run: `npm test -- jwt-or-internal-auth.guard`
-Expected: FAIL — `Cannot find module './jwt-or-internal-auth.guard'`.
-
-- [ ] **Step 3: Write minimal implementation**
-
-```typescript
-// src/auth/jwt-or-internal-auth.guard.ts
+```typescript file=src/auth/jwt-or-internal-auth.guard.ts
 import {
   CanActivate,
   ExecutionContext,
@@ -368,34 +557,157 @@ export class JwtOrInternalAuthGuard implements CanActivate {
 }
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+1. *Nghĩa là gì:* nếu header secret khớp biến môi trường thì **tin** `x-internal-user-id` và coi đó là user hiện tại; nếu không thì để JWT guard quyết.
+2. *Vì sao cần:* xem phần Mục tiêu. Chat-service tin `X-Internal-User-Id` **chỉ vì** secret đúng.
+3. *Vì sao chọn cách này:* thay vì để gateway tự ký JWT cho user (cần chia sẻ khoá ký), ta dùng một cơ chế riêng, hẹp: chỉ route gửi tin nhận được nó. `typeof userId !== 'string'` chặn trường hợp header lặp thành mảng.
+4. *Hoạt động thế nào:* `JwtAuthGuard` được tiêm qua constructor nên test thay được; route thật sẽ cần module đăng ký cả hai guard (Task 6).
 
-Run: `npm test -- jwt-or-internal-auth.guard`
-Expected: PASS, 4 tests.
+```bash run match="Tests:.*4 passed"
+npx jest src/auth/jwt-or-internal && npx tsc --noEmit
+```
 
-- [ ] **Step 5: Commit**
+### Bước 3 — Commit
 
-```bash
-git add src/auth/jwt-or-internal-auth.guard.ts src/auth/jwt-or-internal-auth.guard.spec.ts
-git commit -m "feat: add JwtOrInternalAuthGuard (dual JWT/internal auth for sendMessage)"
+```bash run
+git add -A && git commit -qm "feat: add JwtOrInternalAuthGuard (dual JWT/internal auth for sendMessage)"
 ```
 
 ---
 
-### Task 4: `InternalController` — 2 internal endpoints (TDD)
+## Task 4: Vá lỗ hổng bypass khi thiếu secret (củng cố sau review)
 
-**Files:**
-- Create: `src/rooms/internal.controller.ts`, `src/rooms/internal.controller.spec.ts`
-- Modify: `src/rooms/rooms.module.ts`
+**Mục tiêu.** Làm cho `JwtOrInternalAuthGuard` **không bao giờ** cho qua khi header secret thiếu, kể cả khi biến môi trường `INTERNAL_SECRET` chưa được đặt. **Vì sao ở lúc này:** guard bản đầu (Task 3) đã tồn tại và có test; review bảo mật chỉ ra lỗ hổng, và nó phải được vá **trước khi** guard được gắn vào route thật (Task 6).
 
-**Interfaces:**
-- Consumes: `RoomsService.isMember()` (Task 1), `RoomsService.listRoomIdsOf()` (already exists), `InternalAuthGuard` (Task 2).
-- Produces: `GET /internal/rooms/:roomId/members/:userId` → `{isMember: boolean}`; `GET /internal/users/:userId/room-ids` → `{roomIds: string[]}` — consumed by gateway's `internal-chat.client.ts` (Task 16).
+**File:** Sửa `src/auth/jwt-or-internal-auth.guard.spec.ts`, `src/auth/jwt-or-internal-auth.guard.ts`.
 
-- [ ] **Step 1: Write the failing test**
+**Hợp đồng:** nếu `x-internal-secret` thiếu/rỗng/sai, **không bao giờ** đặt `req.user` từ `x-internal-user-id`; luôn giao cho JWT guard.
 
-```typescript
-// src/rooms/internal.controller.spec.ts
+### ⚠ Lỗi: `undefined === undefined` — bypass xác thực hoàn toàn
+
+- **Triệu chứng.** Không có thông báo lỗi nào — đó là điều nguy hiểm. Kẻ tấn công gửi `POST /rooms/<id>/messages` **không có JWT, không có `X-Internal-Secret`**, chỉ kèm `X-Internal-User-Id: <id nạn nhân>`; server trả `201` và tin nhắn mang tên nạn nhân. Điều kiện: biến môi trường `INTERNAL_SECRET` **chưa được đặt** trên chat-service (quên cấu hình, container mới, `.env` thiếu dòng). Trong test hiện ra là `Received promise resolved instead of rejected`.
+- **Nguyên nhân gốc.** Header không gửi ⇒ `req.headers['x-internal-secret']` là `undefined`. Biến môi trường chưa đặt ⇒ `process.env.INTERNAL_SECRET` cũng là `undefined`. Mà `undefined === undefined` là `true` ⇒ nhánh "internal" được vào, và `x-internal-user-id` do kẻ tấn công tự chọn được tin. Gốc rễ: **so sánh hai giá trị "không có" lại ra "bằng nhau"**; cấu hình thiếu (rất dễ xảy ra) biến thành lỗ hổng.
+- **Các phương án.**
+  - **A. Thêm điều kiện `secret &&` trước phép so sánh** (từ chối khi header thiếu/rỗng). Rất nhỏ, đóng đúng lỗ hổng, không đổi hợp đồng nào khác. Nhược: nếu env thiếu thì hệ thống chạy được nhưng *mọi* request nội bộ bị 401 — lỗi cấu hình lộ ra lúc chạy, không phải lúc khởi động.
+  - **B. Kiểm biến môi trường lúc khởi động và từ chối khởi động nếu thiếu** (fail-fast, ví dụ validate bằng `ConfigModule`). Phát hiện sớm nhất; nhưng chỉ chặn *cấu hình sai*, không bảo vệ nếu sau này ai đó sửa phép so sánh sai lần nữa — và không nằm trong phạm vi commit này.
+  - **C. So sánh bằng `crypto.timingSafeEqual`.** Chống tấn công đo thời gian; nhưng không giải quyết `undefined` (hàm này ném lỗi với đối số không phải Buffer) và là vấn đề khác.
+- **Chọn gì & vì sao.** **A**, vì nó vá đúng nguyên nhân gốc bằng thay đổi tối thiểu, và **bất biến "không có secret ⇒ không bao giờ là internal"** giữ đúng bất kể cấu hình. B và C là lớp phòng thủ bổ sung hợp lý (ghi ở "Giới hạn đã biết"), không thay thế được A.
+- **Cách sửa.** Một dòng trong guard (`if (secret && secret === process.env.INTERNAL_SECRET)`) cùng hai test mới.
+- **Cách kiểm chứng.** Hai test hồi quy bên dưới. Test thứ nhất (thiếu header, env **có**) vốn đã xanh với bản cũ — nó chốt hành vi đúng; test thứ hai (**env bị xoá**) là test **đỏ thật** với bản cũ và xanh sau khi sửa.
+
+### Bước 1 — Viết test hồi quy trước (RED)
+
+Hai test: (1) thiếu header secret nhưng gửi `x-internal-user-id` giả ⇒ phải rơi xuống JWT guard và bị 401, `req.user` vẫn `undefined`; (2) `INTERNAL_SECRET` **không đặt** (`delete process.env.INTERNAL_SECRET`) + header giả ⇒ cũng phải 401.
+
+```edit file=src/auth/jwt-or-internal-auth.guard.spec.ts
+<<<<<<< SEARCH
+
+    await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
+  });
+});
+=======
+
+    await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('does not bypass auth when x-internal-secret is missing but a crafted x-internal-user-id is sent', async () => {
+    // INTERNAL_SECRET is correctly set in the environment (beforeEach), but the attacker
+    // sends no x-internal-secret header at all while supplying a crafted user id. This must
+    // fall through to the JWT guard, not short-circuit via `undefined === undefined`.
+    const jwtGuard = {
+      canActivate: jest.fn().mockRejectedValue(new UnauthorizedException()),
+    } as unknown as JwtAuthGuard;
+    const guard = new JwtOrInternalAuthGuard(jwtGuard);
+    const context = contextWith({ 'x-internal-user-id': 'attacker-controlled-id' });
+
+    await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
+    expect(jwtGuard.canActivate).toHaveBeenCalledWith(context);
+    expect(context.switchToHttp().getRequest().user).toBeUndefined();
+  });
+
+  it('does not bypass auth when INTERNAL_SECRET is unset and a crafted x-internal-user-id is sent', async () => {
+    // Simulates a misconfigured deployment where INTERNAL_SECRET was never set. Without the
+    // `!secret` guard, `secret` (undefined) === process.env.INTERNAL_SECRET (undefined) would
+    // be true, granting access as an arbitrary attacker-chosen user with no secret at all.
+    delete process.env.INTERNAL_SECRET;
+    const jwtGuard = {
+      canActivate: jest.fn().mockRejectedValue(new UnauthorizedException()),
+    } as unknown as JwtAuthGuard;
+    const guard = new JwtOrInternalAuthGuard(jwtGuard);
+    const context = contextWith({ 'x-internal-user-id': 'attacker-controlled-id' });
+
+    await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
+    expect(jwtGuard.canActivate).toHaveBeenCalledWith(context);
+    expect(context.switchToHttp().getRequest().user).toBeUndefined();
+  });
+});
+>>>>>>> REPLACE
+```
+
+```bash run expect=fail match="Received promise resolved instead of rejected"
+npx jest src/auth/jwt-or-internal
+```
+
+**Vì sao đỏ.** Ở test thứ hai, `secret` (`undefined`) bằng `process.env.INTERNAL_SECRET` (`undefined`) nên guard vào nhánh internal, đặt `req.user` và trả `true` thay vì ném — jest báo "Received promise resolved instead of rejected".
+
+### Bước 2 — Sửa guard (GREEN)
+
+```edit file=src/auth/jwt-or-internal-auth.guard.ts
+<<<<<<< SEARCH
+    const req = context.switchToHttp().getRequest();
+    const secret = req.headers['x-internal-secret'];
+
+    if (secret === process.env.INTERNAL_SECRET) {
+      const userId = req.headers['x-internal-user-id'];
+      if (!userId || typeof userId !== 'string') {
+        throw new UnauthorizedException('Missing X-Internal-User-Id');
+=======
+    const req = context.switchToHttp().getRequest();
+    const secret = req.headers['x-internal-secret'];
+
+    if (secret && secret === process.env.INTERNAL_SECRET) {
+      const userId = req.headers['x-internal-user-id'];
+      if (!userId || typeof userId !== 'string') {
+        throw new UnauthorizedException('Missing X-Internal-User-Id');
+>>>>>>> REPLACE
+```
+
+1. *Nghĩa là gì:* chỉ coi là "nội bộ" khi `secret` **truthy** (có và không rỗng) **và** bằng biến môi trường.
+2. *Vì sao cần:* đóng lỗ hổng ở trên.
+3. *Vì sao chọn cách này:* xem phương án A.
+4. *Hoạt động thế nào:* header thiếu ⇒ `secret` là `undefined` ⇒ điều kiện sai ngay, rơi xuống `jwtGuard.canActivate` — nơi mọi request không có JWT hợp lệ bị 401. (Đây cũng là lý do `InternalAuthGuard` ở Task 2 viết `!secret ||` ngay từ đầu.)
+
+```bash run match="Tests:.*6 passed"
+npx jest src/auth/jwt-or-internal && npx tsc --noEmit
+```
+
+### Bước 3 — Commit
+
+```bash run
+git add -A && git commit -qm "fix: close auth bypass in JwtOrInternalAuthGuard when secret header missing"
+```
+
+---
+
+## Task 5: Hai endpoint nội bộ — "user có trong phòng không?" và "user ở những phòng nào?"
+
+**Mục tiêu.** Chat-service mở hai `GET` dưới tiền tố `/internal`, chỉ gateway (mang đúng secret) gọi được. **Vì sao ở lúc này:** guard (Task 2) và `isMember` (Task 1) đã có; gateway chưa tồn tại nhưng nó sẽ cần đúng hai câu trả lời này: (1) khi client gửi `room:subscribe` — "user này có phải thành viên phòng này?", (2) khi user online/offline — "user này thuộc những phòng nào để báo `presence:update`?".
+
+**File:** Tạo `src/rooms/internal.controller.ts`, `src/rooms/internal.controller.spec.ts`; sửa `src/rooms/rooms.module.ts`.
+
+**Hợp đồng (interface) tạo ra** — gateway (Task 16) sẽ gọi đúng các đường dẫn này, header `X-Internal-Secret`:
+
+| Endpoint | Trả về | Khi sai secret |
+|---|---|---|
+| `GET /internal/rooms/:roomId/members/:userId` | `{ "isMember": true \| false }` | `401` |
+| `GET /internal/users/:userId/room-ids` | `{ "roomIds": ["…", "…"] }` | `401` |
+
+Hàm `RoomsService.listRoomIdsOf(userId)` dùng cho endpoint thứ hai **đã có từ Phase 3** (nên task này không phải viết thêm logic DB).
+
+### Bước 1 — Viết test trước (RED)
+
+Ba case: (1) cả hai endpoint trả `401` khi không có secret; (2) endpoint membership trả `true` cho chủ phòng và `false` cho người ngoài; (3) endpoint room-ids trả đủ hai phòng. Test dựng một Nest app **chỉ chứa `InternalController`** (không dựng cả `AppModule`) trên Postgres thật, nói chuyện với nó bằng `fetch` thật — nên kiểm được cả guard lẫn routing.
+
+```typescript file=src/rooms/internal.controller.spec.ts
 import { randomUUID } from 'crypto';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
@@ -477,15 +789,15 @@ describe('InternalController', () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+```bash run expect=fail match="Cannot find module './internal.controller'"
+npx jest src/rooms/internal.controller
+```
 
-Run: `npm test -- internal.controller`
-Expected: FAIL — `Cannot find module './internal.controller'`.
+**Vì sao đỏ.** File `internal.controller.ts` chưa tồn tại ⇒ ts-jest báo `Cannot find module './internal.controller'`. Đỏ vì *thiếu file*, đúng lý do ta muốn.
 
-- [ ] **Step 3: Write minimal implementation**
+### Bước 2 — Viết controller và đăng ký vào module (GREEN)
 
-```typescript
-// src/rooms/internal.controller.ts
+```typescript file=src/rooms/internal.controller.ts
 import { Controller, Get, Param, UseGuards } from '@nestjs/common';
 import { InternalAuthGuard } from '../auth/internal-auth.guard';
 import { RoomsService } from './rooms.service';
@@ -510,10 +822,19 @@ export class InternalController {
 }
 ```
 
-Add it to `src/rooms/rooms.module.ts`:
+```edit file=src/rooms/rooms.module.ts
+<<<<<<< SEARCH
+import { PassportModule } from '@nestjs/passport';
+import { RoomsService } from './rooms.service';
+import { RoomsController } from './rooms.controller';
 
-```typescript
-import { Module } from '@nestjs/common';
+@Module({
+  imports: [PassportModule],
+  controllers: [RoomsController],
+  providers: [RoomsService],
+  exports: [RoomsService],
+})
+=======
 import { PassportModule } from '@nestjs/passport';
 import { RoomsService } from './rooms.service';
 import { RoomsController } from './rooms.controller';
@@ -525,49 +846,146 @@ import { InternalController } from './internal.controller';
   providers: [RoomsService],
   exports: [RoomsService],
 })
-export class RoomsModule {}
+>>>>>>> REPLACE
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+1. *Nghĩa là gì:* `@Controller('internal')` + `@UseGuards(InternalAuthGuard)` ở **cấp class** ⇒ mọi route của controller này đều đi qua guard secret. Hai handler chỉ gọi `RoomsService` rồi bọc kết quả vào object JSON.
+2. *Vì sao cần:* xem Mục tiêu. Trả `{ isMember: false }` (HTTP 200) thay vì ném `403` là cố ý: với gateway, "không phải thành viên" là *một câu trả lời hợp lệ*, không phải lỗi; còn `401` chỉ dành cho "bạn không có quyền hỏi".
+3. *Vì sao chọn cách này:* tách `InternalController` khỏi `RoomsController` (thay vì thêm route `/rooms/internal/...`) để **mặt nội bộ nằm ở một chỗ, một tiền tố, một guard** — sau này muốn chặn `/internal` ở tầng mạng (hạ tầng) chỉ cần một quy tắc theo tiền tố. Gateway **không** proxy `/internal/*` ra ngoài (Task 20 chỉ chuyển tiếp `/auth/*` và `/rooms*`), nên người dùng cuối không với tới được.
+4. *Hoạt động thế nào:* request → `InternalAuthGuard` (so header với `INTERNAL_SECRET`) → handler → `RoomsService.isMember`/`listRoomIdsOf` → JSON. `InternalAuthGuard` không có dependency nên dùng được trực tiếp bằng `@UseGuards(Class)` mà không cần khai báo provider.
 
-Run: `npm test -- internal.controller`
-Expected: PASS, 3 tests.
+```bash run match="Tests:.*3 passed"
+npx jest src/rooms/internal.controller && npx tsc --noEmit
+```
 
-- [ ] **Step 5: Commit**
+### Bước 3 — Commit
 
-```bash
-git add src/rooms/internal.controller.ts src/rooms/internal.controller.spec.ts src/rooms/rooms.module.ts
-git commit -m "feat: add internal membership/room-ids endpoints for gateway"
+```bash run
+git add -A && git commit -qm "feat: add internal membership/room-ids endpoints for gateway"
 ```
 
 ---
 
-### Task 5: `sendMessage` dual guard + Redis publish (TDD)
+## Task 6: `sendMessage` phát `chat:message:new` lên Redis và nhận cả hai kiểu xác thực
 
-**Files:**
-- Modify: `src/rooms/rooms.controller.ts`, `src/rooms/rooms.service.ts`, `src/rooms/rooms.service.spec.ts`
+**Mục tiêu.** Hai việc cùng một ý đồ "cho gateway làm việc thay user": (1) sau khi lưu tin vào DB, `RoomsService.sendMessage` **`PUBLISH`** `{ roomId, message }` lên kênh Redis `chat:message:new`; (2) route `POST /rooms/:roomId/messages` dùng `JwtOrInternalAuthGuard` để gateway gọi hộ user WebSocket (không có JWT). **Vì sao ở lúc này:** guard đã được vá (Task 4) nên an toàn để gắn vào route thật; endpoint nội bộ (Task 5) đã xong. Từ đây mọi đường gửi tin đều đi qua một hàm duy nhất — đó chính là cách vá "lỗ hổng cũ" (REST gửi tin thì WS không nhận được realtime).
 
-**Interfaces:**
-- Consumes: `REDIS` token (`src/redis/redis.constants.ts`, already global), `JwtOrInternalAuthGuard` (Task 3).
-- Produces: `RoomsService.sendMessage()` now publishes to Redis channel `chat:message:new` — consumed by gateway's `MessageSubscriberService` (Task 19). Route `POST /rooms/:roomId/messages` now accepts either a real JWT or internal headers.
+**File:** Sửa `src/rooms/rooms.service.ts`, `src/rooms/rooms.service.spec.ts`, `src/rooms/internal.controller.spec.ts`, `src/rooms/rooms.controller.ts`, `src/rooms/rooms.module.ts`.
 
-- [ ] **Step 1: Write the failing test**
+**Hợp đồng tạo ra:**
+- Kênh Redis `chat:message:new`, payload JSON `{ "roomId": string, "message": <Message của Prisma> }`; publish **sau** khi `INSERT` thành công, trong cùng `sendMessage`.
+- `RoomsService` từ nay **cần `REDIS` được tiêm** (provider từ `RedisModule`, đã `@Global` từ Phase 3). Mọi test dựng `RoomsService` bằng tay phải cung cấp provider `REDIS`.
+- `POST /rooms/:roomId/messages` chấp nhận JWT **hoặc** (secret + `X-Internal-User-Id`).
 
-Add to `src/rooms/rooms.service.spec.ts` (reuse the existing `PrismaService` instance already wired in that file's `beforeAll`):
+### Bước 1 — Viết test trước (RED)
 
-```typescript
+Test mới: subscribe kênh bằng một connection Redis riêng, gọi `sendMessage`, rồi chờ nhận payload; kiểm `roomId`, `content`, `id`. Hai spec hiện có (`rooms.service.spec`, `internal.controller.spec`) cũng được sửa để **cung cấp provider `REDIS`** — vì sau task này `RoomsService` bắt buộc có nó.
+
+```edit file=src/rooms/rooms.service.spec.ts
+<<<<<<< SEARCH
+import { randomUUID } from 'crypto';
+import { Test } from '@nestjs/testing';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { RoomsService } from './rooms.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { cleanDatabase } from '../../test/db-cleanup';
+
+describe('RoomsService', () => {
+  let roomsService: RoomsService;
+  let prisma: PrismaService;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      providers: [RoomsService, PrismaService],
+    }).compile();
+
+    roomsService = moduleRef.get(RoomsService);
+    prisma = moduleRef.get(PrismaService);
+    await prisma.$connect();
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  beforeEach(async () => {
+=======
+import { randomUUID } from 'crypto';
+import { Test } from '@nestjs/testing';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import Redis from 'ioredis';
-// ...alongside the file's other imports
+import { RoomsService } from './rooms.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { REDIS } from '../redis/redis.constants';
+import { cleanDatabase } from '../../test/db-cleanup';
+
+describe('RoomsService', () => {
+  let roomsService: RoomsService;
+  let prisma: PrismaService;
+  let injectedRedis: Redis;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        RoomsService,
+        PrismaService,
+        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
+      ],
+    }).compile();
+
+    roomsService = moduleRef.get(RoomsService);
+    prisma = moduleRef.get(PrismaService);
+    injectedRedis = moduleRef.get(REDIS);
+    await prisma.$connect();
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await injectedRedis.quit();
+  });
+
+  beforeEach(async () => {
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+    });
+  });
+});
+=======
+    });
+  });
+});
 
 describe('sendMessage Redis publish', () => {
+  let service: RoomsService;
+  let prisma: PrismaService;
+  let injectedRedis: Redis;
   let redis: Redis;
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        RoomsService,
+        PrismaService,
+        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
+      ],
+    }).compile();
+
+    service = moduleRef.get(RoomsService);
+    prisma = moduleRef.get(PrismaService);
+    injectedRedis = moduleRef.get(REDIS);
+    await prisma.$connect();
+
     redis = new Redis(process.env.REDIS_URL!);
   });
 
   afterAll(async () => {
+    await prisma.$disconnect();
+    await injectedRedis.quit();
     await redis.quit();
+  });
+
+  beforeEach(async () => {
+    await cleanDatabase(prisma);
   });
 
   it('publishes {roomId, message} on chat:message:new after persisting', async () => {
@@ -591,20 +1009,122 @@ describe('sendMessage Redis publish', () => {
     await sub.quit();
   });
 });
+>>>>>>> REPLACE
 ```
 
-(Use whatever local variable name the file's existing `beforeAll` already binds the `RoomsService` instance to, matching the convention used by the `isMember`/`createRoom` tests added in Task 1.)
+```edit file=src/rooms/internal.controller.spec.ts
+<<<<<<< SEARCH
+import { Test } from '@nestjs/testing';
+import { INestApplication } from '@nestjs/common';
+import { AddressInfo } from 'net';
+import { RoomsService } from './rooms.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { InternalController } from './internal.controller';
+import { InternalAuthGuard } from '../auth/internal-auth.guard';
+import { cleanDatabase } from '../../test/db-cleanup';
 
-- [ ] **Step 2: Run test to verify it fails**
+describe('InternalController', () => {
+=======
+import { Test } from '@nestjs/testing';
+import { INestApplication } from '@nestjs/common';
+import { AddressInfo } from 'net';
+import Redis from 'ioredis';
+import { RoomsService } from './rooms.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { InternalController } from './internal.controller';
+import { InternalAuthGuard } from '../auth/internal-auth.guard';
+import { REDIS } from '../redis/redis.constants';
+import { cleanDatabase } from '../../test/db-cleanup';
 
-Run: `npm test -- rooms.service`
-Expected: FAIL — the `received` promise never resolves (times out), because `sendMessage` doesn't publish yet.
+describe('InternalController', () => {
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+  let prisma: PrismaService;
+  let rooms: RoomsService;
+  let baseUrl: string;
+  const OLD_SECRET = process.env.INTERNAL_SECRET;
 
-- [ ] **Step 3: Write minimal implementation**
+  beforeAll(async () => {
+    process.env.INTERNAL_SECRET = 'test-internal-secret';
+    const moduleRef = await Test.createTestingModule({
+      controllers: [InternalController],
+      providers: [RoomsService, PrismaService, InternalAuthGuard],
+    }).compile();
 
-In `src/rooms/rooms.service.ts`, inject Redis and publish after creating the message:
+    app = moduleRef.createNestApplication();
+=======
+  let prisma: PrismaService;
+  let rooms: RoomsService;
+  let baseUrl: string;
+  let redis: Redis;
+  const OLD_SECRET = process.env.INTERNAL_SECRET;
 
-```typescript
+  beforeAll(async () => {
+    process.env.INTERNAL_SECRET = 'test-internal-secret';
+    const moduleRef = await Test.createTestingModule({
+      controllers: [InternalController],
+      providers: [
+        RoomsService,
+        PrismaService,
+        InternalAuthGuard,
+        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
+      ],
+    }).compile();
+
+    app = moduleRef.createNestApplication();
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+
+    prisma = moduleRef.get(PrismaService);
+    rooms = moduleRef.get(RoomsService);
+    await prisma.$connect();
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await app.close();
+    process.env.INTERNAL_SECRET = OLD_SECRET;
+  });
+=======
+
+    prisma = moduleRef.get(PrismaService);
+    rooms = moduleRef.get(RoomsService);
+    redis = moduleRef.get(REDIS);
+    await prisma.$connect();
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await redis.quit();
+    await app.close();
+    process.env.INTERNAL_SECRET = OLD_SECRET;
+  });
+>>>>>>> REPLACE
+```
+
+```bash run expect=fail match="Exceeded timeout of 15000 ms" timeout=300
+npx jest src/rooms/rooms.service -t "Redis publish" --forceExit
+```
+
+**Vì sao đỏ.** `sendMessage` chưa publish gì nên promise `received` trong test **không bao giờ resolve** ⇒ Jest chờ hết `testTimeout` 15 giây và báo `Exceeded timeout of 15000 ms for a test`. (Đỏ vì *hành vi còn thiếu*, không phải lỗi biên dịch. Các test cũ trong file vẫn xanh; ta chỉ chạy riêng test mới bằng `-t "Redis publish"`. Cờ `--forceExit` cần thiết vì test đỏ bỏ dở nên **kết nối Redis subscribe của nó không bao giờ được đóng** — nếu không có cờ này Jest sẽ chờ mãi tiến trình thoát.)
+
+### Bước 2 — Publish trong service, đổi guard của route, đăng ký provider (GREEN)
+
+```edit file=src/rooms/rooms.service.ts
+<<<<<<< SEARCH
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Message, Room, RoomMember } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { CreateRoomDto } from './dto/create-room.dto';
+import { SendMessageDto } from './dto/send-message.dto';
+
+@Injectable()
+export class RoomsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async createRoom(userId: string, dto: CreateRoomDto): Promise<Room> {
+    return this.prisma.room.create({
+=======
 import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Message, Room, RoomMember } from '@prisma/client';
 import Redis from 'ioredis';
@@ -620,7 +1140,20 @@ export class RoomsService {
     @Inject(REDIS) private readonly redis: Redis,
   ) {}
 
-  // ...createRoom / joinRoom / listRooms / listMemberIds / listRoomIdsOf / isMember / assertMember unchanged...
+  async createRoom(userId: string, dto: CreateRoomDto): Promise<Room> {
+    return this.prisma.room.create({
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+
+  async sendMessage(userId: string, roomId: string, dto: SendMessageDto): Promise<Message> {
+    await this.assertMember(userId, roomId);
+    return this.prisma.message.create({
+      data: { roomId, senderId: userId, content: dto.content },
+    });
+  }
+
+  async getMessages(
+=======
 
   async sendMessage(userId: string, roomId: string, dto: SendMessageDto): Promise<Message> {
     await this.assertMember(userId, roomId);
@@ -631,20 +1164,294 @@ export class RoomsService {
     return message;
   }
 
-  // ...getMessages unchanged...
-}
+  async getMessages(
+>>>>>>> REPLACE
 ```
 
-(Keep every other method's body exactly as it already is — only the constructor and `sendMessage` change.)
+1. *Nghĩa là gì:* `RoomsService` nhận thêm client Redis qua `@Inject(REDIS)`. Sau khi `prisma.message.create` xong, nó `publish` một chuỗi JSON lên kênh `chat:message:new` rồi mới trả tin về.
+2. *Vì sao cần:* chat-service sắp **không còn socket** (Task 8) nên không thể tự `emit`. Nó "nói to" lên Redis; gateway nào đang nghe sẽ phát cho client của mình (Task 19).
+3. *Vì sao chọn cách này:* đặt publish **trong `sendMessage`** (không phải trong controller hay handler WS) để *mọi* đường gửi tin — REST qua gateway, REST gọi thẳng chat-service bằng `curl`, tin do gateway gửi hộ user WS — đều tự động realtime, không thể quên. Phương án khác: để *gateway* tự phát sau khi gọi chat-service — nhưng khi đó tin gửi bằng `curl` thẳng vào chat-service sẽ không ai phát. Publish **sau** `INSERT` để không bao giờ báo một tin chưa được lưu.
+4. *Hoạt động thế nào:* `PUBLISH` là *fire-and-forget*: ai đang `SUBSCRIBE` lúc đó nhận được, ai không nghe thì mất; không có lưu trữ. (Hệ quả và giới hạn: xem "Giới hạn đã biết".)
 
-Now update the route guard in `src/rooms/rooms.controller.ts` — only `sendMessage` changes:
-
-```typescript
+```edit file=src/rooms/rooms.controller.ts
+<<<<<<< SEARCH
+import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RoomsService } from './rooms.service';
+import { CreateRoomDto } from './dto/create-room.dto';
+import { SendMessageDto } from './dto/send-message.dto';
+=======
 import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { JwtOrInternalAuthGuard } from '../auth/jwt-or-internal-auth.guard';
 import { RoomsService } from './rooms.service';
 import { CreateRoomDto } from './dto/create-room.dto';
+import { SendMessageDto } from './dto/send-message.dto';
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+  }
+
+  @Post(':roomId/messages')
+  sendMessage(
+    @Req() req: { user: { id: string } },
+    @Param('roomId') roomId: string,
+=======
+  }
+
+  @Post(':roomId/messages')
+  @UseGuards(JwtOrInternalAuthGuard)
+  sendMessage(
+    @Req() req: { user: { id: string } },
+    @Param('roomId') roomId: string,
+>>>>>>> REPLACE
+```
+
+```edit file=src/rooms/rooms.module.ts
+<<<<<<< SEARCH
+import { Module } from '@nestjs/common';
+import { PassportModule } from '@nestjs/passport';
+import { RoomsService } from './rooms.service';
+import { RoomsController } from './rooms.controller';
+import { InternalController } from './internal.controller';
+
+@Module({
+  imports: [PassportModule],
+  controllers: [RoomsController, InternalController],
+  providers: [RoomsService],
+  exports: [RoomsService],
+})
+export class RoomsModule {}
+=======
+import { Module } from '@nestjs/common';
+import { PassportModule } from '@nestjs/passport';
+import { AuthModule } from '../auth/auth.module';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { JwtOrInternalAuthGuard } from '../auth/jwt-or-internal-auth.guard';
+import { RoomsService } from './rooms.service';
+import { RoomsController } from './rooms.controller';
+import { InternalController } from './internal.controller';
+
+@Module({
+  imports: [PassportModule, AuthModule],
+  controllers: [RoomsController, InternalController],
+  providers: [RoomsService, JwtAuthGuard, JwtOrInternalAuthGuard],
+  exports: [RoomsService],
+})
+export class RoomsModule {}
+>>>>>>> REPLACE
+```
+
+- `JwtOrInternalAuthGuard` nhận `JwtAuthGuard` qua constructor (Task 3), nên `RoomsModule` phải có **cả hai** guard làm provider, và import `AuthModule` để `JwtStrategy` (Passport) tồn tại trong ngữ cảnh DI.
+
+```bash run match="Tests:.*passed" timeout=300
+npx jest src/rooms && npx tsc --noEmit
+```
+
+> ⚠ **Task này kết thúc "xanh" nhưng route `sendMessage` vẫn có một lỗi mà test hiện tại không bắt được** — vì chưa test nào gọi route qua HTTP với guard thật. Task 7 làm điều đó và phơi bày lỗi. Đây là bài học thật: *unit test từng guard xanh không chứng minh được hai guard ghép lại đúng*.
+
+### Bước 3 — Commit
+
+```bash run
+git add -A && git commit -qm "feat: publish chat:message:new on send, accept internal auth for sendMessage"
+```
+
+---
+
+## Task 7: Sửa lỗi guard bị "AND" — gateway luôn nhận 401 (củng cố sau review)
+
+**Mục tiêu.** Làm cho request nội bộ (chỉ có `X-Internal-Secret` + `X-Internal-User-Id`, **không có JWT**) thật sự tới được `sendMessage`. **Vì sao ở lúc này:** guard (Task 3–4) và route (Task 6) đều đã có; giờ mới có đủ mảnh để viết **test HTTP đầu-cuối** ghép guard thật vào route thật — và test đó đỏ.
+
+**File:** Tạo `src/rooms/rooms.controller.spec.ts`; sửa `src/rooms/rooms.controller.ts`.
+
+**Hợp đồng:** `POST /rooms/:roomId/messages` chỉ chịu `JwtOrInternalAuthGuard`; bốn route còn lại (`POST /rooms`, `POST /rooms/:roomId/join`, `GET /rooms`, `GET /rooms/:roomId/messages`) **vẫn chỉ nhận JWT thật**, không bao giờ nhận header nội bộ.
+
+### ⚠ Lỗi: guard cấp class và guard cấp method được AND với nhau
+
+- **Triệu chứng.** Gateway gọi `POST /rooms/<id>/messages` với đúng secret + user id nhưng luôn nhận **`401 Unauthorized`**. Mọi tin gửi qua WebSocket đều thất bại (ack `{ success: false, error: 'Unauthorized' }`), dù từng guard chạy một mình đều xanh trong test. Trong test HTTP bên dưới, case "internal headers với không có JWT" đỏ với `Expected: < 300, Received: 401`.
+- **Nguyên nhân gốc.** `RoomsController` có `@UseGuards(JwtAuthGuard)` ở **cấp class**, và `sendMessage` thêm `@UseGuards(JwtOrInternalAuthGuard)` ở **cấp method**. Trong NestJS các guard của một route **cộng dồn** (class → method) và **phải qua hết** (phép AND). Vì vậy `JwtAuthGuard` chạy *trước* và từ chối request không có JWT — `JwtOrInternalAuthGuard` còn không kịp chạy. Bản plan cũ mắc đúng lỗi này (đặt `@UseGuards(JwtAuthGuard)` ở class). Test unit của từng guard không thể bắt lỗi vì lỗi nằm ở **cách ghép**.
+- **Các phương án.**
+  - **A. Bỏ guard cấp class, gắn `@UseGuards(JwtAuthGuard)` riêng cho từng route cần JWT; `sendMessage` chỉ có `JwtOrInternalAuthGuard`.** Rõ ràng, tường minh, đúng ngữ nghĩa NestJS. Nhược: lặp 4 dòng decorator; thêm route mới mà quên guard thì **mở toang** (mặc định là không bảo vệ).
+  - **B. Tách route gửi tin ra một controller riêng** (chung tiền tố `rooms`) để controller cũ giữ guard cấp class. Giữ được "mặc định an toàn" cho `RoomsController`; nhưng hai controller cùng tiền tố khiến người đọc khó theo dõi và tách một route khỏi chỗ nó thuộc về chỉ vì lý do kỹ thuật của guard.
+  - **C. Làm `JwtAuthGuard` biết bỏ qua khi có header nội bộ** (hoặc dùng decorator `@Public()` + guard toàn cục). Linh hoạt nhất, nhưng thêm một cơ chế mới (metadata + reflector) cho đúng một route — quá nặng so với nhu cầu, và dồn logic nhận diện "nội bộ" vào hai nơi.
+- **Chọn gì & vì sao.** **A.** Thay đổi nhỏ nhất, đọc code là thấy ngay route nào cần gì. Rủi ro "quên guard khi thêm route" được **chặn bằng test hồi quy**: spec mới kiểm cả bốn route còn lại phải trả `401` với header nội bộ (nếu ai đó làm route mới hở thì ít nhất mẫu test này nhắc nhở). B/C là hướng nâng cấp khi controller lớn dần (ghi ở "Giới hạn đã biết").
+- **Cách sửa.** Xoá `@UseGuards(JwtAuthGuard)` khỏi class; thêm nó vào từng route cần JWT.
+- **Cách kiểm chứng.** `rooms.controller.spec.ts` (bên dưới) boot **toàn bộ `AppModule`** thật với guard thật qua HTTP thật: JWT-only ⇒ 201; internal-headers-only ⇒ 201; không có gì ⇒ 401; và các route khác từ chối header nội bộ.
+
+### Bước 1 — Viết test HTTP đầu-cuối trước (RED)
+
+Spec dùng `createInstance()` (helper có từ Phase 2–3: dựng `AppModule` trên Postgres + Redis thật, cổng ngẫu nhiên) và `signToken` (ký JWT RS256 giả làm auth-service). Nó gọi route bằng `fetch`, nên đi qua đúng chuỗi guard như production.
+
+```typescript file=src/rooms/rooms.controller.spec.ts
+import { randomUUID } from 'crypto';
+import { createInstance, TestInstance } from '../../test/instance';
+import { cleanDatabase } from '../../test/db-cleanup';
+import { signToken } from '../../test/jwt';
+import { PrismaService } from '../prisma/prisma.service';
+import { RoomsService } from './rooms.service';
+
+describe('POST /rooms/:roomId/messages (HTTP, real guards composed)', () => {
+  let app: TestInstance;
+  let prisma: PrismaService;
+  let rooms: RoomsService;
+  const OLD_SECRET = process.env.INTERNAL_SECRET;
+
+  beforeAll(async () => {
+    process.env.INTERNAL_SECRET = 'test-internal-secret';
+    app = await createInstance();
+    prisma = app.get(PrismaService);
+    rooms = app.get(RoomsService);
+  });
+
+  afterAll(async () => {
+    await app.close();
+    process.env.INTERNAL_SECRET = OLD_SECRET;
+  });
+
+  beforeEach(async () => {
+    await cleanDatabase(prisma);
+  });
+
+  function postMessage(
+    roomId: string,
+    body: { content: string },
+    headers: Record<string, string> = {},
+  ) {
+    return fetch(`${app.url}/rooms/${roomId}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it('accepts a real signed JWT and creates the message', async () => {
+    const owner = randomUUID();
+    const room = await rooms.createRoom(owner, { name: 'JWT room' });
+    const token = signToken(owner);
+
+    const res = await postMessage(room.id, { content: 'hello from jwt' }, {
+      Authorization: `Bearer ${token}`,
+    });
+
+    expect(res.status).toBeLessThan(300);
+    const body = (await res.json()) as { content: string; senderId: string };
+    expect(body.content).toBe('hello from jwt');
+    expect(body.senderId).toBe(owner);
+  });
+
+  it('accepts real internal headers with no JWT/Authorization header at all', async () => {
+    const owner = randomUUID();
+    const room = await rooms.createRoom(owner, { name: 'Internal room' });
+
+    const res = await postMessage(room.id, { content: 'hello from gateway' }, {
+      'x-internal-secret': 'test-internal-secret',
+      'x-internal-user-id': owner,
+    });
+
+    expect(res.status).toBeLessThan(300);
+    const body = (await res.json()) as { content: string; senderId: string };
+    expect(body.content).toBe('hello from gateway');
+    expect(body.senderId).toBe(owner);
+  });
+
+  it('rejects the request when neither a JWT nor internal headers are present', async () => {
+    const owner = randomUUID();
+    const room = await rooms.createRoom(owner, { name: 'No auth room' });
+
+    const res = await postMessage(room.id, { content: 'should not land' });
+
+    expect(res.status).toBe(401);
+  });
+
+  describe('the other routes on this controller still require a real JWT only', () => {
+    it('GET /rooms rejects internal headers (no JWT bypass) with 401', async () => {
+      const owner = randomUUID();
+      await rooms.createRoom(owner, { name: 'JWT-only room' });
+
+      const res = await fetch(`${app.url}/rooms`, {
+        headers: {
+          'x-internal-secret': 'test-internal-secret',
+          'x-internal-user-id': owner,
+        },
+      });
+
+      expect(res.status).toBe(401);
+    });
+
+    it('GET /rooms returns 401 with no token', async () => {
+      const res = await fetch(`${app.url}/rooms`);
+      expect(res.status).toBe(401);
+    });
+
+    it('GET /rooms succeeds with a real JWT', async () => {
+      const owner = randomUUID();
+      const room = await rooms.createRoom(owner, { name: 'Listed room' });
+      const token = signToken(owner);
+
+      const res = await fetch(`${app.url}/rooms`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Array<{ id: string }>;
+      expect(body.map((r) => r.id)).toContain(room.id);
+    });
+
+    it('POST /rooms (createRoom) rejects internal headers with 401', async () => {
+      const res = await fetch(`${app.url}/rooms`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-internal-secret': 'test-internal-secret',
+          'x-internal-user-id': randomUUID(),
+        },
+        body: JSON.stringify({ name: 'Should not be created' }),
+      });
+
+      expect(res.status).toBe(401);
+    });
+
+    it('POST /:roomId/join rejects internal headers with 401', async () => {
+      const owner = randomUUID();
+      const room = await rooms.createRoom(owner, { name: 'Join room' });
+
+      const res = await fetch(`${app.url}/rooms/${room.id}/join`, {
+        method: 'POST',
+        headers: {
+          'x-internal-secret': 'test-internal-secret',
+          'x-internal-user-id': randomUUID(),
+        },
+      });
+
+      expect(res.status).toBe(401);
+    });
+
+    it('GET /:roomId/messages rejects internal headers with 401', async () => {
+      const owner = randomUUID();
+      const room = await rooms.createRoom(owner, { name: 'Messages room' });
+
+      const res = await fetch(`${app.url}/rooms/${room.id}/messages`, {
+        headers: {
+          'x-internal-secret': 'test-internal-secret',
+          'x-internal-user-id': owner,
+        },
+      });
+
+      expect(res.status).toBe(401);
+    });
+  });
+});
+```
+
+```bash run expect=fail match="Received:\s+401"
+npx jest src/rooms/rooms.controller
+```
+
+**Vì sao đỏ.** Case "accepts real internal headers with no JWT/Authorization header at all" nhận `401` từ `JwtAuthGuard` cấp class (Jest in `Expected: < 300`, `Received: 401`). Các case JWT-only và "không có gì ⇒ 401" vẫn xanh — chỉ đúng một hành vi sai, đúng lý do ta muốn.
+
+### Bước 2 — Chuyển guard xuống từng route (GREEN)
+
+```edit file=src/rooms/rooms.controller.ts
+<<<<<<< SEARCH
 import { SendMessageDto } from './dto/send-message.dto';
 
 @Controller('rooms')
@@ -671,211 +1478,95 @@ export class RoomsController {
   getMessages(
     @Req() req: { user: { id: string } },
     @Param('roomId') roomId: string,
-    @Query('cursor') cursor?: string,
-    @Query('limit') limit?: string,
-  ) {
-    const parsedLimit = limit ? parseInt(limit, 10) : 20;
-    return this.roomsService.getMessages(req.user.id, roomId, cursor, parsedLimit);
+=======
+import { SendMessageDto } from './dto/send-message.dto';
+
+@Controller('rooms')
+export class RoomsController {
+  constructor(private readonly roomsService: RoomsService) {}
+
+  @Post()
+  @UseGuards(JwtAuthGuard)
+  createRoom(@Req() req: { user: { id: string } }, @Body() dto: CreateRoomDto) {
+    return this.roomsService.createRoom(req.user.id, dto);
   }
 
-  @Post(':roomId/messages')
-  @UseGuards(JwtOrInternalAuthGuard)
-  sendMessage(
+  @Post(':roomId/join')
+  @UseGuards(JwtAuthGuard)
+  joinRoom(@Req() req: { user: { id: string } }, @Param('roomId') roomId: string) {
+    return this.roomsService.joinRoom(req.user.id, roomId);
+  }
+
+  @Get()
+  @UseGuards(JwtAuthGuard)
+  listRooms(@Req() req: { user: { id: string } }) {
+    return this.roomsService.listRooms(req.user.id);
+  }
+
+  @Get(':roomId/messages')
+  @UseGuards(JwtAuthGuard)
+  getMessages(
     @Req() req: { user: { id: string } },
     @Param('roomId') roomId: string,
-    @Body() dto: SendMessageDto,
-  ) {
-    return this.roomsService.sendMessage(req.user.id, roomId, dto);
-  }
-}
+>>>>>>> REPLACE
 ```
 
-`JwtOrInternalAuthGuard` needs `JwtAuthGuard` injected — Nest resolves this automatically as long as `JwtAuthGuard` is a provider somewhere reachable (it already is, via `AuthModule`, which `AppModule` imports globally-ish — if Nest complains about `JwtOrInternalAuthGuard` not finding a `JwtAuthGuard` provider in `RoomsModule`'s scope, add `JwtOrInternalAuthGuard` to `RoomsModule`'s `providers` array and import `AuthModule` into `RoomsModule`; verify by running the step below before deciding this is needed).
+1. *Nghĩa là gì:* mỗi route có guard riêng; `sendMessage` chỉ có `JwtOrInternalAuthGuard` (nó tự gọi `JwtAuthGuard` bên trong khi không có header nội bộ).
+2. *Vì sao cần:* xem lỗi ở trên — AND giữa hai guard làm nhánh nội bộ không bao giờ tới được.
+3. *Vì sao chọn cách này:* phương án A ở trên.
+4. *Hoạt động thế nào:* request có `X-Internal-Secret` đúng ⇒ `JwtOrInternalAuthGuard` đặt `req.user = { id }` và cho qua; request thường ⇒ nó chuyển cho `JwtAuthGuard`; request gọi các route khác ⇒ `JwtAuthGuard` (header nội bộ bị phớt lờ ⇒ 401).
 
-- [ ] **Step 4: Run test to verify it passes**
-
-Run: `npm test -- rooms.service rooms.controller`
-Expected: PASS. If `JwtOrInternalAuthGuard` fails to resolve `JwtAuthGuard` as a dependency, add to `src/rooms/rooms.module.ts`:
-
-```typescript
-import { AuthModule } from '../auth/auth.module';
-import { JwtOrInternalAuthGuard } from '../auth/jwt-or-internal-auth.guard';
-// ...
-@Module({
-  imports: [PassportModule, AuthModule],
-  controllers: [RoomsController, InternalController],
-  providers: [RoomsService, JwtOrInternalAuthGuard],
-  exports: [RoomsService],
-})
-export class RoomsModule {}
+```bash run match="Tests:.*passed" timeout=300
+npx jest src/rooms src/auth && npx tsc --noEmit
 ```
 
-- [ ] **Step 5: Verify the existing REST `sendMessage` test (JWT path) still passes untouched**
+### Bước 3 — Commit
 
-Run: `npm test -- rooms.controller`
-Expected: PASS (no new test needed here — this just confirms the guard swap didn't break the real-JWT path already covered elsewhere, e.g. in `multi-instance.spec.ts` or wherever `POST /rooms/:id/messages` is exercised over real HTTP with a signed token today).
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add src/rooms/rooms.service.ts src/rooms/rooms.service.spec.ts src/rooms/rooms.controller.ts src/rooms/rooms.module.ts
-git commit -m "feat: publish chat:message:new on send, accept internal auth for sendMessage"
+```bash run
+git add -A && git commit -qm "fix: stop AND-ing JwtAuthGuard with JwtOrInternalAuthGuard on sendMessage route"
 ```
 
 ---
 
-### Task 6: Trim chat-service's `PresenceService` to read-only (TDD)
+## Task 8: Gỡ lớp WebSocket khỏi chat-service — chỉ còn HTTP + đọc presence
 
-**Files:**
-- Modify: `src/realtime/presence.service.ts`, `src/realtime/presence.service.spec.ts`
+**Mục tiêu.** Chat-service không còn Socket.IO: xoá `EventsGateway`, ws-ticket, adapter Redis cho Socket.IO và các test dùng socket thật; `PresenceService` chỉ còn **đọc** (`isOnline`, `onlineAmong`); `PresenceController` (`GET /rooms/:roomId/presence`) vẫn sống. **Vì sao ở lúc này:** hai mặt nội bộ mà gateway cần (Task 5, 6) đã xong, nên có thể cắt phần realtime ra mà chat-service không mất chức năng nào ngoài socket. Gỡ ngay ở đây giúp chat-service về trạng thái "HTTP thuần" đúng như mục tiêu phase, trước khi dựng gateway.
 
-**Interfaces:**
-- Produces: `PresenceService.isOnline(userId): Promise<boolean>`, `PresenceService.onlineAmong(userIds): Promise<string[]>` — same signatures as before, consumed unchanged by `PresenceController` (Task 6 doesn't touch the controller). `connect`/`disconnect`/`touch` are REMOVED from this copy (they move to gateway's own full copy in Task 13).
+**File:** Sửa `src/realtime/presence.controller.spec.ts`, `src/realtime/presence.service.ts`, `src/realtime/presence.service.spec.ts`, `src/app.module.ts`, `src/main.ts`, `test/helpers.ts`, `test/instance.ts`, `package.json`; tạo `src/realtime/presence.module.ts`; **xoá** 11 file (bảng dưới).
 
-- [ ] **Step 1: Replace the spec file with only the read-path tests**
+**Hợp đồng:** chat-service nghe một cổng HTTP, không còn đường WebSocket. `PresenceService` (chat-service) = `isOnline(userId)`, `onlineAmong(userIds)`; phía **ghi** presence (`connect/disconnect/touch`) chuyển hết sang gateway (Task 14).
 
-Replace `src/realtime/presence.service.spec.ts` entirely:
+> ⚠ **Thứ tự ở đây khác lịch sử git, vì một lý do kỹ thuật.** Lịch sử git làm ba commit liền nhau: cắt `PresenceService`, viết lại spec controller, rồi mới xoá WebSocket. Nhưng ngay sau commit đầu tiên, `events.gateway.ts` (vẫn còn) gọi `presenceService.connect(...)` — hàm vừa bị xoá — nên **`tsc` đỏ** cho tới commit thứ ba. README của bộ plan yêu cầu *mỗi task kết thúc ở trạng thái xanh*, nên plan gộp ba việc này thành **một task, một commit**, với một bước RED ở đầu.
 
-```typescript
-import Redis from 'ioredis';
-import { PresenceService } from './presence.service';
-import { cleanRedis } from '../../test/redis-cleanup';
+### "Copy rồi xoá": số phận từng file
 
-describe('PresenceService (read-only, chat-service)', () => {
-  let redis: Redis;
-  let service: PresenceService;
+Phase này **di chuyển** code realtime từ chat-service sang `gateway/`. Bảng dưới là bản đồ để cây file cuối khớp. Với file "chép nguyên", plan ở task tương ứng đã ghi **đủ nội dung** nên bạn không cần giữ bản cũ; nhưng nếu thích làm đúng kiểu "copy rồi xoá" thì `git show 335796e:<đường dẫn>` lấy lại nguyên văn.
 
-  beforeAll(() => {
-    redis = new Redis(process.env.REDIS_URL!);
-    service = new PresenceService(redis);
-    service.onModuleInit();
-  });
+| File ở chat-service (trước Task 8) | Số phận | Ở đâu trong gateway |
+|---|---|---|
+| `src/realtime/events.gateway.ts` | **xoá** | viết lại, khác nhiều (không còn DB, gọi API nội bộ) — Task 17–19 |
+| `src/realtime/events.gateway.spec.ts` | **xoá** | viết lại cho gateway với stub HTTP — Task 17–19 |
+| `src/realtime/multi-instance.spec.ts` | **xoá** | ý tưởng "hai instance" sống tiếp ở `message-subscriber.multi-instance.spec.ts` — Task 23 |
+| `src/realtime/presence.lifecycle.spec.ts` | **xoá** | thành case "presence" trong `events.gateway.spec.ts` — Task 17–18 |
+| `src/realtime/realtime.module.ts` | **xoá** | thay bằng `presence.module.ts` (chat-service) và `app.module.ts` (gateway, Task 21) |
+| `src/realtime/ws-ticket.service.ts`, `ws-ticket.service.spec.ts` | **xoá** | **chép nguyên văn** — Task 13 |
+| `src/realtime/ws-ticket.controller.ts` | **xoá** | **chép nguyên văn** — Task 13 |
+| `src/realtime/ws-ticket.controller.spec.ts` | **xoá** | viết lại (controller đứng độc lập, không `AppModule`) — Task 13 |
+| `src/redis/redis-io.adapter.ts` | **xoá** | **chép nguyên văn** — Task 11 |
+| `src/redis/redis-io.adapter.spec.ts` | **xoá** | viết lại (thêm room broadcast) — Task 11 |
+| `src/realtime/presence.service.ts` (+spec) | **giữ, cắt còn đọc** | bản đầy đủ (có ghi) ở gateway — Task 14 |
+| `src/realtime/presence.controller.ts` | giữ nguyên | — |
+| `src/redis/redis.module.ts`, `redis.constants.ts` | giữ nguyên | gateway có bản riêng — Task 11 |
 
-  afterAll(async () => {
-    await redis.quit();
-  });
+> **Triển khai thật thì làm ngược lại.** Ở production, quy tắc an toàn là *copy → chuyển traffic → rồi mới xoá* (Phase 4 đã làm vậy với auth). Plan này xoá trước vì đang phát triển trên máy bạn, không có người dùng; còn khi đưa lên môi trường thật, hãy bật gateway lên trước rồi mới gỡ WebSocket khỏi chat-service.
 
-  beforeEach(async () => {
-    await cleanRedis(redis);
-  });
+### Bước 1 — Viết lại spec của `PresenceController` không dùng socket thật (RED)
 
-  it('reports offline for a user nobody connected', async () => {
-    expect(await service.isOnline('u1')).toBe(false);
-  });
+Test cũ tạo presence bằng cách **mở WebSocket thật** (qua `EventsGateway`). Sau Task 8 không còn gateway trong chat-service, nên test mới tạo trạng thái "đang online" bằng cách **ghi thẳng hai khoá Redis** mà `PresenceService` đọc (hàm `goOnline`): một phần tử trong Set `presence:user:<id>` và khoá heartbeat `presence:socket:<socketId>` có TTL. Đây vẫn là Redis thật; chỉ là ta đóng vai "gateway" bằng tay.
 
-  it('ignores an orphaned socketId (no heartbeat key) so the user is not "online" forever', async () => {
-    await redis.sadd('presence:user:u1', 'ghost-socket'); // instance crashed, key never removed
-    expect(await service.isOnline('u1')).toBe(false);
-    expect(await redis.scard('presence:user:u1')).toBe(0); // lazily pruned
-  });
+Test dựng `PresenceService` làm provider và **không** cung cấp `PRESENCE_OPTIONS` (tuỳ chọn heartbeat chỉ gateway cần).
 
-  it('onlineAmong returns only online users and handles an empty list', async () => {
-    await redis.sadd('presence:user:u1', 'sock-a');
-    await redis.set('presence:socket:sock-a', 'u1', 'EX', 60);
-    await redis.sadd('presence:user:u3', 'sock-c');
-    await redis.set('presence:socket:sock-c', 'u3', 'EX', 60);
-
-    expect((await service.onlineAmong(['u1', 'u2', 'u3'])).sort()).toEqual(['u1', 'u3']);
-    expect(await service.onlineAmong([])).toEqual([]);
-  });
-});
-```
-
-Note this version seeds Redis directly (`SADD`/`SET`) instead of calling `service.connect(...)`, since `connect` no longer exists on this trimmed service — it simulates exactly what gateway's `connect()` would have written.
-
-- [ ] **Step 2: Run test to verify it fails**
-
-Run: `npm test -- presence.service`
-Expected: FAIL — `new PresenceService(redis)` signature mismatch (current constructor takes `(redis, options)` via DI tokens) and `isOnline`/`onlineAmong` still require the full original class shape, so this will fail to compile/run until Step 3.
-
-- [ ] **Step 3: Write the trimmed implementation**
-
-Replace `src/realtime/presence.service.ts` entirely:
-
-```typescript
-import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
-import Redis from 'ioredis';
-import { REDIS } from '../redis/redis.constants';
-
-const PRUNE_LUA = `
-local function prune(userKey)
-  local members = redis.call('SMEMBERS', userKey)
-  for _, id in ipairs(members) do
-    if redis.call('EXISTS', 'presence:socket:' .. id) == 0 then
-      redis.call('SREM', userKey, id)
-    end
-  end
-  return redis.call('SCARD', userKey)
-end
-`;
-
-interface PresenceRedis extends Redis {
-  presenceIsOnline(userKey: string): Promise<number>;
-}
-
-const userKey = (userId: string) => `presence:user:${userId}`;
-
-@Injectable()
-export class PresenceService implements OnModuleInit {
-  private readonly client: PresenceRedis;
-
-  constructor(@Inject(REDIS) redis: Redis) {
-    this.client = redis as PresenceRedis;
-  }
-
-  onModuleInit(): void {
-    this.client.defineCommand('presenceIsOnline', {
-      numberOfKeys: 1,
-      lua: `${PRUNE_LUA}
-if prune(KEYS[1]) > 0 then return 1 else return 0 end`,
-    });
-  }
-
-  async isOnline(userId: string): Promise<boolean> {
-    return (await this.client.presenceIsOnline(userKey(userId))) === 1;
-  }
-
-  /** Returns the subset of userIds that are currently online. */
-  async onlineAmong(userIds: string[]): Promise<string[]> {
-    if (userIds.length === 0) return [];
-    const pipeline = this.client.pipeline();
-    for (const id of userIds) {
-      (pipeline as unknown as PresenceRedis).presenceIsOnline(userKey(id));
-    }
-    const results = (await pipeline.exec()) ?? [];
-    return userIds.filter((_, i) => results[i]?.[1] === 1);
-  }
-}
-```
-
-- [ ] **Step 4: Run test to verify it passes**
-
-Run: `npm test -- presence.service`
-Expected: PASS, 3 tests.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add src/realtime/presence.service.ts src/realtime/presence.service.spec.ts
-git commit -m "refactor: trim chat-service PresenceService to read-only (onlineAmong/isOnline)"
-```
-
----
-
-### Task 7: Rewrite `presence.controller.spec.ts` without real sockets (TDD)
-
-**Files:**
-- Modify: `src/realtime/presence.controller.spec.ts`
-- (No change needed to `src/realtime/presence.controller.ts` itself — its code is unchanged.)
-
-**Interfaces:**
-- Consumes: `PresenceController` (unchanged), `PresenceService.onlineAmong` (Task 6's trimmed version).
-
-- [ ] **Step 1: Replace the spec file**
-
-The existing version uses `createInstance()` (full app boot) and real WebSocket connections to go "online" — that no longer works once `createInstance()`'s `AppModule` has no `EventsGateway` (Task 9 removes it). Replace `src/realtime/presence.controller.spec.ts` entirely:
-
-```typescript
+```typescript file=src/realtime/presence.controller.spec.ts
 import { randomUUID } from 'crypto';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
@@ -974,51 +1665,125 @@ describe('GET /rooms/:roomId/presence', () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
-
-Run: `npm test -- presence.controller`
-Expected: FAIL initially for the same reason as Task 6 (`PresenceService` constructor shape) if run before Task 6's commit lands — since Task 6 already landed by the time this task runs, the actual expected failure here is just "file doesn't compile because of a typo/missing import" the first time you save it; if it compiles cleanly and passes immediately, that's fine too — the point of this task is the rewrite itself, not a strict RED/GREEN cycle on top of already-passing infrastructure. Run once, read the output, fix any import mistakes, then proceed.
-
-- [ ] **Step 3: Run test to verify it passes**
-
-Run: `npm test -- presence.controller`
-Expected: PASS, 3 tests.
-
-- [ ] **Step 4: Commit**
-
-```bash
-git add src/realtime/presence.controller.spec.ts
-git commit -m "test: rewrite presence.controller.spec without real WS connections"
+```bash run expect=fail match="Nest can't resolve dependencies of the PresenceService" timeout=300
+npx jest src/realtime/presence.controller --forceExit
 ```
 
----
+**Vì sao đỏ.** `PresenceService` hiện còn khai báo `@Inject(PRESENCE_OPTIONS)` trong constructor, nhưng module test không cung cấp nó ⇒ Nest không dựng được provider: `Nest can't resolve dependencies of the PresenceService (REDIS, ?)`. Đỏ đúng vì "service còn mang phần ghi không cần thiết". (`--forceExit`: `beforeAll` hỏng giữa chừng nên server JWKS giả mà nó đã bật không bao giờ được tắt; không có cờ này Jest sẽ chờ mãi tiến trình thoát.)
 
-### Task 8: Delete chat-service's WS files, rename module (scaffold — no TDD)
+### Bước 2 — Cắt `PresenceService`, gỡ WebSocket, sửa module/main/test helper (GREEN)
 
-**Files:**
-- Delete: `src/realtime/events.gateway.ts`, `src/realtime/events.gateway.spec.ts`, `src/realtime/ws-ticket.controller.ts`, `src/realtime/ws-ticket.controller.spec.ts`, `src/realtime/ws-ticket.service.ts`, `src/realtime/ws-ticket.service.spec.ts`, `src/realtime/multi-instance.spec.ts`, `src/realtime/presence.lifecycle.spec.ts`, `src/realtime/realtime.module.ts`, `src/redis/redis-io.adapter.ts`, `src/redis/redis-io.adapter.spec.ts`
-- Create: `src/realtime/presence.module.ts`
-- Modify: `src/app.module.ts`, `src/main.ts`, `package.json`
+**2a. `PresenceService` chỉ còn đọc.** Giữ lại Lua `PRUNE_LUA` + lệnh `presenceIsOnline`, `isOnline`, `onlineAmong`; bỏ `PRESENCE_OPTIONS`, `connect`, `disconnect`, `touch`. Spec được cắt tương ứng (3 case thay vì 13).
 
-**Interfaces:**
-- Produces: `PresenceModule` (replaces `RealtimeModule` in `AppModule`'s imports) — exports nothing (chat-service doesn't need `PresenceService` outside this module; only `PresenceController` uses it internally).
+```typescript file=src/realtime/presence.service.ts
+import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
+import Redis from 'ioredis';
+import { REDIS } from '../redis/redis.constants';
 
-- [ ] **Step 1: Delete the WS-only files**
+const PRUNE_LUA = `
+local function prune(userKey)
+  local members = redis.call('SMEMBERS', userKey)
+  for _, id in ipairs(members) do
+    if redis.call('EXISTS', 'presence:socket:' .. id) == 0 then
+      redis.call('SREM', userKey, id)
+    end
+  end
+  return redis.call('SCARD', userKey)
+end
+`;
 
-```bash
-git rm src/realtime/events.gateway.ts src/realtime/events.gateway.spec.ts \
-  src/realtime/ws-ticket.controller.ts src/realtime/ws-ticket.controller.spec.ts \
-  src/realtime/ws-ticket.service.ts src/realtime/ws-ticket.service.spec.ts \
-  src/realtime/multi-instance.spec.ts src/realtime/presence.lifecycle.spec.ts \
-  src/realtime/realtime.module.ts \
-  src/redis/redis-io.adapter.ts src/redis/redis-io.adapter.spec.ts
+interface PresenceRedis extends Redis {
+  presenceIsOnline(userKey: string): Promise<number>;
+}
+
+const userKey = (userId: string) => `presence:user:${userId}`;
+
+@Injectable()
+export class PresenceService implements OnModuleInit {
+  private readonly client: PresenceRedis;
+
+  constructor(@Inject(REDIS) redis: Redis) {
+    this.client = redis as PresenceRedis;
+  }
+
+  onModuleInit(): void {
+    this.client.defineCommand('presenceIsOnline', {
+      numberOfKeys: 1,
+      lua: `${PRUNE_LUA}
+if prune(KEYS[1]) > 0 then return 1 else return 0 end`,
+    });
+  }
+
+  async isOnline(userId: string): Promise<boolean> {
+    return (await this.client.presenceIsOnline(userKey(userId))) === 1;
+  }
+
+  /** Returns the subset of userIds that are currently online. */
+  async onlineAmong(userIds: string[]): Promise<string[]> {
+    if (userIds.length === 0) return [];
+    const pipeline = this.client.pipeline();
+    for (const id of userIds) {
+      (pipeline as unknown as PresenceRedis).presenceIsOnline(userKey(id));
+    }
+    const results = (await pipeline.exec()) ?? [];
+    return userIds.filter((_, i) => results[i]?.[1] === 1);
+  }
+}
 ```
 
-These Socket.IO-specific files (events gateway, ws-ticket, the Redis Socket.IO adapter, and the WS-dependent presence/multi-instance specs) move to `gateway/` in Part B-D of this plan — they are NOT lost, just relocated with a rewrite against the new internal-HTTP-client shape.
+```typescript file=src/realtime/presence.service.spec.ts
+import Redis from 'ioredis';
+import { PresenceService } from './presence.service';
+import { cleanRedis } from '../../test/redis-cleanup';
 
-- [ ] **Step 2: Create `src/realtime/presence.module.ts`**
+describe('PresenceService (read-only, chat-service)', () => {
+  let redis: Redis;
+  let service: PresenceService;
 
-```typescript
+  beforeAll(() => {
+    redis = new Redis(process.env.REDIS_URL!);
+    service = new PresenceService(redis);
+    service.onModuleInit();
+  });
+
+  afterAll(async () => {
+    await redis.quit();
+  });
+
+  beforeEach(async () => {
+    await cleanRedis(redis);
+  });
+
+  it('reports offline for a user nobody connected', async () => {
+    expect(await service.isOnline('u1')).toBe(false);
+  });
+
+  it('ignores an orphaned socketId (no heartbeat key) so the user is not "online" forever', async () => {
+    await redis.sadd('presence:user:u1', 'ghost-socket'); // instance crashed, key never removed
+    expect(await service.isOnline('u1')).toBe(false);
+    expect(await redis.scard('presence:user:u1')).toBe(0); // lazily pruned
+  });
+
+  it('onlineAmong returns only online users and handles an empty list', async () => {
+    await redis.sadd('presence:user:u1', 'sock-a');
+    await redis.set('presence:socket:sock-a', 'u1', 'EX', 60);
+    await redis.sadd('presence:user:u3', 'sock-c');
+    await redis.set('presence:socket:sock-c', 'u3', 'EX', 60);
+
+    expect((await service.onlineAmong(['u1', 'u2', 'u3'])).sort()).toEqual(['u1', 'u3']);
+    expect(await service.onlineAmong([])).toEqual([]);
+  });
+});
+```
+
+1. *Nghĩa là gì:* `PresenceService` của chat-service chỉ trả lời "user X online không?" bằng cách đọc Redis; **không** ghi.
+2. *Vì sao cần:* socket sống ở gateway nên gateway mới là bên biết "socket nào đang mở" và ghi presence; chat-service chỉ cần *đọc* để phục vụ `GET /rooms/:id/presence`.
+3. *Vì sao chọn cách này:* chat-service và gateway **dùng chung cùng khoá Redis** (`presence:user:*`, `presence:socket:*`) làm "hợp đồng dữ liệu" giữa hai bên, nên không cần gọi API qua lại — đọc trực tiếp Redis rẻ và đơn giản hơn. Đánh đổi: hai service cùng biết cấu trúc khoá (ghi ở "Giới hạn đã biết").
+4. *Hoạt động thế nào:* khoá `presence:user:<id>` là Set các `socketId`; mỗi `socketId` còn sống có khoá heartbeat `presence:socket:<socketId>` (có TTL). Script Lua `prune` xoá khỏi Set những `socketId` mà heartbeat đã hết hạn (do instance gateway sập) rồi trả kích thước Set — còn >0 tức là online.
+
+**2b. `PresenceModule` thay `RealtimeModule`; `main.ts` bỏ adapter Redis.**
+
+```typescript file=src/realtime/presence.module.ts
 import { Module } from '@nestjs/common';
 import { PassportModule } from '@nestjs/passport';
 import { RoomsModule } from '../rooms/rooms.module';
@@ -1033,11 +1798,16 @@ import { PresenceService } from './presence.service';
 export class PresenceModule {}
 ```
 
-- [ ] **Step 3: Update `src/app.module.ts`**
+```edit file=src/app.module.ts
+<<<<<<< SEARCH
+import { PrismaModule } from './prisma/prisma.module';
+import { AuthModule } from './auth/auth.module';
+import { RoomsModule } from './rooms/rooms.module';
+import { RealtimeModule } from './realtime/realtime.module';
+import { RedisModule } from './redis/redis.module';
 
-```typescript
-import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+@Module({
+=======
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
 import { RoomsModule } from './rooms/rooms.module';
@@ -1045,9 +1815,16 @@ import { PresenceModule } from './realtime/presence.module';
 import { RedisModule } from './redis/redis.module';
 
 @Module({
-  imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
-    RedisModule,
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+    PrismaModule,
+    AuthModule,
+    RoomsModule,
+    RealtimeModule,
+  ],
+})
+export class AppModule {}
+=======
     PrismaModule,
     AuthModule,
     RoomsModule,
@@ -1055,11 +1832,27 @@ import { RedisModule } from './redis/redis.module';
   ],
 })
 export class AppModule {}
+>>>>>>> REPLACE
 ```
 
-- [ ] **Step 4: Simplify `src/main.ts`** (no more Socket.IO adapter — chat-service is plain HTTP now)
+```edit file=src/main.ts
+<<<<<<< SEARCH
+import { NestFactory } from '@nestjs/core';
+import { ValidationPipe } from '@nestjs/common';
+import Redis from 'ioredis';
+import { AppModule } from './app.module';
+import { REDIS } from './redis/redis.constants';
+import { RedisIoAdapter } from './redis/redis-io.adapter';
 
-```typescript
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+  app.useWebSocketAdapter(new RedisIoAdapter(app, app.get<Redis>(REDIS)));
+  app.enableShutdownHooks(); // SIGTERM/SIGINT => gateway cleans presence, then Redis quits
+  await app.listen(process.env.PORT ?? 3000);
+}
+bootstrap();
+=======
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
@@ -1071,40 +1864,218 @@ async function bootstrap() {
   await app.listen(process.env.PORT ?? 3000);
 }
 bootstrap();
+>>>>>>> REPLACE
 ```
 
-- [ ] **Step 5: Remove now-unused Socket.IO dependencies from `package.json`**
+**2c. Test helper không còn gì liên quan đến socket.** `test/instance.ts` dựng `AppModule` (không còn `RedisIoAdapter`, không còn ghi đè `PRESENCE_OPTIONS`); `test/helpers.ts` bỏ `connectSocket`/`emitWithAck` (dùng `socket.io-client`).
 
-Remove these entries (gateway now owns them): `@nestjs/platform-socket.io`, `@nestjs/websockets`, `@socket.io/redis-adapter`, `socket.io`, `socket.io-client` (the last is a devDependency). Keep `ioredis` (still needed for `RoomsService`'s publish and `PresenceService`'s reads).
+```typescript file=test/instance.ts
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { AddressInfo } from 'net';
+import Redis from 'ioredis';
+import { acquireJwksServer, releaseJwksServer } from './jwt';
+import { AppModule } from '../src/app.module';
+import { REDIS } from '../src/redis/redis.constants';
 
-- [ ] **Step 6: Reinstall and verify**
+export interface TestInstance {
+  app: INestApplication;
+  url: string;
+  redis: Redis;
+  get<T>(token: unknown): T;
+  close(): Promise<void>;
+}
 
-Run: `npm install && npm run typecheck && npm test`
-Expected: `npm install` exits 0 (package-lock updates); typecheck clean; full suite passes (count will be lower than before — the moved specs are gone from this package).
+/** Boots a full app instance (real Postgres + real Redis) on a random port. */
+export async function createInstance(): Promise<TestInstance> {
+  await acquireJwksServer();
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
 
-- [ ] **Step 7: Commit**
+  const app = moduleRef.createNestApplication();
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+  const redis = app.get<Redis>(REDIS);
+  await app.listen(0);
 
-```bash
-git add -A src/realtime src/redis src/app.module.ts src/main.ts package.json package-lock.json
-git commit -m "refactor: remove WebSocket layer from chat-service (moved to gateway/)"
+  const port = (app.getHttpServer().address() as AddressInfo).port;
+  return {
+    app,
+    url: `http://localhost:${port}`,
+    redis,
+    get: <T>(token: unknown) => app.get<T>(token as never),
+    close: async () => {
+      await app.close();
+      await releaseJwksServer();
+    },
+  };
+}
+```
+
+```typescript file=test/helpers.ts
+export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Polls until fn() is truthy; throws on timeout. */
+export async function waitFor(
+  fn: () => boolean | Promise<boolean>,
+  timeoutMs = 3000,
+  intervalMs = 25,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await fn()) return;
+    await sleep(intervalMs);
+  }
+  throw new Error(`waitFor timed out after ${timeoutMs}ms`);
+}
+```
+
+> ### ⚠ Lỗi: spec/test-helper nằm **ngoài `src/`** bị quên — mọi spec dùng `createInstance()` vỡ biên dịch
+>
+> - **Triệu chứng.** Sau khi xoá `redis-io.adapter.ts` và `PRESENCE_OPTIONS`, `npx tsc --noEmit` (và Jest, cho *mọi* spec dùng `createInstance()`, như `rooms.controller.spec.ts`, `jwt-auth.spec.ts`) báo kiểu `Cannot find module '../src/redis/redis-io.adapter'` / `has no exported member 'PRESENCE_OPTIONS'` ở `test/instance.ts`. (Thông điệp chính xác suy ra từ commit `d110ec0`, nơi tác giả ghi: "left uncaught, both would break typecheck/test for every spec that goes through createInstance()".)
+> - **Nguyên nhân gốc.** `test/instance.ts` và `test/helpers.ts` là **hạ tầng test dùng chung** nằm ở thư mục `test/`, không phải `src/`. Khi gỡ một module người ta thường tìm tham chiếu trong `src/`; hai file này vẫn import những thứ đã bị xoá, và `helpers.ts` còn giữ `connectSocket`/`emitWithAck` (kéo theo `socket.io-client` đã bị gỡ khỏi `package.json`).
+> - **Các phương án.** **A.** Chạy `tsc --noEmit` ngay sau khi xoá và sửa từng lỗi import hỏng — trình biên dịch quét cả `test/`. **B.** `grep` thủ công tên các file đã xoá trong toàn repo. **C.** Để lại file cũ làm "vỏ rỗng" (re-export) cho khỏi sửa chỗ gọi. 
+> - **Chọn gì & vì sao.** **A** (kèm B khi cần): trình biên dịch là nguồn sự thật, không bỏ sót; C để lại mã chết gây hiểu nhầm.
+> - **Cách sửa.** Hai file ngay phía trên (đã bỏ adapter, `PRESENCE_OPTIONS` và hai hàm socket).
+> - **Cách kiểm chứng.** `npx tsc --noEmit && npx jest` ở Bước 2e xanh toàn bộ.
+
+**2d. Xoá 11 file WebSocket.**
+
+```delete
+src/realtime/events.gateway.ts
+src/realtime/events.gateway.spec.ts
+src/realtime/multi-instance.spec.ts
+src/realtime/presence.lifecycle.spec.ts
+src/realtime/realtime.module.ts
+src/realtime/ws-ticket.controller.ts
+src/realtime/ws-ticket.controller.spec.ts
+src/realtime/ws-ticket.service.ts
+src/realtime/ws-ticket.service.spec.ts
+src/redis/redis-io.adapter.ts
+src/redis/redis-io.adapter.spec.ts
+```
+
+(`realtime.module.ts` bị xoá và được thay bằng `presence.module.ts` ở 2b; `presence.service.ts`/`.spec.ts` không bị xoá mà đã được *cắt* ở 2a.)
+
+**2e. Gỡ dependency WebSocket khỏi `package.json` của chat-service** — `@nestjs/platform-socket.io`, `@nestjs/websockets`, `@socket.io/redis-adapter`, `socket.io`, `socket.io-client` — đồng thời ghim phiên bản chính xác (README §6.1):
+
+```json file=package.json
+{
+  "name": "realtime-chat-v2",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "nest build",
+    "start": "node dist/main.js",
+    "start:dev": "nest start --watch",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate:dev": "prisma migrate dev --name init",
+    "prisma:migrate:test": "dotenv -e .env.test -- prisma migrate deploy",
+    "test": "jest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@nestjs/common": "10.4.22",
+    "@nestjs/config": "3.3.0",
+    "@nestjs/core": "10.4.22",
+    "@nestjs/passport": "10.0.3",
+    "@nestjs/platform-express": "10.4.22",
+    "@prisma/client": "5.22.0",
+    "class-transformer": "0.5.1",
+    "class-validator": "0.14.4",
+    "ioredis": "6.0.0",
+    "passport": "0.7.0",
+    "passport-jwt": "4.0.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "10.4.9",
+    "@nestjs/jwt": "10.2.0",
+    "@nestjs/testing": "10.4.22",
+    "@types/express": "4.17.25",
+    "@types/jest": "29.5.14",
+    "@types/node": "20.19.43",
+    "@types/passport-jwt": "4.0.1",
+    "dotenv": "16.6.1",
+    "dotenv-cli": "7.4.4",
+    "jest": "29.7.0",
+    "prisma": "5.22.0",
+    "ts-jest": "29.4.14",
+    "ts-node": "10.9.2",
+    "typescript": "5.9.3"
+  }
+}
+```
+
+Rồi cài lại để `node_modules` và lockfile khớp:
+
+```bash run timeout=600
+npm install --no-audit --no-fund
+npx prisma generate
+```
+
+```bash run match="Tests:.*passed" timeout=900
+npx tsc --noEmit && npx jest
+```
+
+> `tsc` và toàn bộ test của chat-service phải xanh. Nếu `tsc` báo thiếu module `socket.io` ở đâu đó, bạn còn sót một import tới file WebSocket đã xoá.
+
+### Bước 3 — Commit
+
+```bash run
+git add -A && git commit -qm "refactor: remove WebSocket layer from chat-service (moved to gateway/)"
 ```
 
 ---
 
-## Part B — gateway scaffold
+# Phần B — Dựng `gateway/` từ con số 0
 
-### Task 9: Scaffold `gateway/` project (no TDD — scaffolding)
+Từ đây ta làm việc trong thư mục **`gateway/`** — một project NestJS độc lập (không monorepo, giống `auth-service/` ở Phase 4): `package.json`, `tsconfig`, `node_modules`, test helper riêng. Gateway **không import gì từ `src/`**; mọi thứ nó cần từ chat-service (JWKS, Redis, presence, ws-ticket) được **sao chép** sang rồi chỉnh. Tới hết Task 22 mọi lệnh `npx …` trong `gateway/` phải chạy với `cwd=gateway` (các khối `bash run` bên dưới đã ghi sẵn).
 
-**Files:**
-- Create: `gateway/package.json`, `gateway/tsconfig.json`, `gateway/tsconfig.build.json`, `gateway/nest-cli.json`, `gateway/jest.config.js`, `gateway/src/main.ts`, `gateway/src/app.module.ts`, `gateway/test/jest.env.ts`
-- Modify: `tsconfig.json`, `tsconfig.build.json` (repo root)
+## Task 9: Dựng khung `gateway/` (scaffold)
 
-**Interfaces:**
-- Produces: a runnable empty NestJS app on port 3020, with its own Jest test runner wired to its own `.env.test`.
+**Mục tiêu.** Một project NestJS **trống nhưng chạy được**: `npm run build`, `npx tsc --noEmit`, `npx jest` hoạt động, cổng mặc định 3020. **Vì sao ở lúc này:** mọi task sau đặt code vào `gateway/`; chưa có logic nên chưa có gì để TDD — kiểm bằng `tsc` và `build`.
 
-- [ ] **Step 1: Create `gateway/package.json`**
+**File:** Tạo `gateway/{package.json, tsconfig.json, tsconfig.build.json, nest-cli.json, jest.config.js, .env.test}`, `gateway/src/{main.ts, app.module.ts}`, `gateway/test/jest.env.ts`; sửa `tsconfig.json`, `tsconfig.build.json` ở thư mục gốc.
 
-```json
+**Hợp đồng tạo ra:** project `gateway/` build/test độc lập; biến môi trường `PORT` (mặc định `3020`), `REDIS_URL` (test mặc định `redis://localhost:6379/1` — **db 1**, không đụng db 0 của dev).
+
+### Bước 1 — Loại `gateway/` khỏi build của chat-service
+
+`tsconfig.json` ở gốc **không có `include`**, nên `tsc` ở gốc sẽ quét *mọi* `.ts` bên dưới — kể cả `gateway/` (với `node_modules` riêng, kiểu riêng) và báo lỗi lung tung. Giống Phase 4 đã làm với `auth-service`, ta thêm `gateway` vào `exclude`.
+
+```edit file=tsconfig.json
+<<<<<<< SEARCH
+    "forceConsistentCasingInFileNames": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "exclude": ["node_modules", "dist", "web", "auth-service"]
+}
+=======
+    "forceConsistentCasingInFileNames": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway"]
+}
+>>>>>>> REPLACE
+```
+
+```edit file=tsconfig.build.json
+<<<<<<< SEARCH
+{
+  "extends": "./tsconfig.json",
+  "exclude": ["node_modules", "dist", "web", "auth-service", "**/*spec.ts", "test"]
+}
+=======
+{
+  "extends": "./tsconfig.json",
+  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "**/*spec.ts", "test"]
+}
+>>>>>>> REPLACE
+```
+
+### Bước 2 — `package.json` với phiên bản ghim chính xác
+
+```json file=gateway/package.json
 {
   "name": "realtime-chat-gateway",
   "version": "0.1.0",
@@ -1117,46 +2088,55 @@ git commit -m "refactor: remove WebSocket layer from chat-service (moved to gate
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@nestjs/axios": "^3.1.3",
-    "@nestjs/common": "^10.4.0",
-    "@nestjs/config": "^3.3.0",
-    "@nestjs/core": "^10.4.0",
-    "@nestjs/passport": "^10.0.3",
-    "@nestjs/platform-express": "^10.4.0",
-    "@nestjs/platform-socket.io": "^10.4.0",
-    "@nestjs/websockets": "^10.4.0",
-    "@socket.io/redis-adapter": "^8.3.0",
-    "axios": "^1.7.9",
-    "class-transformer": "^0.5.1",
-    "class-validator": "^0.14.1",
-    "ioredis": "^6.0.0",
-    "passport": "^0.7.0",
-    "passport-jwt": "^4.0.1",
-    "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1",
-    "socket.io": "^4.7.5"
+    "@nestjs/axios": "3.1.3",
+    "@nestjs/common": "10.4.22",
+    "@nestjs/config": "3.3.0",
+    "@nestjs/core": "10.4.22",
+    "@nestjs/passport": "10.0.3",
+    "@nestjs/platform-express": "10.4.22",
+    "@nestjs/platform-socket.io": "10.4.22",
+    "@nestjs/websockets": "10.4.22",
+    "@socket.io/redis-adapter": "8.3.0",
+    "axios": "1.21.0",
+    "class-transformer": "0.5.1",
+    "class-validator": "0.14.4",
+    "ioredis": "6.0.0",
+    "passport": "0.7.0",
+    "passport-jwt": "4.0.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "socket.io": "4.8.4"
   },
   "devDependencies": {
-    "@nestjs/cli": "^10.4.5",
-    "@nestjs/jwt": "^10.2.0",
-    "@nestjs/testing": "^10.4.0",
-    "@types/express": "^4.17.21",
-    "@types/jest": "^29.5.13",
-    "@types/node": "^20.16.0",
-    "@types/passport-jwt": "^4.0.1",
-    "dotenv": "^16.4.5",
-    "jest": "^29.7.0",
-    "socket.io-client": "^4.7.5",
-    "ts-jest": "^29.2.5",
-    "ts-node": "^10.9.2",
-    "typescript": "^5.6.2"
+    "@nestjs/cli": "10.4.9",
+    "@nestjs/jwt": "10.2.0",
+    "@nestjs/testing": "10.4.22",
+    "@types/express": "4.17.25",
+    "@types/jest": "29.5.14",
+    "@types/node": "20.19.43",
+    "@types/passport-jwt": "4.0.1",
+    "dotenv": "16.6.1",
+    "jest": "29.7.0",
+    "socket.io-client": "4.8.4",
+    "ts-jest": "29.4.15",
+    "ts-node": "10.9.2",
+    "typescript": "5.9.3"
   }
 }
 ```
 
-- [ ] **Step 2: Create `gateway/tsconfig.json`**
+**Giải thích.**
 
-```json
+1. *Nghĩa là gì:* các dependency của gateway theo nhóm — **NestJS** (`common`, `core`, `platform-express`, `config`, `passport`), **realtime** (`@nestjs/websockets`, `@nestjs/platform-socket.io`, `socket.io`, `@socket.io/redis-adapter`), **Redis** (`ioredis`), **xác thực** (`passport`, `passport-jwt`), **proxy** (`@nestjs/axios`, `axios`, dùng ở Task 20), và dev: `@nestjs/jwt` (chỉ để *ký JWT trong test*), `socket.io-client` (client trong test), Jest + ts-jest.
+2. *Vì sao cần ngay từ đầu:* gom hết vào scaffold để các task sau chỉ viết code, không phải dừng lại cài thêm; mỗi dependency được dùng ở task nào đã ghi trong bảng ở các task tương ứng.
+3. *Vì sao chọn cách này:* ghim số phiên bản **chính xác** (không `^`) lấy từ lockfile của commit cuối phase — bài học ở Phase 1: thư viện ra major mới phá API thì khoảng `^` sẽ lặng lẽ kéo bản hỏng về.
+4. *Hoạt động thế nào:* gateway **không có Prisma** — đây là điểm khác lớn so với chat-service/auth-service: không DB nghĩa là nó có thể scale chỉ theo số kết nối.
+
+### Bước 3 — Cấu hình TypeScript, Nest và Jest
+
+Bốn file cấu hình gần như chép từ chat-service. Điểm đáng chú ý là `maxWorkers: 1` trong Jest: các spec của gateway **dùng chung một Redis (db 1)** và cùng gọi `cleanRedis`, nên chạy song song sẽ xoá dữ liệu của nhau — cùng lý do chat-service chạy tuần tự (Phase 1, Task 20).
+
+```json file=gateway/tsconfig.json
 {
   "compilerOptions": {
     "module": "commonjs",
@@ -1181,18 +2161,14 @@ git commit -m "refactor: remove WebSocket layer from chat-service (moved to gate
 }
 ```
 
-- [ ] **Step 3: Create `gateway/tsconfig.build.json`**
-
-```json
+```json file=gateway/tsconfig.build.json
 {
   "extends": "./tsconfig.json",
   "exclude": ["node_modules", "dist", "**/*spec.ts", "test"]
 }
 ```
 
-- [ ] **Step 4: Create `gateway/nest-cli.json`**
-
-```json
+```json file=gateway/nest-cli.json
 {
   "$schema": "https://json.schemastore.org/nest-cli",
   "collection": "@nestjs/schematics",
@@ -1200,9 +2176,7 @@ git commit -m "refactor: remove WebSocket layer from chat-service (moved to gate
 }
 ```
 
-- [ ] **Step 5: Create `gateway/jest.config.js`**
-
-```javascript
+```javascript file=gateway/jest.config.js
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',
@@ -1215,9 +2189,9 @@ module.exports = {
 };
 ```
 
-- [ ] **Step 6: Create `gateway/test/jest.env.ts`**
+`test/jest.env.ts` chạy **trước mỗi file spec** (`setupFiles`): nạp `gateway/.env.test` (nếu có), rồi đặt mặc định `REDIS_URL` trỏ **db 1**. Dùng `??=` để *không ghi đè* giá trị bạn đã đặt (ví dụ trong CI).
 
-```typescript
+```typescript file=gateway/test/jest.env.ts
 import { config } from 'dotenv';
 import { resolve } from 'path';
 
@@ -1226,9 +2200,17 @@ config({ path: resolve(__dirname, '../.env.test') });
 process.env.REDIS_URL ??= 'redis://localhost:6379/1';
 ```
 
-- [ ] **Step 7: Create `gateway/src/app.module.ts`** (empty for now, filled in by later tasks)
+`.env.test` (git bỏ qua) — đường **native** dùng Redis ở cổng 6379, db 1; đường **Docker** cũng là cổng 6379 (xem `docker-compose.yml`), nên hai đường giống nhau:
 
-```typescript
+```text file=gateway/.env.test
+REDIS_URL="redis://localhost:6379/1"
+```
+
+### Bước 4 — Entry point tối thiểu
+
+`AppModule` mới chỉ có `ConfigModule` (đọc `.env`); `main.ts` bật `ValidationPipe`, `enableShutdownHooks()` (để module nhận tín hiệu tắt và dọn Redis) và nghe cổng 3020. Hai file này sẽ được **mở rộng ở Task 21**.
+
+```typescript file=gateway/src/app.module.ts
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 
@@ -1238,9 +2220,7 @@ import { ConfigModule } from '@nestjs/config';
 export class AppModule {}
 ```
 
-- [ ] **Step 8: Create `gateway/src/main.ts`**
-
-```typescript
+```typescript file=gateway/src/main.ts
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
@@ -1254,55 +2234,62 @@ async function bootstrap() {
 bootstrap();
 ```
 
-- [ ] **Step 9: Add `gateway` to the root tsconfig excludes**
+### Bước 5 — Cài đặt và kiểm tra
 
-In repo-root `tsconfig.json`, change:
-
-```json
-  "exclude": ["node_modules", "dist", "web", "auth-service"]
+```bash run cwd=gateway timeout=900
+npm install --no-audit --no-fund
 ```
 
-to:
+`npm install` (không phải `npm ci`) vì gateway **chưa có** `package-lock.json`; lệnh này tạo nó từ các phiên bản đã ghim. Hãy commit lockfile.
 
-```json
-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway"]
+```bash run cwd=gateway match="build ok"
+npx tsc --noEmit && npm run build && echo "build ok"
+npx jest --passWithNoTests
 ```
 
-Same change in repo-root `tsconfig.build.json`.
+Chat-service ở gốc **vẫn phải xanh** và không "thấy" gateway:
 
-- [ ] **Step 10: Install and verify it boots**
-
-Run: `cd gateway && npm install && npm run build`. Then start it in the background, hit it with curl, and stop it:
-
-```bash
-node dist/main.js &
-sleep 1
-curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3020/
-kill %1
+```bash run
+npx tsc --noEmit
 ```
 
-Expect a `404` (no routes yet, but the process answers HTTP). From repo root, run `npm run typecheck` to confirm the root project still ignores `gateway/` cleanly.
+### Bước 6 — Commit
 
-- [ ] **Step 11: Commit**
-
-```bash
-git add gateway/package.json gateway/package-lock.json gateway/tsconfig.json gateway/tsconfig.build.json gateway/nest-cli.json gateway/jest.config.js gateway/test/jest.env.ts gateway/src/app.module.ts gateway/src/main.ts tsconfig.json tsconfig.build.json
-git commit -m "chore: scaffold gateway service"
+```bash run
+git add -A && git commit -qm "chore: scaffold gateway service"
 ```
 
 ---
 
-### Task 10: Gateway test helpers (no TDD — infra)
+## Task 10: Test helper tự chứa của gateway
 
-**Files:**
-- Create: `gateway/test/helpers.ts`, `gateway/test/redis-cleanup.ts`, `gateway/test/jwt.ts`
+**Mục tiêu.** Ba helper dùng chung cho mọi spec của gateway: `test/helpers.ts` (`sleep`, `waitFor`, `connectSocket`, `emitWithAck`), `test/redis-cleanup.ts` (dọn Redis test, **từ chối db 0**), `test/jwt.ts` (ký/giả mạo JWT, JWKS giả). **Vì sao ở lúc này:** các task 11–19 đều có spec cần chúng; làm trước một lần để khỏi lặp.
 
-**Interfaces:**
-- Produces: `sleep`, `connectSocket`, `emitWithAck`, `waitFor` (from `helpers.ts`); `cleanRedis` (from `redis-cleanup.ts`); `generateTestKey`, `defaultKey`, `signToken`, `startJwksServer`, `acquireJwksServer`, `releaseJwksServer` (from `jwt.ts`) — consumed by every gateway test task from here on.
+**File:** Tạo `gateway/test/helpers.ts`, `gateway/test/redis-cleanup.ts`, `gateway/test/jwt.ts`.
 
-- [ ] **Step 1: Create `gateway/test/helpers.ts`** (identical to the root project's `test/helpers.ts`)
+**Hợp đồng tạo ra:**
+- `sleep(ms)`, `waitFor(fn, timeoutMs=3000, intervalMs=25)` — chờ điều kiện đúng, hết giờ thì ném lỗi.
+- `connectSocket(url, ticket)`, `emitWithAck<T>(socket, event, payload)` — client Socket.IO cho test.
+- `cleanRedis(redis)` — `flushdb()` nhưng ném lỗi nếu `redis.options.db` là 0 hoặc không đặt.
+- `signToken`, `signHs256WithPublicKey`, `unsignedToken`, `startJwksServer`, `acquireJwksServer`/`releaseJwksServer`, `defaultKey` — dùng ở Task 12, 13.
 
-```typescript
+**Vì sao chép mà không dùng chung với chat-service?** Hai project có `node_modules` riêng và **không được import chéo** (ranh giới service). Lặp ~170 dòng helper là cái giá chấp nhận được để gateway biên dịch và test **một mình**. Ba file này trùng nội dung với `test/` của chat-service (riêng `helpers.ts` giữ cả `connectSocket`/`emitWithAck` mà chat-service vừa bỏ ở Task 8).
+
+### ⚠ Lỗi: helper thiếu hàm giả mạo JWT — spec ở Task 12 không biên dịch
+
+- **Triệu chứng.** Ở Task 12, `jwt-auth.spec.ts` báo lỗi biên dịch kiểu `TS2305: Module '"../../test/jwt"' has no exported member 'signHs256WithPublicKey'` (và tương tự `unsignedToken`) — test chưa chạy được dòng nào. (Thông điệp chính xác suy ra từ commit sửa lỗi `41491f1` "add missing JWT forgery test helpers"; commit này không ghi lại output của trình biên dịch.)
+- **Nguyên nhân gốc.** Khi sao chép `test/jwt.ts` sang gateway, bản đầu **bỏ sót hai hàm** `signHs256WithPublicKey` (token HS256 ký bằng *public key* — tấn công "algorithm confusion") và `unsignedToken` (token `alg: none`). Hai hàm này *chỉ* được dùng bởi test kiểm bảo mật của Task 12 nên thiếu chúng không lộ ra tới khi spec đó được viết. Gốc rễ là **sao chép từng phần** một file helper thay vì cả file.
+- **Các phương án.**
+  - **A. Chép trọn nguyên file `test/jwt.ts`** từ chat-service (và chép lại khi chat-service sửa). Đơn giản, không sót; nhược: lặp code, hai bản có thể lệch nhau theo thời gian.
+  - **B. Chỉ chép những hàm gateway "hiện đang cần"**, thêm khi gặp lỗi biên dịch (cách đã làm, dẫn tới lỗi này). Ít code; nhưng *mỗi spec mới* có thể vấp lại.
+  - **C. Dựng package dùng chung** (`@chat/test-utils`) cho cả hai project. Hết lặp, nhưng thêm cơ chế publish/link workspace — quá nặng cho vài helper test, và đi ngược quyết định "không monorepo".
+- **Chọn gì & vì sao.** **A**: vì đây là code test, lệch nhau không gây hậu quả production, còn sót hàm thì làm hỏng build test của một task sau (khó truy nguồn). C hợp lý nếu có từ ba service dùng chung (ghi ở "Giới hạn đã biết").
+- **Cách sửa.** `test/jwt.ts` dưới đây là bản **đầy đủ** (có cả hai hàm giả mạo).
+- **Cách kiểm chứng.** `npx tsc --noEmit` trong `gateway/` sạch ngay (Bước 2), và `jwt-auth.spec.ts` ở Task 12 biên dịch được.
+
+### Bước 1 — Ba file helper
+
+```typescript file=gateway/test/helpers.ts
 import { io, Socket as ClientSocket } from 'socket.io-client';
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -1339,9 +2326,7 @@ export async function waitFor(
 }
 ```
 
-- [ ] **Step 2: Create `gateway/test/redis-cleanup.ts`** (identical to root)
-
-```typescript
+```typescript file=gateway/test/redis-cleanup.ts
 import Redis from 'ioredis';
 
 /** Flushes the test Redis database. Refuses to run against db 0. */
@@ -1353,9 +2338,7 @@ export async function cleanRedis(redis: Redis): Promise<void> {
 }
 ```
 
-- [ ] **Step 3: Create `gateway/test/jwt.ts`** (identical to root — gateway needs its own JWKS test infra for its own `JwtAuthGuard`/`JwksService` copy)
-
-```typescript
+```typescript file=gateway/test/jwt.ts
 import { JwtService } from '@nestjs/jwt';
 import { createHash, generateKeyPairSync } from 'crypto';
 import { createServer } from 'http';
@@ -1408,6 +2391,33 @@ export function signToken(userId: string, opts: SignTokenOptions = {}): string {
       expiresIn: opts.expiresInSec ?? 900,
     },
   );
+}
+
+/** Classic algorithm-confusion forgery: HS256 signed with the public key as the secret. */
+export function signHs256WithPublicKey(userId: string, key: TestKey = defaultKey): string {
+  return new JwtService().sign(
+    { sub: userId },
+    {
+      secret: key.publicPem,
+      algorithm: 'HS256',
+      keyid: key.kid,
+      issuer: 'auth-service',
+      audience: 'realtime-chat',
+      expiresIn: 900,
+    },
+  );
+}
+
+export function unsignedToken(userId: string): string {
+  const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const header = enc({ alg: 'none', typ: 'JWT', kid: defaultKey.kid });
+  const payload = enc({
+    sub: userId,
+    iss: 'auth-service',
+    aud: 'realtime-chat',
+    exp: Math.floor(Date.now() / 1000) + 900,
+  });
+  return `${header}.${payload}.`;
 }
 
 export interface JwksServer {
@@ -1482,37 +2492,42 @@ export async function releaseJwksServer(): Promise<void> {
 }
 ```
 
-- [ ] **Step 4: Verify it compiles**
+1. *Nghĩa là gì:* `jwt.ts` tự sinh một cặp khoá RSA (`defaultKey`), ký access token y như auth-service (RS256, `iss: auth-service`, `aud: realtime-chat`, 15 phút), và dựng một **server HTTP thật** phát JWKS (`startJwksServer`) để test "tải khoá" mà không cần chạy auth-service.
+2. *Vì sao cần:* gateway cần xác minh JWT (Task 12) mà *không* gọi auth-service thật; server JWKS giả ở **tầng mạng** cho phép kiểm cả logic fetch/cache của `JwksService` (đây là ngoại lệ hợp lệ của quy tắc "không mock", giống Phase 4).
+3. *Vì sao chọn cách này:* `acquireJwksServer`/`releaseJwksServer` đếm tham chiếu để nhiều spec cùng file dùng chung **một** server và tự đặt `AUTH_JWKS_URL`; spec cuối cùng đóng nó lại (không để cổng treo).
+4. *Hoạt động thế nào:* `cleanRedis` nhìn `redis.options.db` — nếu `0` thì **ném lỗi** thay vì xoá, để một lần `REDIS_URL` trỏ nhầm không xoá mất dữ liệu dev.
 
-Run: `cd gateway && npx tsc --noEmit`
-Expected: exits 0 (these files aren't imported by anything yet, but must still type-check standalone).
+### Bước 2 — Kiểm tra biên dịch
 
-- [ ] **Step 5: Commit**
+```bash run cwd=gateway
+npx tsc --noEmit
+```
 
-```bash
-git add gateway/test
-git commit -m "chore: add gateway's self-contained test helpers"
+### Bước 3 — Commit
+
+```bash run
+git add -A && git commit -qm "chore: add gateway's self-contained test helpers"
 ```
 
 ---
 
-### Task 11: Copy `RedisModule` + `RedisIoAdapter` to gateway (TDD)
+## Task 11: `RedisModule` và `RedisIoAdapter` — nền để nhiều gateway chia sẻ socket
 
-**Files:**
-- Create: `gateway/src/redis/redis.constants.ts`, `gateway/src/redis/redis.module.ts`, `gateway/src/redis/redis.module.spec.ts`, `gateway/src/redis/redis-io.adapter.ts`, `gateway/src/redis/redis-io.adapter.spec.ts`
+**Mục tiêu.** Hai thứ: (1) `RedisModule` (`@Global`) cung cấp một client `ioredis` dưới token `REDIS`, tự đóng khi app tắt; (2) `RedisIoAdapter` làm cho `server.to(room).emit()` của Socket.IO **vượt qua ranh giới process** nhờ Redis pub/sub (`@socket.io/redis-adapter`). **Vì sao ở lúc này:** ws-ticket, presence và subscriber (Task 13–19) đều tiêm `REDIS`; còn adapter là điều kiện để chạy *nhiều* instance gateway sau một load balancer.
 
-**Interfaces:**
-- Produces: `REDIS` token, `RedisModule` (global), `RedisIoAdapter` — consumed by every later gateway task needing Redis or Socket.IO.
+**File:** Tạo `gateway/src/redis/{redis.constants.ts, redis.module.ts, redis.module.spec.ts, redis-io.adapter.ts, redis-io.adapter.spec.ts}`.
 
-- [ ] **Step 1: Create `gateway/src/redis/redis.constants.ts`**
+**Hợp đồng tạo ra:**
+- `REDIS` (Symbol): client `ioredis` dùng chung — **chỉ cho lệnh thường**. Connection ở chế độ subscribe không chạy được lệnh thường, nên pub/sub luôn dùng `redis.duplicate()`.
+- `new RedisIoAdapter(app, redis)`: gắn vào `app.useWebSocketAdapter(...)`; mọi `server.to(room).emit()` đến được socket ở **mọi** instance. `dispose()` đóng hai connection pub/sub của adapter.
 
-```typescript
-export const REDIS = Symbol('REDIS');
-```
+Cả hai file `redis.constants.ts`, `redis.module.ts` và `redis-io.adapter.ts` **chép gần như nguyên văn** từ chat-service (xem bảng ở Task 8); spec được viết lại cho gateway.
 
-- [ ] **Step 2: Write the failing test** — `gateway/src/redis/redis.module.spec.ts`
+### Bước 1 — Viết test trước (RED)
 
-```typescript
+`redis.module.spec.ts`: module cung cấp client **đang sống** (`ping` trả `PONG`) và **đóng sạch** khi `app.close()`. `redis-io.adapter.spec.ts`: dựng **hai app độc lập** (hai "instance") trên hai cổng, mỗi app có một client Socket.IO; client B vào phòng, client A yêu cầu server phát tới phòng đó — B phải nhận được dù socket của A và B nằm ở hai instance khác nhau. Đây là bằng chứng adapter thật sự hoạt động (không mock).
+
+```typescript file=gateway/src/redis/redis.module.spec.ts
 import { Test } from '@nestjs/testing';
 import Redis from 'ioredis';
 import { RedisModule } from './redis.module';
@@ -1534,51 +2549,7 @@ describe('RedisModule', () => {
 });
 ```
 
-- [ ] **Step 3: Run test to verify it fails**
-
-Run: `cd gateway && npm test -- redis.module`
-Expected: FAIL — `Cannot find module './redis.module'`.
-
-- [ ] **Step 4: Create `gateway/src/redis/redis.module.ts`** (identical to chat-service's)
-
-```typescript
-import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
-import Redis from 'ioredis';
-import { REDIS } from './redis.constants';
-
-@Global()
-@Module({
-  providers: [
-    {
-      provide: REDIS,
-      useFactory: (): Redis =>
-        new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
-          maxRetriesPerRequest: 3,
-        }),
-    },
-  ],
-  exports: [REDIS],
-})
-export class RedisModule implements OnApplicationShutdown {
-  constructor(@Inject(REDIS) private readonly redis: Redis) {}
-
-  async onApplicationShutdown(): Promise<void> {
-    if (this.redis.status === 'end') return;
-    const ended = new Promise<void>((resolve) => this.redis.once('end', () => resolve()));
-    await this.redis.quit();
-    await ended;
-  }
-}
-```
-
-- [ ] **Step 5: Run test to verify it passes**
-
-Run: `cd gateway && npm test -- redis.module`
-Expected: PASS, 1 test.
-
-- [ ] **Step 6: Write the failing test for the IO adapter** — `gateway/src/redis/redis-io.adapter.spec.ts`
-
-```typescript
+```typescript file=gateway/src/redis/redis-io.adapter.spec.ts
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import {
@@ -1656,14 +2627,54 @@ describe('RedisIoAdapter', () => {
 });
 ```
 
-- [ ] **Step 7: Run test to verify it fails**
+```bash run cwd=gateway expect=fail match="Cannot find module './redis.module'"
+npx jest src/redis
+```
 
-Run: `cd gateway && npm test -- redis-io.adapter`
-Expected: FAIL — `Cannot find module './redis-io.adapter'`.
+**Vì sao đỏ.** `redis.module.ts` chưa tồn tại ⇒ `Cannot find module './redis.module'`.
 
-- [ ] **Step 8: Create `gateway/src/redis/redis-io.adapter.ts`** (identical to chat-service's)
+### Bước 2 — Viết code (GREEN)
 
-```typescript
+```typescript file=gateway/src/redis/redis.constants.ts
+export const REDIS = Symbol('REDIS');
+```
+
+```typescript file=gateway/src/redis/redis.module.ts
+import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
+import Redis from 'ioredis';
+import { REDIS } from './redis.constants';
+
+@Global()
+@Module({
+  providers: [
+    {
+      provide: REDIS,
+      useFactory: (): Redis =>
+        new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
+          maxRetriesPerRequest: 3,
+        }),
+    },
+  ],
+  exports: [REDIS],
+})
+export class RedisModule implements OnApplicationShutdown {
+  constructor(@Inject(REDIS) private readonly redis: Redis) {}
+
+  async onApplicationShutdown(): Promise<void> {
+    if (this.redis.status === 'end') return;
+    const ended = new Promise<void>((resolve) => this.redis.once('end', () => resolve()));
+    await this.redis.quit();
+    await ended;
+  }
+}
+```
+
+1. *Nghĩa là gì:* `RedisModule` tạo **một** client từ `REDIS_URL` (mặc định `redis://localhost:6379`), `maxRetriesPerRequest: 3` để lệnh không treo vô hạn khi Redis chết. `@Global()` ⇒ mọi module dùng được `REDIS` mà không phải import lại.
+2. *Vì sao cần:* nhiều service của gateway cần Redis (ticket, presence, subscriber) — một client chung tiết kiệm connection.
+3. *Vì sao chọn cách này:* tự đóng client trong `onApplicationShutdown` (cần `enableShutdownHooks()` ở `main.ts`, Task 9) và **chờ sự kiện `end`**: `quit()` trả về ngay khi Redis đáp `+OK`, *trước khi* socket thật sự đóng — nếu không chờ `end`, `app.close()` có thể trả về khi socket chưa đóng hẳn và `expect(redis.status).toBe('end')` trong spec sẽ không đảm bảo đúng.
+4. *Hoạt động thế nào:* `if (status === 'end') return` làm hàm idempotent; còn lại: đăng ký `once('end')` *trước*, gọi `quit()`, rồi `await` promise đó.
+
+```typescript file=gateway/src/redis/redis-io.adapter.ts
 import { INestApplicationContext } from '@nestjs/common';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
@@ -1701,40 +2712,285 @@ export class RedisIoAdapter extends IoAdapter {
 }
 ```
 
-- [ ] **Step 9: Run test to verify it passes**
+1. *Nghĩa là gì:* kế thừa `IoAdapter` của Nest, mỗi lần Nest tạo `Server` Socket.IO thì gắn thêm adapter Redis với **hai connection riêng** (`pub`, `sub` = `redis.duplicate()`).
+2. *Vì sao cần:* Socket.IO mặc định giữ danh sách phòng **trong RAM của từng process**; với hai instance, `emit` ở instance A không thấy socket nằm ở B. Adapter Redis chuyển các lệnh "phát tới phòng X" qua pub/sub để mọi instance cùng thực hiện.
+3. *Vì sao chọn cách này:* một connection ở chế độ subscribe **chỉ chạy được lệnh pub/sub** nên không dùng được client chung `REDIS` — buộc phải `duplicate()`. `dispose()` được Nest gọi khi đóng để không rò connection.
+4. *Hoạt động thế nào:* `server.to(room).emit(...)` ⇒ adapter vừa gửi cho socket cục bộ của room, vừa `PUBLISH` lên Redis; adapter của các instance khác nhận và gửi tới socket cục bộ của họ. **Hệ quả quan trọng** (gây lỗi ở Task 23): *mọi* `emit` qua `server.to()` đều lan ra toàn bộ instance.
 
-Run: `cd gateway && npm test -- redis-io.adapter`
-Expected: PASS, 1 test.
+```bash run cwd=gateway match="Tests:.*passed"
+npx jest src/redis && npx tsc --noEmit
+```
 
-- [ ] **Step 10: Commit**
+### Bước 3 — Commit
 
-```bash
-git add gateway/src/redis
-git commit -m "feat(gateway): add RedisModule and RedisIoAdapter"
+```bash run
+git add -A && git commit -qm "feat(gateway): add RedisModule and RedisIoAdapter"
 ```
 
 ---
 
-### Task 12: Copy JWKS auth verification to gateway (TDD)
+## Task 12: Xác minh JWT trong gateway bằng JWKS
 
-**Files:**
-- Create: `gateway/src/auth/jwks.service.ts`, `gateway/src/auth/jwks.service.spec.ts`, `gateway/src/auth/jwt.strategy.ts`, `gateway/src/auth/jwt-auth.guard.ts`, `gateway/src/auth/auth.module.ts`
+**Mục tiêu.** Gateway biết kiểm tra access token RS256 của auth-service: `JwksService` (tải & cache public key), `JwtStrategy` + `JwtAuthGuard` (Passport). **Vì sao ở lúc này:** gateway sẽ tự **phát ws-ticket** (Task 13) — để biết "người xin ticket là ai" nó phải xác minh JWT. (Với REST, gateway *không* xác minh: nó chỉ chuyển tiếp `Authorization` và để service đích tự kiểm — xem "proxy ngu" ở Task 20.)
 
-**Interfaces:**
-- Produces: `JwksService`, `JwtStrategy`, `JwtAuthGuard`, `AuthModule` — consumed by Task 14's `WsTicketController`.
+**File:** Tạo `gateway/src/auth/{jwks.service.ts, jwks.service.spec.ts, jwt.strategy.ts, jwt-auth.guard.ts, auth.module.ts, jwt-auth.spec.ts}`.
 
-- [ ] **Step 1: Write the failing test** — `gateway/src/auth/jwks.service.spec.ts` (identical to chat-service's existing test; copy it verbatim first to see it fail, then implement)
+**Hợp đồng tạo ra:** `AuthModule` xuất `JwksService` và đăng ký `JwtStrategy`; `JwtAuthGuard` đặt `req.user = { id: <sub> }`. Biến môi trường: `AUTH_JWKS_URL` (mặc định `http://localhost:3010/.well-known/jwks.json`), `JWT_ISSUER` (`auth-service`), `JWT_AUDIENCE` (`realtime-chat`).
 
-Copy the full content of `src/auth/jwks.service.spec.ts` (repo root) into `gateway/src/auth/jwks.service.spec.ts` unchanged — its only imports are `./jwks.service` (relative, resolves within `gateway/src/auth/`) and `../../test/jwt` (resolves to `gateway/test/jwt.ts`, created in Task 10) and `net`/`crypto`-style built-ins, so no import paths need editing.
+Toàn bộ logic JWKS (cache TTL 10 phút, tối thiểu 10 giây giữa hai lần tải, dùng khoá cũ khi tải lỗi — *stale-on-error*, từ chối `kid` lạ) **đã được thiết kế và giải thích ở Phase 4**; gateway chỉ **chép nguyên văn** `jwks.service.ts`, `jwks.service.spec.ts`, `jwt.strategy.ts`, `auth.module.ts` từ chat-service. Điểm khác duy nhất là `jwt-auth.spec.ts`: gateway chưa có route nào để thử guard nên spec tự dựng một controller tạm `GET /ping`.
 
-- [ ] **Step 2: Run test to verify it fails**
+### Bước 1 — Viết test trước (RED)
 
-Run: `cd gateway && npm test -- jwks.service`
-Expected: FAIL — `Cannot find module './jwks.service'`.
+Hai spec: `jwks.service.spec.ts` (tải khoá, cache, tải lại khi `kid` lạ, chịu lỗi mạng…) và `jwt-auth.spec.ts` (10 case qua HTTP thật: token hợp lệ ⇒ 200; thiếu/rác/`kid` lạ/ký sai khoá/hết hạn/sai issuer/sai audience ⇒ 401, và hai tấn công kinh điển: `alg: none` và **HS256 ký bằng public key** — *algorithm confusion*).
 
-- [ ] **Step 3: Create `gateway/src/auth/jwks.service.ts`** (identical to chat-service's)
+```typescript file=gateway/src/auth/jwks.service.spec.ts
+import { UnauthorizedException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { JwksService } from './jwks.service';
+import { defaultKey, generateTestKey, JwksServer, signToken, startJwksServer } from '../../test/jwt';
+import { sleep } from '../../test/helpers';
 
-```typescript
+describe('JwksService', () => {
+  let server: JwksServer;
+
+  beforeEach(async () => {
+    server = await startJwksServer();
+  });
+
+  afterEach(async () => {
+    await server.close();
+  });
+
+  function service(overrides: Partial<{ ttlMs: number; minRefetchMs: number }> = {}) {
+    return new JwksService({
+      url: server.url,
+      ttlMs: overrides.ttlMs ?? 60_000,
+      minRefetchMs: overrides.minRefetchMs ?? 300,
+    });
+  }
+
+  it('returns a PEM that verifies tokens signed by the published key', async () => {
+    const pem = await service().getPublicKeyPem(defaultKey.kid);
+
+    const payload = await new JwtService().verifyAsync(signToken('user-1'), {
+      publicKey: pem,
+      algorithms: ['RS256'],
+    });
+    expect(payload.sub).toBe('user-1');
+  });
+
+  it('caches keys: repeated lookups do not hit the server again', async () => {
+    const jwks = service();
+
+    await jwks.getPublicKeyPem(defaultKey.kid);
+    await jwks.getPublicKeyPem(defaultKey.kid);
+    await jwks.getPublicKeyPem(defaultKey.kid);
+
+    expect(server.hits()).toBe(1);
+  });
+
+  it('shares one in-flight fetch between concurrent callers', async () => {
+    const jwks = service();
+
+    await Promise.all(Array.from({ length: 5 }, () => jwks.getPublicKeyPem(defaultKey.kid)));
+
+    expect(server.hits()).toBe(1);
+  });
+
+  it('rejects a missing kid without calling the server', async () => {
+    await expect(service().getPublicKeyPem(undefined)).rejects.toThrow(UnauthorizedException);
+    expect(server.hits()).toBe(0);
+  });
+
+  it('rate-limits refetches triggered by unknown kids (at most one per minRefetchMs)', async () => {
+    const jwks = service({ minRefetchMs: 400 });
+    await jwks.getPublicKeyPem(defaultKey.kid); // hit #1
+
+    await expect(jwks.getPublicKeyPem('unknown-1')).rejects.toThrow(UnauthorizedException);
+    await expect(jwks.getPublicKeyPem('unknown-2')).rejects.toThrow(UnauthorizedException);
+    expect(server.hits()).toBe(1); // still inside the window: no refetch
+
+    await sleep(450);
+    await expect(jwks.getPublicKeyPem('unknown-3')).rejects.toThrow(UnauthorizedException);
+    expect(server.hits()).toBe(2); // window elapsed: exactly one refetch
+  });
+
+  it('picks up a rotated key after the rate-limit window', async () => {
+    const jwks = service({ minRefetchMs: 300 });
+    await jwks.getPublicKeyPem(defaultKey.kid);
+
+    const rotated = generateTestKey();
+    server.setKeys([rotated, defaultKey]);
+    await sleep(350);
+
+    const pem = await jwks.getPublicKeyPem(rotated.kid);
+    const payload = await new JwtService().verifyAsync(signToken('user-2', { key: rotated }), {
+      publicKey: pem,
+      algorithms: ['RS256'],
+    });
+    expect(payload.sub).toBe('user-2');
+  });
+
+  it('refreshes after the TTL and drops keys that are no longer published', async () => {
+    const jwks = service({ ttlMs: 250, minRefetchMs: 100 });
+    await jwks.getPublicKeyPem(defaultKey.kid);
+
+    const replacement = generateTestKey();
+    server.setKeys([replacement]);
+    await sleep(300);
+
+    await jwks.getPublicKeyPem(replacement.kid);
+    await expect(jwks.getPublicKeyPem(defaultKey.kid)).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('keeps serving cached keys when the JWKS endpoint goes down (stale-on-error)', async () => {
+    const jwks = service({ ttlMs: 200, minRefetchMs: 100 });
+    await jwks.getPublicKeyPem(defaultKey.kid);
+
+    server.setDown(true);
+    await sleep(250); // cache is now stale and a refresh will fail
+
+    await expect(jwks.getPublicKeyPem(defaultKey.kid)).resolves.toContain('BEGIN PUBLIC KEY');
+  });
+
+  it('rejects (instead of crashing) when the endpoint is down and nothing is cached', async () => {
+    server.setDown(true);
+
+    await expect(service().getPublicKeyPem(defaultKey.kid)).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('recovers once the endpoint comes back', async () => {
+    server.setDown(true);
+    const jwks = service({ minRefetchMs: 200 });
+    await expect(jwks.getPublicKeyPem(defaultKey.kid)).rejects.toThrow(UnauthorizedException);
+
+    server.setDown(false);
+    await sleep(250);
+
+    await expect(jwks.getPublicKeyPem(defaultKey.kid)).resolves.toContain('BEGIN PUBLIC KEY');
+  });
+});
+```
+
+```typescript file=gateway/src/auth/jwt-auth.spec.ts
+import { randomUUID } from 'crypto';
+import { Controller, Get, INestApplication, Module, Req, UseGuards } from '@nestjs/common';
+import { PassportModule } from '@nestjs/passport';
+import { Test } from '@nestjs/testing';
+import { AddressInfo } from 'net';
+import {
+  acquireJwksServer,
+  defaultKey,
+  generateTestKey,
+  releaseJwksServer,
+  signHs256WithPublicKey,
+  signToken,
+  unsignedToken,
+} from '../../test/jwt';
+import { AuthModule } from './auth.module';
+import { JwtAuthGuard } from './jwt-auth.guard';
+
+// Gateway has no app-level route yet to exercise the guard over, so this spec
+// mounts a throwaway controller purely to drive JwtAuthGuard through real HTTP.
+@Controller('ping')
+class PingController {
+  @Get()
+  @UseGuards(JwtAuthGuard)
+  ping(@Req() req: { user: { id: string } }) {
+    return { userId: req.user.id };
+  }
+}
+
+@Module({
+  imports: [PassportModule, AuthModule],
+  controllers: [PingController],
+  providers: [JwtAuthGuard],
+})
+class PingModule {}
+
+describe('JWT verification through JwtAuthGuard (GET /ping)', () => {
+  let app: INestApplication;
+  let url: string;
+
+  beforeAll(async () => {
+    await acquireJwksServer();
+    const moduleRef = await Test.createTestingModule({ imports: [PingModule] }).compile();
+    app = moduleRef.createNestApplication();
+    await app.listen(0);
+    const port = (app.getHttpServer().address() as AddressInfo).port;
+    url = `http://localhost:${port}`;
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await releaseJwksServer();
+  });
+
+  function get(token?: string) {
+    return fetch(`${url}/ping`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+  }
+
+  const userId = () => randomUUID();
+
+  it('accepts a valid RS256 token signed by the published key', async () => {
+    const id = userId();
+    const res = await get(signToken(id));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ userId: id });
+  });
+
+  it('rejects a request without a token', async () => {
+    expect((await get()).status).toBe(401);
+  });
+
+  it('rejects garbage', async () => {
+    expect((await get('not.a.jwt')).status).toBe(401);
+  });
+
+  it('rejects a token whose kid is not published', async () => {
+    const stranger = generateTestKey();
+    expect((await get(signToken(userId(), { key: stranger }))).status).toBe(401);
+  });
+
+  it('rejects a token that claims a known kid but is signed with another private key', async () => {
+    const forger = generateTestKey();
+    expect((await get(signToken(userId(), { key: forger, kid: defaultKey.kid }))).status).toBe(401);
+  });
+
+  it('rejects an expired token', async () => {
+    expect((await get(signToken(userId(), { expiresInSec: -60 }))).status).toBe(401);
+  });
+
+  it('rejects the wrong issuer', async () => {
+    expect((await get(signToken(userId(), { issuer: 'evil-service' }))).status).toBe(401);
+  });
+
+  it('rejects the wrong audience', async () => {
+    expect((await get(signToken(userId(), { audience: 'another-app' }))).status).toBe(401);
+  });
+
+  it('rejects alg:none', async () => {
+    expect((await get(unsignedToken(userId()))).status).toBe(401);
+  });
+
+  it('rejects an HS256 token forged with the public key as secret (algorithm confusion)', async () => {
+    expect((await get(signHs256WithPublicKey(userId()))).status).toBe(401);
+  });
+});
+```
+
+```bash run cwd=gateway expect=fail match="Cannot find module './jwks.service'"
+npx jest src/auth
+```
+
+**Vì sao đỏ.** Chưa có `jwks.service.ts` ⇒ `Cannot find module './jwks.service'`. (Nếu bạn thấy lỗi `no exported member 'signHs256WithPublicKey'` thì `test/jwt.ts` của bạn thiếu hàm — xem hộp lỗi Task 10.)
+
+### Bước 2 — Viết code (GREEN)
+
+```typescript file=gateway/src/auth/jwks.service.ts
 import { Inject, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { createPublicKey } from 'crypto';
 
@@ -1822,16 +3078,7 @@ export class JwksService {
 }
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
-
-Run: `cd gateway && npm test -- jwks.service`
-Expected: PASS (same test count as chat-service's version).
-
-- [ ] **Step 5: Create the remaining auth files** (identical to chat-service, no TDD needed — thin wrappers already proven by Step 4's test plus Task 14's upcoming controller test)
-
-`gateway/src/auth/jwt.strategy.ts`:
-
-```typescript
+```typescript file=gateway/src/auth/jwt.strategy.ts
 import { Inject, Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
@@ -1881,9 +3128,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 }
 ```
 
-`gateway/src/auth/jwt-auth.guard.ts`:
-
-```typescript
+```typescript file=gateway/src/auth/jwt-auth.guard.ts
 import { Injectable } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 
@@ -1891,9 +3136,7 @@ import { AuthGuard } from '@nestjs/passport';
 export class JwtAuthGuard extends AuthGuard('jwt') {}
 ```
 
-`gateway/src/auth/auth.module.ts`:
-
-```typescript
+```typescript file=gateway/src/auth/auth.module.ts
 import { Module } from '@nestjs/common';
 import { PassportModule } from '@nestjs/passport';
 import { JWKS_OPTIONS, JwksService } from './jwks.service';
@@ -1925,72 +3168,102 @@ import { JWT_VERIFY_OPTIONS, JwtStrategy } from './jwt.strategy';
 export class AuthModule {}
 ```
 
-- [ ] **Step 6: Verify everything compiles**
+1. *Nghĩa là gì:* `JwksService.getPublicKeyPem(kid)` trả public key (PEM) cho `kid` trong header JWT, tải từ endpoint JWKS của auth-service và cache. `JwtStrategy` bảo passport-jwt: lấy token từ `Authorization: Bearer`, chỉ chấp nhận thuật toán **`RS256`**, đúng `issuer`/`audience`, không bỏ qua hết hạn, và lấy khoá qua `JwksService` (`secretOrKeyProvider`).
+2. *Vì sao cần:* gateway không giữ khoá bí mật nào — chỉ cần *public* key, nên cả gateway lẫn chat-service đều xác minh được token mà không thể *tạo* token.
+3. *Vì sao chọn cách này:* khoá thuật toán ở `['RS256']` là chốt chặn chính chống "algorithm confusion" (kẻ tấn công ký HS256 bằng chính public key làm secret); không có dòng này thư viện sẽ tin trường `alg` trong token. `minRefetchMs` bảo vệ auth-service khỏi bị gọi dồn khi có người gửi hàng loạt token với `kid` bịa.
+4. *Hoạt động thế nào:* request có Bearer ⇒ passport đọc `kid` ⇒ `JwksService` (cache hoặc fetch) ⇒ xác minh chữ ký + claim ⇒ `validate()` trả `{ id: sub }` gắn vào `req.user`.
 
-Run: `cd gateway && npx tsc --noEmit`
-Expected: exits 0.
+```bash run cwd=gateway match="Tests:.*passed" timeout=300
+npx jest src/auth && npx tsc --noEmit
+```
 
-- [ ] **Step 7: Commit**
+### Bước 3 — Commit
 
-```bash
-git add gateway/src/auth
-git commit -m "feat(gateway): copy JWKS-based JWT verification from chat-service"
+```bash run
+git add -A && git commit -qm "feat(gateway): copy JWKS-based JWT verification from chat-service"
 ```
 
 ---
 
-## Part C — gateway WS core
+## Task 13: Ticket WebSocket do gateway tự phát
 
-### Task 13: Copy `WsTicketService` + `WsTicketController` to gateway (TDD)
+**Mục tiêu.** `POST /ws-ticket` (cần JWT) trả một **ticket một lần dùng**, sống 30 giây, lưu ở Redis; `WsTicketService.consume()` đổi ticket lấy `userId` rồi **xoá luôn**. **Vì sao ở lúc này:** `RedisModule` (Task 11) và `JwtAuthGuard` (Task 12) đã có; `EventsGateway` (Task 17) sẽ dùng `consume` để xác thực kết nối.
 
-**Files:**
-- Create: `gateway/src/realtime/ws-ticket.service.ts`, `gateway/src/realtime/ws-ticket.service.spec.ts`, `gateway/src/realtime/ws-ticket.controller.ts`, `gateway/src/realtime/ws-ticket.controller.spec.ts`
+**File:** Tạo `gateway/src/realtime/{ws-ticket.service.ts, ws-ticket.service.spec.ts, ws-ticket.controller.ts, ws-ticket.controller.spec.ts}`.
 
-**Interfaces:**
-- Produces: `WsTicketService.issue(userId, ttlSec?): Promise<string>`, `.consume(ticket): Promise<string|null>`, `WS_TICKET_TTL_SEC = 30` — consumed by Task 17's `EventsGateway`. `POST /ws-ticket` endpoint.
+**Hợp đồng tạo ra:** `WsTicketService.issue(userId, ttlSec = 30): Promise<string>` (48 ký tự hex), `consume(ticket): Promise<string | null>`; `POST /ws-ticket` → `{ ticket, expiresIn: 30 }` (401 nếu không có JWT hợp lệ). Khoá Redis: `ws:ticket:<ticket>` = `userId`, có TTL.
 
-- [ ] **Step 1: Write the failing test** — copy `src/realtime/ws-ticket.service.spec.ts` (repo root) verbatim into `gateway/src/realtime/ws-ticket.service.spec.ts` (its imports — `ioredis`, `./ws-ticket.service`, `../../test/redis-cleanup`, `../../test/helpers` — all resolve correctly at this new location unchanged).
+`ws-ticket.service.ts`, `ws-ticket.controller.ts` và `ws-ticket.service.spec.ts` là **chép nguyên văn** từ chat-service (giải thích đầy đủ ở Phase 2); `ws-ticket.controller.spec.ts` được viết lại cho gateway (dựng controller riêng với `AuthModule` thay vì cả `AppModule`).
 
-- [ ] **Step 2: Run test to verify it fails**
+### Bước 1 — Viết test trước (RED)
 
-Run: `cd gateway && npm test -- ws-ticket.service`
-Expected: FAIL — `Cannot find module './ws-ticket.service'`.
-
-- [ ] **Step 3: Create `gateway/src/realtime/ws-ticket.service.ts`** (identical to chat-service's)
-
-```typescript
-import { Inject, Injectable } from '@nestjs/common';
-import { randomBytes } from 'crypto';
+```typescript file=gateway/src/realtime/ws-ticket.service.spec.ts
 import Redis from 'ioredis';
-import { REDIS } from '../redis/redis.constants';
+import { WsTicketService } from './ws-ticket.service';
+import { cleanRedis } from '../../test/redis-cleanup';
+import { sleep } from '../../test/helpers';
 
-export const WS_TICKET_TTL_SEC = 30;
+describe('WsTicketService (Redis)', () => {
+  let redis: Redis;
+  let service: WsTicketService;
 
-@Injectable()
-export class WsTicketService {
-  constructor(@Inject(REDIS) private readonly redis: Redis) {}
+  beforeAll(() => {
+    redis = new Redis(process.env.REDIS_URL!);
+    service = new WsTicketService(redis);
+  });
 
-  async issue(userId: string, ttlSec = WS_TICKET_TTL_SEC): Promise<string> {
-    const ticket = randomBytes(24).toString('hex');
-    await this.redis.set(`ws:ticket:${ticket}`, userId, 'EX', ttlSec);
-    return ticket;
-  }
+  afterAll(async () => {
+    await redis.quit();
+  });
 
-  /** One-time: GETDEL reads and deletes atomically, so only one caller can win. */
-  async consume(ticket: string): Promise<string | null> {
-    return this.redis.getdel(`ws:ticket:${ticket}`);
-  }
-}
+  beforeEach(async () => {
+    await cleanRedis(redis);
+  });
+
+  it('issues a different ticket each time', async () => {
+    const a = await service.issue('user-1');
+    const b = await service.issue('user-1');
+    expect(a).not.toBe(b);
+  });
+
+  it('consumes a freshly issued ticket and returns the userId', async () => {
+    const ticket = await service.issue('user-1');
+    expect(await service.consume(ticket)).toBe('user-1');
+  });
+
+  it('returns null when consuming the same ticket twice (one-time use)', async () => {
+    const ticket = await service.issue('user-1');
+    await service.consume(ticket);
+    expect(await service.consume(ticket)).toBeNull();
+  });
+
+  it('returns null for an unknown ticket', async () => {
+    expect(await service.consume('does-not-exist')).toBeNull();
+  });
+
+  it('returns null for an expired ticket (Redis TTL)', async () => {
+    const ticket = await service.issue('user-1', 1);
+    await sleep(1200);
+    expect(await service.consume(ticket)).toBeNull();
+  });
+
+  it('sets a 30 second TTL by default', async () => {
+    const ticket = await service.issue('user-1');
+    const ttl = await redis.ttl(`ws:ticket:${ticket}`);
+    expect(ttl).toBeGreaterThan(25);
+    expect(ttl).toBeLessThanOrEqual(30);
+  });
+
+  it('lets exactly one of two concurrent consumers win', async () => {
+    const ticket = await service.issue('user-1');
+    const results = await Promise.all([service.consume(ticket), service.consume(ticket)]);
+    expect(results.filter((r) => r === 'user-1')).toHaveLength(1);
+    expect(results.filter((r) => r === null)).toHaveLength(1);
+  });
+});
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
-
-Run: `cd gateway && npm test -- ws-ticket.service`
-Expected: PASS, 7 tests.
-
-- [ ] **Step 5: Write the failing test for the controller** — create `gateway/src/realtime/ws-ticket.controller.spec.ts`:
-
-```typescript
+```typescript file=gateway/src/realtime/ws-ticket.controller.spec.ts
 import { randomUUID } from 'crypto';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
@@ -2056,14 +3329,38 @@ describe('POST /ws-ticket', () => {
 });
 ```
 
-- [ ] **Step 6: Run test to verify it fails**
+```bash run cwd=gateway expect=fail match="Cannot find module './ws-ticket.service'"
+npx jest src/realtime/ws-ticket
+```
 
-Run: `cd gateway && npm test -- ws-ticket.controller`
-Expected: FAIL — `Cannot find module './ws-ticket.controller'`.
+### Bước 2 — Viết code (GREEN)
 
-- [ ] **Step 7: Create `gateway/src/realtime/ws-ticket.controller.ts`**
+```typescript file=gateway/src/realtime/ws-ticket.service.ts
+import { Inject, Injectable } from '@nestjs/common';
+import { randomBytes } from 'crypto';
+import Redis from 'ioredis';
+import { REDIS } from '../redis/redis.constants';
 
-```typescript
+export const WS_TICKET_TTL_SEC = 30;
+
+@Injectable()
+export class WsTicketService {
+  constructor(@Inject(REDIS) private readonly redis: Redis) {}
+
+  async issue(userId: string, ttlSec = WS_TICKET_TTL_SEC): Promise<string> {
+    const ticket = randomBytes(24).toString('hex');
+    await this.redis.set(`ws:ticket:${ticket}`, userId, 'EX', ttlSec);
+    return ticket;
+  }
+
+  /** One-time: GETDEL reads and deletes atomically, so only one caller can win. */
+  async consume(ticket: string): Promise<string | null> {
+    return this.redis.getdel(`ws:ticket:${ticket}`);
+  }
+}
+```
+
+```typescript file=gateway/src/realtime/ws-ticket.controller.ts
 import { Controller, Post, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { WS_TICKET_TTL_SEC, WsTicketService } from './ws-ticket.service';
@@ -2083,33 +3380,43 @@ export class WsTicketController {
 }
 ```
 
-- [ ] **Step 8: Run test to verify it passes**
+1. *Nghĩa là gì:* `issue` sinh 24 byte ngẫu nhiên (=48 ký tự hex) và lưu `SET ws:ticket:<ticket> <userId> EX 30`. `consume` dùng `GETDEL` — đọc và xoá **trong một lệnh nguyên tử**.
+2. *Vì sao cần:* trình duyệt không gắn được header `Authorization` vào kết nối WebSocket; đưa JWT dài hạn lên query string thì lộ trong log/lịch sử. Ticket ngắn hạn, dùng một lần giải quyết cả hai.
+3. *Vì sao chọn cách này:* `GETDEL` nguyên tử nghĩa là **dù hai kết nối cùng tranh một ticket, chỉ một bên thắng** (không có khoảng hở giữa "đọc" và "xoá" như `GET` rồi `DEL`). Ticket nằm ở **Redis chung** nên instance gateway nào cấp, instance nào cũng kiểm được — cần thiết khi chạy nhiều instance.
+4. *Hoạt động thế nào:* web (BFF) gọi `POST /ws-ticket` bằng JWT ⇒ nhận ticket ⇒ mở WebSocket với `auth: { ticket }` ⇒ gateway `consume` ⇒ có `userId` thì cho vào, `null` thì từ chối.
 
-Run: `cd gateway && npm test -- ws-ticket.controller`
-Expected: PASS, 2 tests.
+```bash run cwd=gateway match="Tests:.*passed" timeout=300
+npx jest src/realtime/ws-ticket && npx tsc --noEmit
+```
 
-- [ ] **Step 9: Commit**
+### Bước 3 — Commit
 
-```bash
-git add gateway/src/realtime/ws-ticket.service.ts gateway/src/realtime/ws-ticket.service.spec.ts gateway/src/realtime/ws-ticket.controller.ts gateway/src/realtime/ws-ticket.controller.spec.ts
-git commit -m "feat(gateway): add ws-ticket issuance (moved from chat-service)"
+```bash run
+git add -A && git commit -qm "feat(gateway): add ws-ticket issuance (moved from chat-service)"
 ```
 
 ---
 
-### Task 14: Copy full `PresenceService` to gateway (TDD)
+## Task 14: `PresenceService` đầy đủ (ghi + đọc) trong gateway
 
-**Files:**
-- Create: `gateway/src/realtime/presence.service.ts`, `gateway/src/realtime/presence.service.spec.ts`
+**Mục tiêu.** Gateway ghi trạng thái online/offline của user vào Redis: `connect`/`disconnect`/`touch` (heartbeat), cộng phần đọc `isOnline`/`onlineAmong` (bản đầy đủ — chat-service chỉ còn bản đọc từ Task 8). **Vì sao ở lúc này:** `EventsGateway` (Task 17) gọi `connect`/`disconnect` mỗi khi socket mở/đóng và `touch` định kỳ.
 
-**Interfaces:**
-- Produces: `PresenceService.connect(userId, socketId): Promise<boolean>`, `.disconnect(userId, socketId): Promise<boolean>`, `.touch(userId, socketId): Promise<void>`, `.isOnline(userId): Promise<boolean>`, `.onlineAmong(userIds): Promise<string[]>`, `PRESENCE_OPTIONS` token, `PresenceOptions`, `DEFAULT_PRESENCE_OPTIONS` — consumed by Task 17's `EventsGateway`.
+**File:** Tạo `gateway/src/realtime/presence.service.ts`, `gateway/src/realtime/presence.service.spec.ts`.
 
-This is the FULL original version (unlike chat-service's Task 6 trim) — gateway needs `connect`/`disconnect`/`touch` for its own WS lifecycle; keeping `isOnline`/`onlineAmong` too costs nothing and preserves full test parity with zero logic changes.
+**Hợp đồng tạo ra:**
+- `connect(userId, socketId): Promise<boolean>` — `true` **chỉ khi đây là socket sống đầu tiên** của user (offline → online).
+- `disconnect(userId, socketId): Promise<boolean>` — `true` **chỉ khi user hết socket sống** (online → offline).
+- `touch(userId, socketId)`, `isOnline(userId)`, `onlineAmong(userIds)`.
+- Token `PRESENCE_OPTIONS` (`{ heartbeatTtlSec: 60, refreshIntervalMs: 20_000 }` mặc định).
+- Khoá Redis (hợp đồng dữ liệu **dùng chung với chat-service**): Set `presence:user:<userId>` chứa các `socketId`; khoá heartbeat `presence:socket:<socketId>` có TTL.
 
-- [ ] **Step 1: Write the failing test** — copy `src/realtime/presence.service.spec.ts`'s **original pre-Task-6 version** (the one with `service.connect(...)`/`service.disconnect(...)`/`service.touch(...)` calls and the `{heartbeatTtlSec, refreshIntervalMs}` constructor options) into `gateway/src/realtime/presence.service.spec.ts`:
+Logic **chép nguyên văn** từ chat-service Phase 3 (bài toán "mở hai tab, đóng một tab, user vẫn online" và "instance sập để lại socket mồ côi" đã giải ở đó); bản gateway chỉ bỏ comment.
 
-```typescript
+### Bước 1 — Viết test trước (RED)
+
+13 case trên Redis thật. Vài case dùng `sleep` thật: heartbeat TTL đặt **1 giây** (`heartbeatTtlSec: 1`), test chờ **1,2 giây** để TTL hết (có dư 200 ms), và `touch` được kiểm sau **0,7 giây** (lúc đó đã 1,4 giây kể từ `connect` nhưng mới 0,7 giây kể từ `touch` ⇒ vẫn sống). Các ngưỡng này cần dư địa; nếu máy rất chậm có thể phải tăng.
+
+```typescript file=gateway/src/realtime/presence.service.spec.ts
 import Redis from 'ioredis';
 import { PresenceService } from './presence.service';
 import { cleanRedis } from '../../test/redis-cleanup';
@@ -2235,14 +3542,13 @@ describe('PresenceService (Redis Set)', () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+```bash run cwd=gateway expect=fail match="Cannot find module './presence.service'"
+npx jest src/realtime/presence.service
+```
 
-Run: `cd gateway && npm test -- presence.service`
-Expected: FAIL — `Cannot find module './presence.service'`.
+### Bước 2 — Viết code (GREEN)
 
-- [ ] **Step 3: Create `gateway/src/realtime/presence.service.ts`** (full original version)
-
-```typescript
+```typescript file=gateway/src/realtime/presence.service.ts
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import Redis from 'ioredis';
 import { REDIS } from '../redis/redis.constants';
@@ -2363,31 +3669,49 @@ if prune(KEYS[1]) > 0 then return 1 else return 0 end`,
 }
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+1. *Nghĩa là gì:* mỗi user có một **Set** các `socketId` đang mở; mỗi socket có một khoá heartbeat có TTL. User **online** ⇔ Set (sau khi dọn socket mồ côi) còn phần tử.
+2. *Vì sao cần:* dùng **một chuỗi** `online=true` cho mỗi user sẽ sai khi user mở hai tab (đóng một tab → tưởng offline) — Set theo socket giải quyết việc đó. Heartbeat có TTL giải quyết "instance gateway sập, không kịp báo offline": khoá heartbeat tự hết hạn nên socket mồ côi bị dọn.
+3. *Vì sao chọn cách này:* mỗi thao tác là **một script Lua** (`defineCommand`) để chạy nguyên tử trong Redis — dọn socket mồ côi → thêm/xoá → đếm — không có cửa sổ race giữa hai instance. Giá trị trả về (`connect` → "online lần đầu", `disconnect` → "offline hẳn") để gateway chỉ phát `presence:update` khi **trạng thái đổi**, không phát mỗi lần mở tab. Set cũng có TTL (`EXPIRE ttl×3`) để một instance sập không để lại khoá Set vĩnh viễn.
+4. *Hoạt động thế nào:* `connect` = dọn mồ côi, nhớ kích thước Set trước đó, `SADD`, đặt heartbeat, trả `1` nếu trước đó rỗng. `disconnect` = `SREM`, xoá heartbeat, dọn mồ côi, trả `1` nếu **vừa xoá được** và Set rỗng. `touch` = làm mới TTL (và *tự chữa*: thêm lại vào Set nếu heartbeat từng hết hạn mà socket vẫn sống).
 
-Run: `cd gateway && npm test -- presence.service`
-Expected: PASS, 14 tests.
+```bash run cwd=gateway match="Tests:.*13 passed" timeout=300
+npx jest src/realtime/presence.service && npx tsc --noEmit
+```
 
-- [ ] **Step 5: Commit**
+### Bước 3 — Commit
 
-```bash
-git add gateway/src/realtime/presence.service.ts gateway/src/realtime/presence.service.spec.ts
-git commit -m "feat(gateway): add PresenceService (moved from chat-service)"
+```bash run
+git add -A && git commit -qm "feat(gateway): add PresenceService (moved from chat-service)"
 ```
 
 ---
 
-### Task 15: `test/chat-stub.ts` — real HTTP stub for chat-service (no TDD — infra)
+# Phần C — Lõi realtime của gateway
 
-**Files:**
-- Create: `gateway/test/chat-stub.ts`
+## Task 15: Stub HTTP thật đóng vai chat-service (hạ tầng test)
 
-**Interfaces:**
-- Produces: `startChatStub(): Promise<ChatStub>` where `ChatStub` exposes `url`, `setMember(roomId, userId, isMember)`, `setRoomIds(userId, roomIds)`, `setSendMessageBehavior(fn)`, `lastInternalHeaders(): {secret?, userId?}`, `close(): Promise<void>` — consumed by Tasks 16-19's gateway tests.
+**Mục tiêu.** Một server HTTP **thật** (`test/chat-stub.ts`) nghe cổng ngẫu nhiên, trả lời đúng ba endpoint mà gateway sẽ gọi vào chat-service; test điều khiển câu trả lời qua `setMember`, `setRoomIds`, `setSendMessageBehavior`. **Vì sao ở lúc này:** `InternalChatClient` (Task 16) và `EventsGateway` (Task 17–19) cần "chat-service" để nói chuyện; không muốn dựng cả chat-service + Postgres chỉ để test gateway.
 
-- [ ] **Step 1: Create `gateway/test/chat-stub.ts`**
+**File:** Tạo `gateway/test/chat-stub.ts`.
 
-```typescript
+**Hợp đồng tạo ra:** `startChatStub(): Promise<ChatStub>` với
+
+| Thành viên | Ý nghĩa |
+|---|---|
+| `url` | `http://127.0.0.1:<port>` — gán vào `process.env.CHAT_SERVICE_URL` |
+| `setMember(roomId, userId, isMember)` | cấu hình `GET /internal/rooms/:roomId/members/:userId` |
+| `setRoomIds(userId, roomIds)` | cấu hình `GET /internal/users/:userId/room-ids` |
+| `setSendMessageBehavior(fn)` | cấu hình `POST /rooms/:roomId/messages`: `{ ok: true }` ⇒ 201 + message; `{ ok: false, status, error }` ⇒ status đó + `{ message: error }` |
+| `lastInternalHeaders()` | `{ secret, userId }` của request gần nhất — để test khẳng định gateway *có gửi* header nội bộ |
+| `close()` | đóng server (kể cả connection đang giữ) |
+
+**Vì sao là server HTTP thật mà không mock `fetch`?** Quy tắc của dự án là *không mock I/O*. Mock `fetch` sẽ không bắt được lỗi ở chính chỗ gateway **dễ sai nhất**: dựng URL, header, xử lý mã trạng thái, timeout, kết nối bị từ chối. Server thật ở tầng mạng (giống server JWKS giả của Phase 4) cho phép test cả những điều đó. Đây là ngoại lệ có chủ đích của quy tắc "không mock", và chỉ dùng để **thay chat-service** — còn chat-service thật được kiểm ở smoke test (Task 26).
+
+### Bước 1 — Viết stub
+
+Đây là hạ tầng test, không có logic sản phẩm để RED. Ta kiểm bằng `tsc`.
+
+```typescript file=gateway/test/chat-stub.ts
 import { createServer, IncomingMessage, ServerResponse } from 'http';
 import { randomUUID } from 'crypto';
 import { AddressInfo } from 'net';
@@ -2501,33 +3825,42 @@ export async function startChatStub(): Promise<ChatStub> {
 }
 ```
 
-- [ ] **Step 2: Verify it compiles**
+1. *Nghĩa là gì:* stub khớp đường dẫn bằng regex (`/internal/rooms/([^/]+)/members/([^/]+)`, …) và đọc cấu hình từ hai `Map` + một hàm; mọi đường khác trả `404`.
+2. *Vì sao cần:* để mô phỏng cả đường vui lẫn đường lỗi (chat-service trả 403, trả 500, **không chạy**) mà không phụ thuộc DB.
+3. *Vì sao chọn cách này:* `close()` gọi `server.closeAllConnections()` trước `server.close()` — `fetch` của Node dùng keep-alive nên nếu chỉ `close()`, test phải chờ connection nhàn rỗi tự hết hạn (chậm, và để lại cổng treo). Khi cần mô phỏng "chat-service chết", test **khởi động rồi đóng stub**, giữ lại URL cũ: cổng đó từng nghe nên chắc chắn đang đóng ⇒ `ECONNREFUSED` (Task 24).
+4. *Hoạt động thế nào:* mỗi request ghi lại `lastHeaders` (secret + user id) rồi mới định tuyến; endpoint `POST …/messages` đọc `x-internal-user-id` làm `senderId` và trả một `StubMessage` giống hình dạng tin thật.
 
-Run: `cd gateway && npx tsc --noEmit`
-Expected: exits 0.
+```bash run cwd=gateway
+npx tsc --noEmit
+```
 
-- [ ] **Step 3: Commit**
+### Bước 2 — Commit
 
-```bash
-git add gateway/test/chat-stub.ts
-git commit -m "chore(gateway): add real HTTP stub standing in for chat-service in tests"
+```bash run
+git add -A && git commit -qm "chore(gateway): add real HTTP stub standing in for chat-service in tests"
 ```
 
 ---
 
-### Task 16: `internal-chat.client.ts` (TDD)
+## Task 16: `InternalChatClient` (bản đầu) — gateway gọi API nội bộ của chat-service
 
-**Files:**
-- Create: `gateway/src/realtime/internal-chat.client.ts`, `gateway/src/realtime/internal-chat.client.spec.ts`
+**Mục tiêu.** Một lớp `InternalChatClient` với ba hàm: `checkMembership(roomId, userId)`, `listRoomIds(userId)`, `sendMessage(roomId, userId, content)` — mỗi hàm là một `fetch` tới chat-service kèm header `X-Internal-Secret` (và `X-Internal-User-Id` khi gửi tin). **Vì sao ở lúc này:** stub (Task 15) đã có để test; `EventsGateway` (Task 17–19) sẽ dùng lớp này cho mọi việc cần DB.
 
-**Interfaces:**
-- Consumes: env `CHAT_SERVICE_URL`, `INTERNAL_SECRET`; `gateway/test/chat-stub.ts` (Task 15).
-- Produces: `InternalChatClient.checkMembership(roomId, userId): Promise<boolean>`, `.listRoomIds(userId): Promise<string[]>`, `.sendMessage(roomId, userId, content): Promise<{success: true} | {success: false, error: string}>` — consumed by Tasks 17-19's `EventsGateway`.
+**File:** Tạo `gateway/src/realtime/internal-chat.client.ts`, `gateway/src/realtime/internal-chat.client.spec.ts`.
 
-- [ ] **Step 1: Write the failing test**
+**Hợp đồng tạo ra:**
+- `checkMembership(roomId, userId): Promise<boolean>`
+- `listRoomIds(userId): Promise<string[]>`
+- `sendMessage(roomId, userId, content): Promise<{ success: true } | { success: false; error: string }>` — **không ném lỗi** khi chat-service từ chối (403, 400…): trả `{ success: false, error }` với `error` lấy từ `message` của body; ném lỗi chỉ khi *mạng* hỏng.
+- Biến môi trường: `CHAT_SERVICE_URL` (mặc định `http://localhost:3000`), `INTERNAL_SECRET`. Đọc **mỗi lần gọi** (getter) chứ không đọc lúc khởi tạo, để test đổi được giá trị giữa các case.
 
-```typescript
-// gateway/src/realtime/internal-chat.client.spec.ts
+> ⚠ **Task này cố ý viết bản "ngây thơ" — như plan cũ và như commit đầu tiên — rồi hai task củng cố sau vá nó:** Task 24 (không kiểm `res.ok`, không timeout, handler WS không bắt lỗi) và Task 25 (ghép `roomId`/`userId` thẳng vào đường dẫn ⇒ *path injection*). Lý do để bản đầu như vậy: cả hai lỗi này là **lỗi người đi trước đã vấp thật**, và bạn nên thấy test đỏ trước khi sửa. Đừng triển khai bản này lên môi trường thật khi chưa làm Task 24–25.
+
+### Bước 1 — Viết test trước (RED)
+
+Bốn case dùng stub thật: membership đúng/sai (và secret có được gửi), danh sách room, gửi tin thành công (và `X-Internal-User-Id` có được gửi), gửi tin bị từ chối (`403 Not a member of this room` ⇒ `{ success: false, error: 'Not a member of this room' }`).
+
+```typescript file=gateway/src/realtime/internal-chat.client.spec.ts
 import { randomUUID } from 'crypto';
 import { InternalChatClient } from './internal-chat.client';
 import { startChatStub, ChatStub } from '../../test/chat-stub';
@@ -2597,15 +3930,13 @@ describe('InternalChatClient', () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+```bash run cwd=gateway expect=fail match="Cannot find module './internal-chat.client'"
+npx jest src/realtime/internal-chat.client
+```
 
-Run: `cd gateway && npm test -- internal-chat.client`
-Expected: FAIL — `Cannot find module './internal-chat.client'`.
+### Bước 2 — Viết client bản đầu (GREEN)
 
-- [ ] **Step 3: Write minimal implementation**
-
-```typescript
-// gateway/src/realtime/internal-chat.client.ts
+```typescript file=gateway/src/realtime/internal-chat.client.ts
 import { Injectable } from '@nestjs/common';
 
 @Injectable()
@@ -2660,47 +3991,41 @@ export class InternalChatClient {
 }
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+1. *Nghĩa là gì:* ba hàm bao quanh `fetch` toàn cục của Node (không thêm thư viện HTTP). `sendMessage` đọc body lỗi của chat-service để trả thông điệp **gốc** cho client WS.
+2. *Vì sao cần:* gateway không có DB; chat-service là nguồn sự thật duy nhất về "ai là thành viên" và là nơi duy nhất ghi tin vào DB.
+3. *Vì sao chọn cách này:* dùng `fetch` có sẵn thay vì `@nestjs/axios` vì chỉ cần vài request đơn giản (axios dành cho proxy ở Task 20). Đọc env trong getter giúp test thay `CHAT_SERVICE_URL` bằng URL của stub.
+4. *Hoạt động thế nào:* `sendMessage` gửi `POST /rooms/:roomId/messages` với `x-internal-secret` và `x-internal-user-id` — chat-service tin header thứ hai **vì** header thứ nhất đúng (Task 3–4).
 
-Run: `cd gateway && npm test -- internal-chat.client`
-Expected: PASS, 4 tests.
+```bash run cwd=gateway match="Tests:.*4 passed"
+npx jest src/realtime/internal-chat.client && npx tsc --noEmit
+```
 
-- [ ] **Step 5: Commit**
+### Bước 3 — Commit
 
-```bash
-git add gateway/src/realtime/internal-chat.client.ts gateway/src/realtime/internal-chat.client.spec.ts
-git commit -m "feat(gateway): add InternalChatClient (membership/room-ids/sendMessage)"
+```bash run
+git add -A && git commit -qm "feat(gateway): add InternalChatClient (membership/room-ids/sendMessage)"
 ```
 
 ---
 
-### Task 17: `EventsGateway` — connection auth + presence (TDD)
+## Task 17: `EventsGateway` — xác thực kết nối bằng ticket và vòng đời presence
 
-**Files:**
-- Create: `gateway/src/realtime/events.gateway.ts`, `gateway/src/realtime/events.gateway.spec.ts`
+**Mục tiêu.** Cổng WebSocket của gateway: (1) mỗi kết nối phải mang `auth: { ticket }` hợp lệ — gateway `consume` ticket để biết `userId`, sai thì từ chối; (2) khi socket mở/đóng, ghi presence và, nếu trạng thái *đổi* (online lần đầu / offline hẳn), phát `presence:update` cho mọi phòng của user; (3) mỗi 20 giây làm mới heartbeat của các socket cục bộ. **Vì sao ở lúc này:** `WsTicketService` (Task 13), `PresenceService` (Task 14), `InternalChatClient` (Task 16) đã có — `EventsGateway` là chỗ ghép chúng lại.
 
-**Interfaces:**
-- Consumes: `WsTicketService` (Task 13), `PresenceService` (Task 14), `InternalChatClient.listRoomIds` (Task 16).
-- Produces: `EventsGateway` class — ticket-based connection auth (namespace middleware, same pattern Phase 2-4 already proved works), presence connect/disconnect/heartbeat, `broadcastPresence`. `room:subscribe`/`unsubscribe`/`message:send` are added in Task 18-19 on top of this same file.
+**File:** Tạo `gateway/src/realtime/events.gateway.ts`, `gateway/src/realtime/events.gateway.spec.ts`.
 
-- [ ] **Step 1: Create a minimal gateway skeleton**
+**Hợp đồng tạo ra:**
+- Kết nối Socket.IO tại cổng của gateway, `transports: ['websocket']`, `auth: { ticket }`; ticket sai/thiếu/dùng lại ⇒ lỗi `connect_error` ("Unauthorized").
+- Sau khi kết nối, `socket.data.userId` có sẵn cho các handler.
+- Sự kiện phát ra: `presence:update` `{ userId, online }` tới các phòng của user (lấy qua `InternalChatClient.listRoomIds`).
 
-```typescript
-// gateway/src/realtime/events.gateway.ts
-import { Injectable } from '@nestjs/common';
-import { OnGatewayInit, WebSocketGateway } from '@nestjs/websockets';
+### Bước 1 — Viết test trước (RED)
 
-@Injectable()
-@WebSocketGateway({ cors: true, transports: ['websocket'] })
-export class EventsGateway implements OnGatewayInit {
-  afterInit(): void {}
-}
-```
+Ba case xác thực: ticket hợp lệ ⇒ kết nối được; ticket lạ ⇒ bị từ chối; **ticket dùng lại** ⇒ bị từ chối (một lần dùng). Test dựng Nest app với `EventsGateway` + Redis thật + stub chat-service; client là `socket.io-client` thật.
 
-- [ ] **Step 2: Write the failing test**
+> **Test presence chưa nằm ở đây.** Kiểm `presence:update` cần một "người quan sát" đã `room:subscribe` — việc đó thuộc Task 18. Code presence vẫn được viết *ở task này* (vì nó là một phần của vòng đời kết nối), nhưng test của nó đến cùng `room:subscribe`.
 
-```typescript
-// gateway/src/realtime/events.gateway.spec.ts
+```typescript file=gateway/src/realtime/events.gateway.spec.ts
 import { randomUUID } from 'crypto';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
@@ -2781,15 +4106,13 @@ describe('EventsGateway', () => {
 });
 ```
 
-- [ ] **Step 3: Run test to verify it fails**
+```bash run cwd=gateway expect=fail match="Cannot find module './events.gateway'"
+npx jest src/realtime/events.gateway
+```
 
-Run: `cd gateway && npm test -- events.gateway`
-Expected: FAIL — the 2 "rejects" tests fail (bare skeleton accepts every connection).
+### Bước 2 — Viết gateway (GREEN)
 
-- [ ] **Step 4: Implement connection auth + presence lifecycle**
-
-```typescript
-// gateway/src/realtime/events.gateway.ts
+```typescript file=gateway/src/realtime/events.gateway.ts
 import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { OnGatewayInit, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
@@ -2891,74 +4214,58 @@ export class EventsGateway implements OnGatewayInit, OnModuleDestroy {
 }
 ```
 
-Note: unlike the old chat-service version, `handleConnection`/`handleDisconnect` are NOT `OnGatewayConnection`/`OnGatewayDisconnect` lifecycle hooks here — to keep the middleware (auth) and connection-handling cleanly ordered (a lesson from Phase 2: relying on `OnGatewayConnection` for anything order-sensitive relative to middleware is fragile), this version wires both directly off `server.on('connection', ...)` inside `afterInit`, registered right after the auth middleware — middleware always runs before Socket.IO's own `connection` event fires, so `socket.data.userId` is guaranteed set by the time these handlers run.
+1. *Nghĩa là gì:* trong `afterInit`, `server.use(middleware)` chạy **trước** khi một kết nối được chấp nhận: lấy `handshake.auth.ticket`, `consume`, gán `socket.data.userId`, hoặc gọi `next(new Error('Unauthorized'))`. Hai listener `connection` ghi presence khi mở và khi đóng. Một `setInterval` (20 giây) gọi `touch` cho từng socket cục bộ. `onModuleDestroy` dừng timer và "đóng" presence của các socket còn lại.
+2. *Vì sao cần:* ticket là cách duy nhất trình duyệt chứng minh danh tính trên WebSocket (Task 13); presence là tính năng "ai đang online" của Phase 3, nay do gateway nắm vì chỉ gateway biết socket.
+3. *Vì sao chọn cách này:* xác thực bằng **middleware** (không phải trong `handleConnection`) để kết nối sai bị từ chối *ngay trong bắt tay*, client nhận `connect_error` thay vì được vào rồi bị đá. Bao `consume` trong `try/catch` ⇒ Redis lỗi cũng thành "Unauthorized" chứ không làm sập handshake. `heartbeatTimer.unref()` để timer không giữ process sống khi tắt. Dùng `Promise.allSettled` ở heartbeat để một socket lỗi không làm hỏng các socket khác. Lưu ý `broadcastPresence` dùng `this.server.to(roomIds)` — **cố ý** đi qua Redis adapter: người xem presence có thể đang ở instance khác (ngược với `message:new` ở Task 23).
+4. *Hoạt động thế nào:* kết nối ⇒ `presenceService.connect` trả `true` nếu là socket sống đầu tiên ⇒ gọi chat-service lấy danh sách phòng ⇒ `server.to(roomIds).emit('presence:update', { userId, online: true })`. Đóng kết nối ⇒ `disconnect` trả `true` nếu hết socket ⇒ phát `online: false`. Mọi lỗi trong các nhánh này chỉ được **ghi log** (không ném), vì presence là phụ.
 
-- [ ] **Step 5: Run test to verify it passes**
-
-Run: `cd gateway && npm test -- events.gateway`
-Expected: PASS, 3 tests.
-
-- [ ] **Step 6: Add presence lifecycle tests**
-
-Append to `gateway/src/realtime/events.gateway.spec.ts`:
-
-```typescript
-  describe('presence', () => {
-    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
-      return new Promise((resolve) => socket.emit(event, payload, resolve));
-    }
-
-    it('broadcasts presence:update to every room the user belongs to on connect/disconnect', async () => {
-      const userId = randomUUID();
-      const roomId = randomUUID();
-      stub.setRoomIds(userId, [roomId]);
-      stub.setMember(roomId, userId, true);
-
-      const watcherTicket = await wsTicketService.issue(randomUUID());
-      const watcher = await connectWithTicket(watcherTicket);
-      await emitWithAck(watcher, 'room:subscribe', { roomId }); // Task 18 adds this handler
-
-      const onlineUpdate = new Promise((resolve) => watcher.once('presence:update', resolve));
-      const ticket = await wsTicketService.issue(userId);
-      const socket = await connectWithTicket(ticket);
-
-      expect(await onlineUpdate).toEqual({ userId, online: true });
-
-      const offlineUpdate = new Promise((resolve) => watcher.once('presence:update', resolve));
-      socket.disconnect();
-
-      expect(await offlineUpdate).toEqual({ userId, online: false });
-
-      watcher.disconnect();
-    });
-  });
+```bash run cwd=gateway match="Tests:.*3 passed" timeout=300
+npx jest src/realtime/events.gateway && npx tsc --noEmit
 ```
 
-This test calls `room:subscribe`, which Task 18 adds — if you're executing this plan strictly task-by-task, **defer running this specific test until after Task 18 lands** (note it in your report rather than leaving a failing test uncommitted); if Task 18 is already done by the time you reach this step, it should pass immediately.
+### Bước 3 — Commit
 
-- [ ] **Step 7: Commit**
-
-```bash
-git add gateway/src/realtime/events.gateway.ts gateway/src/realtime/events.gateway.spec.ts
-git commit -m "feat(gateway): add EventsGateway connection auth + presence lifecycle"
+```bash run
+git add -A && git commit -qm "feat(gateway): add EventsGateway connection auth + presence lifecycle"
 ```
 
 ---
 
-### Task 18: `EventsGateway` — `room:subscribe`/`unsubscribe` (TDD)
+## Task 18: `room:subscribe` / `room:unsubscribe` — chỉ thành viên mới vào được phòng
 
-**Files:**
-- Modify: `gateway/src/realtime/events.gateway.ts`, `gateway/src/realtime/events.gateway.spec.ts`
+**Mục tiêu.** Client gửi `room:subscribe { roomId }`; gateway hỏi chat-service "user có phải thành viên?" rồi mới cho `client.join(roomId)`. `room:unsubscribe` thì rời phòng, không cần kiểm. Cả hai trả **ack** `{ success, error? }`. **Vì sao ở lúc này:** `InternalChatClient.checkMembership` (Task 16) và `EventsGateway` (Task 17) đã có; đây là cổng bảo vệ để user chỉ nhận tin của phòng mình thuộc về. Cũng ở task này, test presence (hoãn từ Task 17) được viết nốt.
 
-**Interfaces:**
-- Consumes: `InternalChatClient.checkMembership()` (Task 16).
-- Produces: `room:subscribe`/`room:unsubscribe` WS events.
+**File:** Sửa `gateway/src/realtime/events.gateway.spec.ts`, `gateway/src/realtime/events.gateway.ts`.
 
-- [ ] **Step 1: Write the failing test**
+**Hợp đồng tạo ra:** `room:subscribe` ack `{ success: true }` hoặc `{ success: false, error: 'Not a member of this room' }`; `room:unsubscribe` ack `{ success: true }`.
 
-Add to `gateway/src/realtime/events.gateway.spec.ts`:
+### ⚠ Lỗi: test presence luôn đỏ dù code đúng — "người quan sát" không phải thành viên
 
-```typescript
+- **Triệu chứng.** Test `broadcasts presence:update to every room the user belongs to on connect/disconnect` **hết giờ** (`Exceeded timeout of 15000 ms`) mặc dù `room:subscribe` đã chạy đúng (ba test của chính nó xanh). Người quan sát (`watcher`) không bao giờ nhận `presence:update`.
+- **Nguyên nhân gốc.** Test cũ chỉ cấp quyền thành viên cho **user online** (`stub.setMember(roomId, userId, true)`) mà **không** cho `watcher`. Khi `watcher` gửi `room:subscribe`, stub trả `isMember: false` ⇒ ack `{ success: false }` ⇒ `watcher` **không vào phòng** ⇒ không nhận được `presence:update` tới phòng đó. Lỗi nằm ở **dữ liệu test (fixture)**, không ở code. Bằng chứng: thông điệp commit `2e8519e` ghi rằng sửa tạm để cấp quyền cho `watcher` làm test xanh ngay; commit `410a1fc` sửa chính thức. Test này bị đẩy từ Task 17 sang đây chính vì nó phụ thuộc `room:subscribe`.
+- **Các phương án.**
+  - **A. Cấp quyền thành viên cho `watcher` trong stub** (`stub.setMember(roomId, watcherUserId, true)`). Đúng với thực tế: ai muốn nghe presence của phòng phải là thành viên phòng đó. Test phản ánh nghiệp vụ thật.
+  - **B. Cho `watcher` `socket.join(roomId)` trực tiếp ở phía server trong test** (bỏ qua `room:subscribe`). Test xanh nhanh, nhưng **không còn chứng minh** presence chỉ tới được người đã đi qua cổng kiểm thành viên.
+  - **C. Nới `room:subscribe` để không kiểm thành viên khi test.** Sai: sửa code sản phẩm cho vừa test, làm mất đúng thứ cần kiểm.
+- **Chọn gì & vì sao.** **A**: sửa dữ liệu test cho đúng ngữ cảnh, không đụng code, và test vẫn đi qua `room:subscribe` thật. Bài học: khi test đỏ, **hỏi trước "fixture của mình có phản ánh thực tế không"** trước khi nghi code.
+- **Cách sửa.** Thêm `watcherUserId`, cấp quyền cho nó, phát ticket cho đúng user đó (xem đoạn spec dưới).
+- **Cách kiểm chứng.** Chính test presence: xanh sau khi có `room:subscribe` **và** fixture đúng.
+
+### Bước 1 — Viết test trước (RED)
+
+Spec được mở rộng (bản dưới đã gồm cả sửa fixture): ba case `room:subscribe`/`unsubscribe` (thành viên ⇒ `success: true`; người ngoài ⇒ lỗi `Not a member of this room`; `unsubscribe` không cần kiểm) và test presence.
+
+```edit file=gateway/src/realtime/events.gateway.spec.ts
+<<<<<<< SEARCH
+      await expect(connectWithTicket(ticket)).rejects.toBeDefined();
+    });
+  });
+});
+=======
+      await expect(connectWithTicket(ticket)).rejects.toBeDefined();
+    });
+  });
+
   describe('room:subscribe / room:unsubscribe', () => {
     function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
       return new Promise((resolve) => socket.emit(event, payload, resolve));
@@ -3002,18 +4309,64 @@ Add to `gateway/src/realtime/events.gateway.spec.ts`:
       socket.disconnect();
     });
   });
+
+  describe('presence', () => {
+    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
+      return new Promise((resolve) => socket.emit(event, payload, resolve));
+    }
+
+    it('broadcasts presence:update to every room the user belongs to on connect/disconnect', async () => {
+      const userId = randomUUID();
+      const roomId = randomUUID();
+      stub.setRoomIds(userId, [roomId]);
+      stub.setMember(roomId, userId, true);
+
+      const watcherUserId = randomUUID();
+      stub.setMember(roomId, watcherUserId, true);
+      const watcherTicket = await wsTicketService.issue(watcherUserId);
+      const watcher = await connectWithTicket(watcherTicket);
+      await emitWithAck(watcher, 'room:subscribe', { roomId });
+
+      const onlineUpdate = new Promise((resolve) => watcher.once('presence:update', resolve));
+      const ticket = await wsTicketService.issue(userId);
+      const socket = await connectWithTicket(ticket);
+
+      expect(await onlineUpdate).toEqual({ userId, online: true });
+
+      const offlineUpdate = new Promise((resolve) => watcher.once('presence:update', resolve));
+      socket.disconnect();
+
+      expect(await offlineUpdate).toEqual({ userId, online: false });
+
+      watcher.disconnect();
+    });
+  });
+});
+>>>>>>> REPLACE
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+```bash run cwd=gateway expect=fail match="Exceeded timeout of 15000 ms" timeout=300
+npx jest src/realtime/events.gateway -t "allows a member to subscribe to a room" --forceExit
+```
 
-Run: `cd gateway && npm test -- events.gateway`
-Expected: FAIL — no `room:subscribe`/`room:unsubscribe` listener exists; ack callbacks never fire, timing out.
+**Vì sao đỏ.** Chưa có handler cho `room:subscribe`: Socket.IO nhận sự kiện không có handler thì **không bao giờ gọi ack**, nên `emitWithAck` treo và Jest báo `Exceeded timeout of 15000 ms`. (Hai case còn lại và test presence đỏ cùng lý do; ta chỉ chạy một case để khỏi chờ 15 giây nhiều lần.)
 
-- [ ] **Step 3: Implement the handlers**
+### Bước 2 — Thêm handler (GREEN)
 
-Add to `gateway/src/realtime/events.gateway.ts` (imports first, then class body):
+```edit file=gateway/src/realtime/events.gateway.ts
+<<<<<<< SEARCH
+import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { OnGatewayInit, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
+import { Server, Socket } from 'socket.io';
+import { WsTicketService } from './ws-ticket.service';
+import { PRESENCE_OPTIONS, PresenceOptions, PresenceService } from './presence.service';
+import { InternalChatClient } from './internal-chat.client';
 
-```typescript
+@Injectable()
+@WebSocketGateway({ cors: true, transports: ['websocket'] })
+export class EventsGateway implements OnGatewayInit, OnModuleDestroy {
+=======
+import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
@@ -3022,18 +4375,30 @@ import {
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
-```
+import { Server, Socket } from 'socket.io';
+import { WsTicketService } from './ws-ticket.service';
+import { PRESENCE_OPTIONS, PresenceOptions, PresenceService } from './presence.service';
+import { InternalChatClient } from './internal-chat.client';
 
-```typescript
 interface AckResponse {
   success: boolean;
   error?: string;
 }
-```
 
-Inside the class, after `broadcastPresence`:
+@Injectable()
+@WebSocketGateway({ cors: true, transports: ['websocket'] })
+export class EventsGateway implements OnGatewayInit, OnModuleDestroy {
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+    if (roomIds.length === 0) return;
+    this.server.to(roomIds).emit('presence:update', { userId, online });
+  }
+}
+=======
+    if (roomIds.length === 0) return;
+    this.server.to(roomIds).emit('presence:update', { userId, online });
+  }
 
-```typescript
   @SubscribeMessage('room:subscribe')
   async handleSubscribe(
     @ConnectedSocket() client: Socket,
@@ -3055,123 +4420,44 @@ Inside the class, after `broadcastPresence`:
     await client.leave(body.roomId);
     return { success: true };
   }
+}
+>>>>>>> REPLACE
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+1. *Nghĩa là gì:* `@SubscribeMessage('room:subscribe')` — hỏi `checkMembership(roomId, userId)`; nếu đúng thì `client.join(roomId)` (đưa socket vào phòng Socket.IO tên `roomId`) và ack `success: true`. `room:unsubscribe` chỉ `client.leave`.
+2. *Vì sao cần:* đây là **ranh giới bảo mật của realtime**: phòng Socket.IO là nơi `message:new` được phát tới; ai vào được phòng là nhận được tin. Kiểm thành viên ở chat-service (nguồn sự thật) chứ không tin client.
+3. *Vì sao chọn cách này:* gọi API nội bộ **mỗi lần subscribe** (không cache membership trong gateway) để thay đổi thành viên có hiệu lực ngay; đánh đổi là một HTTP nhỏ cho mỗi lần vào phòng (chấp nhận được, subscribe không phải đường nóng). `unsubscribe` không kiểm vì rời một phòng chưa vào cũng vô hại.
+4. *Hoạt động thế nào:* giá trị trả về của handler chính là **ack** gửi lại client (cơ chế của `@nestjs/websockets` khi client truyền callback). `client.join` qua Redis adapter nên các instance khác cũng biết socket này thuộc phòng.
 
-Run: `cd gateway && npm test -- events.gateway`
-Expected: PASS, all tests including Task 17's deferred presence test.
+```bash run cwd=gateway match="Tests:.*7 passed" timeout=300
+npx jest src/realtime/events.gateway && npx tsc --noEmit
+```
 
-- [ ] **Step 5: Commit**
+### Bước 3 — Commit
 
-```bash
-git add gateway/src/realtime/events.gateway.ts gateway/src/realtime/events.gateway.spec.ts
-git commit -m "feat(gateway): add room:subscribe/unsubscribe via internal membership check"
+```bash run
+git add -A && git commit -qm "feat(gateway): add room:subscribe/unsubscribe via internal membership check"
 ```
 
 ---
 
-### Task 19: `message:send` + `MessageSubscriberService` (TDD)
+## Task 19: `message:send` và `MessageSubscriberService` — tin mới tới client qua Redis
 
-**Files:**
-- Modify: `gateway/src/realtime/events.gateway.ts`, `gateway/src/realtime/events.gateway.spec.ts`
-- Create: `gateway/src/realtime/message-subscriber.service.ts`, `gateway/src/realtime/message-subscriber.service.spec.ts`
+**Mục tiêu.** Hai nửa của một vòng: (1) handler `message:send` kiểm nội dung rồi nhờ chat-service lưu tin (qua `InternalChatClient.sendMessage`) và ack kết quả; (2) `MessageSubscriberService` **subscribe** kênh `chat:message:new` và `emit('message:new', message)` tới phòng — **đây là nơi duy nhất** phát `message:new`. **Vì sao ở lúc này:** chat-service đã publish (Task 6), gateway đã có phòng (Task 18); giờ khép vòng.
 
-**Interfaces:**
-- Consumes: `InternalChatClient.sendMessage()` (Task 16), `REDIS` token (Task 11), `EventsGateway.server` (Task 17).
-- Produces: `message:send` WS event (ack only, no direct emit); `MessageSubscriberService` — the sole place `message:new` is emitted.
+**File:** Tạo `gateway/src/realtime/message-subscriber.service.ts`, `gateway/src/realtime/message-subscriber.service.spec.ts`; sửa `gateway/src/realtime/events.gateway.ts`, `gateway/src/realtime/events.gateway.spec.ts`.
 
-- [ ] **Step 1: Write the failing test for `message:send`**
+**Hợp đồng tạo ra:**
+- `message:send { roomId, content }` → ack `{ success: true }` (tin được gửi; **bản tin thật đến qua `message:new`**, kể cả với chính người gửi), hoặc `{ success: false, error }` (nội dung rỗng: `content must not be empty`; chat-service từ chối: thông điệp của nó).
+- `MessageSubscriberService` — kết nối Redis **riêng** (`redis.duplicate()`) subscribe `chat:message:new`; nhận `{ roomId, message }` ⇒ phát `message:new` với `message` tới phòng `roomId`.
 
-Add to `gateway/src/realtime/events.gateway.spec.ts`:
+**Vì sao gateway không tự `emit` sau khi gửi?** Xem mục 1.1: nếu handler WS tự phát thì tin gửi bằng REST (không qua WS) sẽ không realtime. Một đường duy nhất — chat-service lưu ⇒ publish ⇒ subscriber phát — đảm bảo *mọi* nguồn tin đều nhất quán. Hệ quả: ack của `message:send` chỉ nói "đã nhờ chat-service lưu", không mang tin.
 
-```typescript
-  describe('message:send', () => {
-    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
-      return new Promise((resolve) => socket.emit(event, payload, resolve));
-    }
+### Bước 1 — Viết test trước (RED)
 
-    it('acks success when the stub accepts the send', async () => {
-      const userId = randomUUID();
-      const roomId = randomUUID();
-      stub.setSendMessageBehavior(() => ({ ok: true }));
-      const socket = await connectWithTicket(await wsTicketService.issue(userId));
+Spec subscriber: một client vào phòng, test `PUBLISH` thẳng lên Redis (giả vờ là chat-service), client phải nhận `message:new` đúng nội dung. Spec của gateway thêm ba case `message:send`: stub chấp nhận ⇒ ack thành công; nội dung rỗng ⇒ lỗi **và không gọi chat-service**; stub từ chối (403) ⇒ ack mang thông điệp lỗi của stub.
 
-      const ack = await emitWithAck<{ success: boolean }>(socket, 'message:send', {
-        roomId,
-        content: 'hello',
-      });
-
-      expect(ack.success).toBe(true);
-      socket.disconnect();
-    });
-
-    it('rejects empty content without calling the internal client', async () => {
-      const socket = await connectWithTicket(await wsTicketService.issue(randomUUID()));
-
-      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
-        roomId: randomUUID(),
-        content: '   ',
-      });
-
-      expect(ack.success).toBe(false);
-      expect(ack.error).toBe('content must not be empty');
-      socket.disconnect();
-    });
-
-    it("surfaces the stub's rejection as an ack error", async () => {
-      stub.setSendMessageBehavior(() => ({
-        ok: false,
-        status: 403,
-        error: 'Not a member of this room',
-      }));
-      const socket = await connectWithTicket(await wsTicketService.issue(randomUUID()));
-
-      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
-        roomId: randomUUID(),
-        content: 'intruder',
-      });
-
-      expect(ack.success).toBe(false);
-      expect(ack.error).toBe('Not a member of this room');
-      socket.disconnect();
-    });
-  });
-```
-
-- [ ] **Step 2: Run test to verify it fails**
-
-Run: `cd gateway && npm test -- events.gateway`
-Expected: FAIL — no `message:send` listener; ack callbacks never fire.
-
-- [ ] **Step 3: Implement `message:send`**
-
-Add to `gateway/src/realtime/events.gateway.ts`, inside the class:
-
-```typescript
-  @SubscribeMessage('message:send')
-  async handleMessageSend(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() body: { roomId: string; content: string },
-  ): Promise<AckResponse> {
-    if (!body?.content || typeof body.content !== 'string' || !body.content.trim()) {
-      return { success: false, error: 'content must not be empty' };
-    }
-
-    const result = await this.internalChatClient.sendMessage(body.roomId, client.data.userId, body.content);
-    return result;
-  }
-```
-
-- [ ] **Step 4: Run test to verify it passes**
-
-Run: `cd gateway && npm test -- events.gateway`
-Expected: PASS.
-
-- [ ] **Step 5: Write the failing test for `MessageSubscriberService`**
-
-```typescript
-// gateway/src/realtime/message-subscriber.service.spec.ts
+```typescript file=gateway/src/realtime/message-subscriber.service.spec.ts
 import { randomUUID } from 'crypto';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
@@ -3264,15 +4550,83 @@ describe('MessageSubscriberService', () => {
 });
 ```
 
-- [ ] **Step 6: Run test to verify it fails**
+```edit file=gateway/src/realtime/events.gateway.spec.ts
+<<<<<<< SEARCH
+    });
+  });
 
-Run: `cd gateway && npm test -- message-subscriber`
-Expected: FAIL — `Cannot find module './message-subscriber.service'`.
+  describe('presence', () => {
+    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
+      return new Promise((resolve) => socket.emit(event, payload, resolve));
+=======
+    });
+  });
 
-- [ ] **Step 7: Write minimal implementation**
+  describe('message:send', () => {
+    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
+      return new Promise((resolve) => socket.emit(event, payload, resolve));
+    }
 
-```typescript
-// gateway/src/realtime/message-subscriber.service.ts
+    it('acks success when the stub accepts the send', async () => {
+      const userId = randomUUID();
+      const roomId = randomUUID();
+      stub.setSendMessageBehavior(() => ({ ok: true }));
+      const socket = await connectWithTicket(await wsTicketService.issue(userId));
+
+      const ack = await emitWithAck<{ success: boolean }>(socket, 'message:send', {
+        roomId,
+        content: 'hello',
+      });
+
+      expect(ack.success).toBe(true);
+      socket.disconnect();
+    });
+
+    it('rejects empty content without calling the internal client', async () => {
+      const socket = await connectWithTicket(await wsTicketService.issue(randomUUID()));
+
+      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
+        roomId: randomUUID(),
+        content: '   ',
+      });
+
+      expect(ack.success).toBe(false);
+      expect(ack.error).toBe('content must not be empty');
+      socket.disconnect();
+    });
+
+    it("surfaces the stub's rejection as an ack error", async () => {
+      stub.setSendMessageBehavior(() => ({
+        ok: false,
+        status: 403,
+        error: 'Not a member of this room',
+      }));
+      const socket = await connectWithTicket(await wsTicketService.issue(randomUUID()));
+
+      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
+        roomId: randomUUID(),
+        content: 'intruder',
+      });
+
+      expect(ack.success).toBe(false);
+      expect(ack.error).toBe('Not a member of this room');
+      socket.disconnect();
+    });
+  });
+
+  describe('presence', () => {
+    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
+      return new Promise((resolve) => socket.emit(event, payload, resolve));
+>>>>>>> REPLACE
+```
+
+```bash run cwd=gateway expect=fail match="Cannot find module './message-subscriber.service'"
+npx jest src/realtime/message-subscriber.service
+```
+
+### Bước 2 — Viết code (GREEN)
+
+```typescript file=gateway/src/realtime/message-subscriber.service.ts
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import Redis from 'ioredis';
 import { REDIS } from '../redis/redis.constants';
@@ -3285,6 +4639,11 @@ interface ChatMessagePayload {
   message: unknown;
 }
 
+/**
+ * Sole emitter of `message:new`. Chat-service publishes here after persisting
+ * (RoomsService.sendMessage), so this also covers REST-only sends with no WS
+ * connection involved in the send itself.
+ */
 @Injectable()
 export class MessageSubscriberService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MessageSubscriberService.name);
@@ -3294,6 +4653,8 @@ export class MessageSubscriberService implements OnModuleInit, OnModuleDestroy {
     @Inject(REDIS) redis: Redis,
     private readonly gateway: EventsGateway,
   ) {
+    // Subscribe mode locks the connection to pub/sub commands only, so this
+    // must never be the shared REDIS client used elsewhere for normal commands.
     this.sub = redis.duplicate();
   }
 
@@ -3316,40 +4677,110 @@ export class MessageSubscriberService implements OnModuleInit, OnModuleDestroy {
 }
 ```
 
-- [ ] **Step 8: Run test to verify it passes**
+```edit file=gateway/src/realtime/events.gateway.ts
+<<<<<<< SEARCH
+    return { success: true };
+  }
 
-Run: `cd gateway && npm test -- message-subscriber`
-Expected: PASS, 1 test.
+  @SubscribeMessage('room:unsubscribe')
+  async handleUnsubscribe(
+    @ConnectedSocket() client: Socket,
+=======
+    return { success: true };
+  }
 
-- [ ] **Step 9: Run the full gateway suite**
+  @SubscribeMessage('message:send')
+  async handleMessageSend(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: { roomId: string; content: string },
+  ): Promise<AckResponse> {
+    if (!body?.content || typeof body.content !== 'string' || !body.content.trim()) {
+      return { success: false, error: 'content must not be empty' };
+    }
 
-Run: `cd gateway && npm test`
-Expected: all specs PASS.
+    const result = await this.internalChatClient.sendMessage(body.roomId, client.data.userId, body.content);
+    return result;
+  }
 
-- [ ] **Step 10: Commit**
+  @SubscribeMessage('room:unsubscribe')
+  async handleUnsubscribe(
+    @ConnectedSocket() client: Socket,
+>>>>>>> REPLACE
+```
 
-```bash
-git add gateway/src/realtime/events.gateway.ts gateway/src/realtime/events.gateway.spec.ts gateway/src/realtime/message-subscriber.service.ts gateway/src/realtime/message-subscriber.service.spec.ts
-git commit -m "feat(gateway): add message:send + Redis pub/sub message:new broadcast"
+1. *Nghĩa là gì:* `message:send` chặn nội dung rỗng/không phải chuỗi ngay tại gateway rồi uỷ quyền cho chat-service. `MessageSubscriberService` mở một connection Redis riêng, `SUBSCRIBE chat:message:new`, và với mỗi payload JSON gọi `server.to(roomId).emit('message:new', message)`.
+2. *Vì sao cần:* nửa còn lại của việc chat-service đã làm ở Task 6 — không có subscriber thì tin được lưu và publish nhưng không ai phát cho client.
+3. *Vì sao chọn cách này:* connection ở chế độ subscribe **không chạy được lệnh thường**, nên phải `redis.duplicate()` thay vì dùng client chung `REDIS`. Bao parse JSON trong `try/catch` để một payload hỏng không làm sập subscriber. Kiểm nội dung rỗng ở gateway *và* chat-service (DTO) là phòng thủ hai lớp; lớp ở gateway tránh gọi mạng vô ích.
+4. *Hoạt động thế nào:* chat-service `PUBLISH` ⇒ Redis gửi tới **mọi** subscriber (mọi instance gateway) ⇒ mỗi instance `emit` tới phòng ⇒ client nhận. ⚠ Với **nhiều instance** dòng `server.to(roomId).emit(...)` có một lỗi tinh vi (tin tới 2 lần) — test ở bước này chỉ chạy **một** instance nên chưa thấy; Task 23 phơi bày và sửa.
+
+```bash run cwd=gateway match="Tests:.*passed" timeout=300
+npx jest src/realtime && npx tsc --noEmit
+```
+
+### Bước 3 — Commit
+
+```bash run
+git add -A && git commit -qm "feat(gateway): add message:send + Redis pub/sub message:new broadcast"
 ```
 
 ---
 
-## Part D — reverse proxy + module wiring
+# Phần D — Reverse proxy, ráp module, web
 
-### Task 20: `ProxyController` (TDD)
+## Task 20: `ProxyController` — reverse proxy "ngu" cho `/auth/*` và `/rooms*`
 
-**Files:**
-- Create: `gateway/src/proxy/proxy.controller.ts`, `gateway/src/proxy/proxy.controller.spec.ts`
+**Mục tiêu.** Gateway chuyển tiếp mọi request `/auth/*` tới auth-service và `/rooms`, `/rooms/*` tới chat-service, rồi trả nguyên **status + body** về cho client. **Vì sao ở lúc này:** phần WebSocket đã đủ; còn lại là "một điểm vào" cho REST để web chỉ cần biết một địa chỉ.
 
-**Interfaces:**
-- Consumes: `@nestjs/axios`'s `HttpService`, env `AUTH_SERVICE_URL`/`CHAT_SERVICE_URL`.
-- Produces: `ProxyController` — forwards `/auth/*` to auth-service, `/rooms*` to chat-service.
+**File:** Tạo `gateway/src/proxy/proxy.controller.ts`, `gateway/src/proxy/proxy.controller.spec.ts`.
 
-- [ ] **Step 1: Write the failing test**
+**Hợp đồng tạo ra:**
+- `/auth/*` → `AUTH_SERVICE_URL` (mặc định `http://localhost:3010`); `/rooms` và `/rooms/*` → `CHAT_SERVICE_URL` (mặc định `http://localhost:3000`). Mọi phương thức HTTP (`@All`).
+- Chuyển tiếp **đúng một header**: `Authorization` (nếu có). Mã trạng thái và body của dịch vụ đích được trả lại nguyên (kể cả 4xx/5xx).
+- **Không** xác thực, không biến đổi nghiệp vụ ("proxy ngu"): auth-service và chat-service tự kiểm JWT như trước.
+- `/internal/*` **không được** proxy (ngoài hai tiền tố trên).
 
-```typescript
-// gateway/src/proxy/proxy.controller.spec.ts
+**Vì sao "ngu" mà không xác thực ở gateway?** Nếu gateway xác thực thì logic quyền bị tách làm hai chỗ (gateway và service) và mỗi thay đổi quy tắc phải sửa cả hai. Để service đích tự xác thực giữ **một nguồn sự thật**; gateway chỉ làm "ống dẫn". Hệ quả bảo mật hay: vì chỉ `Authorization` được chuyển tiếp, một client **không thể** nhồi `X-Internal-Secret`/`X-Internal-User-Id` qua gateway để giả làm "nội bộ" — hai header đó bị bỏ giữa đường.
+
+### ⚠ Lỗi: hai decorator `@All` chồng lên một method — `/rooms` trả 404 âm thầm
+
+- **Triệu chứng.** `GET /rooms` (danh sách phòng, **không** có phần đuôi) qua gateway trả `404 Cannot GET /rooms`, trong khi `/rooms/<id>/messages` chạy bình thường. Test của plan cũ không phát hiện vì chỉ gọi `/rooms/some-room/messages`; lỗi chỉ hiện khi web mở trang `/chat` (gọi `GET /rooms`).
+- **Nguyên nhân gốc.** Plan cũ viết
+  ```typescript
+  @All('rooms')
+  @All('rooms/*')
+  proxyRooms(@Req() req: Request, @Res() res: Response) {
+    return this.forward(req, res, process.env.CHAT_SERVICE_URL ?? 'http://localhost:3000');
+  }
+  ```
+  Mỗi `@All(path)` ghi metadata `path` của method — decorator thứ hai **ghi đè** cái thứ nhất, nên chỉ `rooms/*` còn lại; đường `rooms` (không đuôi) không bao giờ được đăng ký. Không có lỗi biên dịch hay cảnh báo nào. (Đây là kết luận từ việc so plan cũ với commit thật — commit dùng dạng mảng — và từ thí nghiệm bên dưới, không phải từ ghi chú của tác giả.)
+- **Các phương án.**
+  - **A. Một decorator nhận mảng đường dẫn:** `@All(['rooms', 'rooms/*'])`. Nest hỗ trợ sẵn; một method, hai đường; không thêm code.
+  - **B. Hai method riêng** (`proxyRoomsRoot`, `proxyRoomsWildcard`) cùng gọi `forward`. Rõ ràng, nhưng lặp.
+  - **C. Một pattern duy nhất** (`rooms{/*path}` / regex). Gọn, nhưng cú pháp pattern phụ thuộc phiên bản Express/`path-to-regexp` — dễ vỡ khi nâng cấp.
+- **Chọn gì & vì sao.** **A**: ít code nhất, ý đồ lộ rõ ("hai đường này đều thuộc method này"), không phụ thuộc cú pháp pattern.
+- **Cách sửa.** Dùng dạng mảng ở code bên dưới.
+- **Cách kiểm chứng.** Thí nghiệm dưới đây gọi hai decorator **như hàm** rồi in metadata `path` mà Nest sẽ đọc — dạng chồng chỉ giữ `rooms/*`, dạng mảng giữ cả hai. (Hộp này chỉ là minh hoạ, không tạo file trong repo.)
+
+```bash run cwd=gateway match='stacked="rooms/\*" array=\["rooms","rooms/\*"\]'
+node -e "
+require('reflect-metadata');
+const { All } = require('@nestjs/common');
+const stacked = { value: function () {} };
+All('rooms')({}, 'm', stacked);
+All('rooms/*')({}, 'm', stacked);
+const array = { value: function () {} };
+All(['rooms', 'rooms/*'])({}, 'm', array);
+console.log('stacked=' + JSON.stringify(Reflect.getMetadata('path', stacked.value)) + ' array=' + JSON.stringify(Reflect.getMetadata('path', array.value)));
+"
+```
+
+> Test của task này (bản trong git) **vẫn không** kiểm `GET /rooms` trần — nó chỉ kiểm `/rooms/some-room/messages`. Ta giữ nguyên spec để cây file khớp commit cuối; thí nghiệm ở trên và smoke test (Task 26, bước gọi `GET /rooms` qua gateway) mới là bằng chứng cho đường `rooms` trần.
+
+### Bước 1 — Viết test trước (RED)
+
+Hai backend giả (server HTTP thật) đóng vai auth-service và chat-service: test kiểm (1) `/auth/login` được chuyển tới backend auth, trả đúng body/status, **và** header `Authorization` được giữ; (2) `/rooms/some-room/messages` được chuyển tới backend chat, backend trả `403` thì client nhận `403` + body y nguyên (proxy không "làm đẹp" lỗi).
+
+```typescript file=gateway/src/proxy/proxy.controller.spec.ts
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { HttpModule } from '@nestjs/axios';
@@ -3433,15 +4864,13 @@ describe('ProxyController', () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+```bash run cwd=gateway expect=fail match="Cannot find module './proxy.controller'"
+npx jest src/proxy
+```
 
-Run: `cd gateway && npm test -- proxy.controller`
-Expected: FAIL — `Cannot find module './proxy.controller'`.
+### Bước 2 — Viết controller (GREEN)
 
-- [ ] **Step 3: Write minimal implementation**
-
-```typescript
-// gateway/src/proxy/proxy.controller.ts
+```typescript file=gateway/src/proxy/proxy.controller.ts
 import { All, Controller, Req, Res } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { Request, Response } from 'express';
@@ -3457,8 +4886,7 @@ export class ProxyController {
     return this.forward(req, res, process.env.AUTH_SERVICE_URL ?? 'http://localhost:3010');
   }
 
-  @All('rooms')
-  @All('rooms/*')
+  @All(['rooms', 'rooms/*'])
   proxyRooms(@Req() req: Request, @Res() res: Response) {
     return this.forward(req, res, process.env.CHAT_SERVICE_URL ?? 'http://localhost:3000');
   }
@@ -3477,31 +4905,61 @@ export class ProxyController {
 }
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+1. *Nghĩa là gì:* `forward` dựng một request axios tới `<đích><originalUrl>` (giữ cả query string), cùng phương thức, cùng body (`req.body` đã được Nest parse JSON), chỉ kèm `authorization`. `validateStatus: () => true` bảo axios **không ném lỗi** với 4xx/5xx — ta muốn chuyển chúng nguyên vẹn. Rồi `res.status(...).json(...)`.
+2. *Vì sao cần:* web (và bất kỳ client nào) chỉ cần nói chuyện với một địa chỉ; sau này thêm rate limit/log/CORS tập trung ở đây mà không đụng service.
+3. *Vì sao chọn cách này:* dùng `@nestjs/axios` + `firstValueFrom` (axios trả Observable) thay vì thư viện proxy tổng quát (`http-proxy-middleware`) vì nhu cầu hẹp — hai tiền tố, một header — và muốn kiểm soát chính xác header nào đi qua. Đánh đổi: đáp luôn bằng JSON (`res.json`), nên phản hồi không-phải-JSON của service đích sẽ bị bọc lại (ghi ở "Giới hạn đã biết").
+4. *Hoạt động thế nào:* `@All('auth/*')` và `@All(['rooms','rooms/*'])` bắt mọi phương thức; handler gọi `forward(req, res, <env URL>)`. Biến môi trường được đọc **mỗi request** (không đọc lúc khởi tạo) để test đổi URL giữa các case.
 
-Run: `cd gateway && npm test -- proxy.controller`
-Expected: PASS, 2 tests.
+```bash run cwd=gateway match="Tests:.*2 passed" timeout=300
+npx jest src/proxy && npx tsc --noEmit
+```
 
-- [ ] **Step 5: Commit**
+### Bước 3 — Commit
 
-```bash
-git add gateway/src/proxy
-git commit -m "feat(gateway): add dumb reverse-proxy for /auth/* and /rooms*"
+```bash run
+git add -A && git commit -qm "feat(gateway): add dumb reverse-proxy for /auth/* and /rooms*"
 ```
 
 ---
 
-### Task 21: Wire `gateway/src/app.module.ts` + `main.ts` (no TDD — module wiring)
+## Task 21: Ráp `AppModule` + `main.ts`, và biến môi trường
 
-**Files:**
-- Modify: `gateway/src/app.module.ts`, `gateway/src/main.ts`
+**Mục tiêu.** Đăng ký mọi thứ vào `AppModule` của gateway (Redis, HTTP client, Passport, Auth, hai controller, các service) và gắn `RedisIoAdapter` vào `main.ts` để Socket.IO chạy đa-instance. Thêm file `.env` cho dev. **Vì sao ở lúc này:** mọi mảnh (Task 11–20) đã có test riêng; giờ ghép lại thành app chạy được.
 
-**Interfaces:**
-- Produces: a fully wired gateway app — every provider/controller from Tasks 9-20 registered.
+**File:** Sửa `gateway/src/app.module.ts`, `gateway/src/main.ts`; tạo `gateway/.env`.
 
-- [ ] **Step 1: Write `gateway/src/app.module.ts`**
+**Hợp đồng tạo ra — biến môi trường của gateway:**
 
-```typescript
+| Biến | Mặc định (nếu thiếu) | Ý nghĩa |
+|---|---|---|
+| `PORT` | `3020` | cổng HTTP + WebSocket |
+| `REDIS_URL` | `redis://localhost:6379` | Redis dùng cho ticket, presence, pub/sub, adapter |
+| `AUTH_JWKS_URL` | `http://localhost:3010/.well-known/jwks.json` | nơi lấy public key |
+| `JWT_ISSUER` / `JWT_AUDIENCE` | `auth-service` / `realtime-chat` | claim bắt buộc |
+| `AUTH_SERVICE_URL` | `http://localhost:3010` | đích của `/auth/*` |
+| `CHAT_SERVICE_URL` | `http://localhost:3000` | đích của `/rooms*` và API nội bộ |
+| `INTERNAL_SECRET` | *(rỗng — **bắt buộc đặt**)* | secret dùng chung với chat-service |
+
+**`INTERNAL_SECRET` phải giống hệt ở hai bên.** Chat-service đọc nó từ `.env` ở thư mục gốc (Nest `ConfigModule`); gateway đọc từ `gateway/.env`. Nếu **thiếu ở chat-service** thì (nhờ Task 4) mọi request nội bộ bị `401` — an toàn nhưng gateway không làm được gì; nếu **khác nhau** cũng `401`. Sinh một secret ngẫu nhiên:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+và thêm **cùng một giá trị** vào hai nơi: dòng `INTERNAL_SECRET="<giá trị>"` ở `.env` của chat-service (thư mục gốc, nối thêm vào file đang có — **đừng ghi đè**) và trong `gateway/.env` dưới đây.
+
+### Bước 1 — Ráp module
+
+```edit file=gateway/src/app.module.ts
+<<<<<<< SEARCH
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+
+@Module({
+  imports: [ConfigModule.forRoot({ isGlobal: true })],
+})
+export class AppModule {}
+=======
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { HttpModule } from '@nestjs/axios';
@@ -3539,11 +4997,22 @@ import {
   ],
 })
 export class AppModule {}
+>>>>>>> REPLACE
 ```
 
-- [ ] **Step 2: Update `gateway/src/main.ts`** to install the Redis Socket.IO adapter and shutdown hooks:
+```edit file=gateway/src/main.ts
+<<<<<<< SEARCH
+import { NestFactory } from '@nestjs/core';
+import { ValidationPipe } from '@nestjs/common';
+import { AppModule } from './app.module';
 
-```typescript
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+  app.enableShutdownHooks();
+  await app.listen(process.env.PORT ?? 3020);
+}
+=======
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import Redis from 'ioredis';
@@ -3558,71 +5027,19 @@ async function bootstrap() {
   app.enableShutdownHooks();
   await app.listen(process.env.PORT ?? 3020);
 }
-bootstrap();
+>>>>>>> REPLACE
 ```
 
-- [ ] **Step 3: Run the full gateway suite + typecheck**
+1. *Nghĩa là gì:* `app.module.ts` liệt kê: `RedisModule` (token `REDIS`), `HttpModule` (axios cho proxy), `PassportModule` + `AuthModule` (xác minh JWT), hai controller (`ProxyController`, `WsTicketController`) và các provider (`WsTicketService`, `EventsGateway`, `MessageSubscriberService`, `InternalChatClient`, `PresenceService`, `PRESENCE_OPTIONS`). `main.ts` thêm `useWebSocketAdapter(new RedisIoAdapter(...))`.
+2. *Vì sao cần:* từng mảnh đã có test riêng với module riêng; chưa có gì chứng minh chúng **ghép được** cho tới khi ta dựng app thật.
+3. *Vì sao chọn cách này:* `PRESENCE_OPTIONS` được cấp bằng `useValue: DEFAULT_PRESENCE_OPTIONS` để test có thể ghi đè (TTL 1 giây) còn production dùng 60 giây/20 giây. Gắn adapter **trong `main.ts`** (không phải module) vì `useWebSocketAdapter` là API của `app`, chạy trước `listen`.
+4. *Hoạt động thế nào:* `app.get(REDIS)` lấy client chung từ DI; adapter `duplicate()` ra hai connection pub/sub riêng.
 
-Run: `cd gateway && npm run typecheck && npm test`
-Expected: both exit 0.
+### Bước 2 — File `.env` cho dev
 
-- [ ] **Step 4: Boot it for real against the (also-booted) chat-service and auth-service**
+`gateway/.env` (git bỏ qua). Giá trị `INTERNAL_SECRET` dưới đây chỉ để chạy trên máy dev — thay bằng giá trị ngẫu nhiên của bạn và dùng **cùng** giá trị ở chat-service:
 
-Start chat-service, auth-service, and gateway each in the background from their own directories (`node dist/main.js` after `npm run build` in each). Set `gateway/.env` first (see Task 22) with matching `INTERNAL_SECRET` to chat-service's `.env`. Then:
-
-```bash
-curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3020/rooms   # expect 401 (proxied to chat-service, no token)
-curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3020/auth/me # expect 401 (proxied to auth-service, no token)
-```
-
-Stop all 3 processes afterward.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add gateway/src/app.module.ts gateway/src/main.ts
-git commit -m "feat(gateway): wire full AppModule, Redis Socket.IO adapter, shutdown hooks"
-```
-
----
-
-### Task 22: Env files + `INTERNAL_SECRET` wiring (no TDD — config)
-
-**Files:**
-- Create: `gateway/.env`, `gateway/.env.test`
-- Modify: `.env`, `.env.test` (repo root — chat-service)
-
-**Interfaces:** none — configuration only.
-
-- [ ] **Step 1: Generate a shared `INTERNAL_SECRET`**
-
-```bash
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-```
-
-Use the printed value as `INTERNAL_SECRET` in every file below (same value everywhere).
-
-- [ ] **Step 2: Add to repo-root `.env`** (chat-service dev)
-
-Append:
-
-```
-INTERNAL_SECRET="<the generated value>"
-```
-
-- [ ] **Step 3: Add to repo-root `.env.test`** (chat-service test)
-
-Append:
-
-```
-INTERNAL_SECRET="test-internal-secret"
-```
-
-(Use a different, fixed, non-secret value for tests — real tests already set this directly per-file via `process.env.INTERNAL_SECRET = 'test-internal-secret'` in Tasks 2-5's specs; this `.env.test` entry is a fallback for any test that boots the full `AppModule` without overriding it, and for the final smoke test.)
-
-- [ ] **Step 4: Create `gateway/.env`**
-
-```
+```text file=gateway/.env
 PORT=3020
 REDIS_URL="redis://localhost:6379"
 AUTH_JWKS_URL="http://localhost:3010/.well-known/jwks.json"
@@ -3630,64 +5047,80 @@ JWT_ISSUER="auth-service"
 JWT_AUDIENCE="realtime-chat"
 AUTH_SERVICE_URL="http://localhost:3010"
 CHAT_SERVICE_URL="http://localhost:3000"
-INTERNAL_SECRET="<same value as repo-root .env>"
+INTERNAL_SECRET="dev-internal-secret-change-me"
 ```
 
-- [ ] **Step 5: Create `gateway/.env.test`**
+### Bước 3 — Biên dịch và khởi động thử
 
+```bash run cwd=gateway match="build ok"
+npx tsc --noEmit && npm run build && echo "build ok"
 ```
-REDIS_URL="redis://localhost:6379/1"
-INTERNAL_SECRET="test-internal-secret"
+
+Khởi động thử gateway **thật** (cần Redis đang chạy) để bắt lỗi DI mà `tsc` không thấy (ví dụ thiếu provider). Lệnh dưới bật server nền, chờ cổng mở, gọi `POST /ws-ticket` không token (phải `401`) và `GET /internal/users/x/room-ids` (phải `404` — gateway **không** proxy đường nội bộ), rồi tắt server.
+
+```bash run cwd=gateway timeout=120 match="gateway boot ok"
+PORT=3020 INTERNAL_SECRET=x REDIS_URL=redis://localhost:6379/1 node dist/main.js > /tmp/gateway-boot.log 2>&1 &
+GW=$!
+trap 'kill $GW 2>/dev/null || true; wait $GW 2>/dev/null || true' EXIT
+for i in $(seq 1 40); do
+  curl -s -o /dev/null http://localhost:3020/ws-ticket -X POST && break
+  sleep 0.5
+done
+test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:3020/ws-ticket)" = 401
+test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3020/internal/users/x/room-ids)" = 404
+echo "gateway boot ok"
 ```
 
-- [ ] **Step 6: Verify both `.env` files are gitignored**
+### Bước 4 — Commit
 
-Run: `git check-ignore gateway/.env gateway/.env.test .env .env.test`
-Expected: all 4 paths print (confirming they're ignored — chat-service's root `.gitignore` already covers `.env`/`.env.test`; if `gateway/.env`/`gateway/.env.test` don't print, add `.env` and `.env.test` to the repo-root `.gitignore` if not already a blanket pattern covering subdirectories).
-
-- [ ] **Step 7: Commit** (only if `.gitignore` needed changes — the `.env` files themselves must never be committed)
-
-```bash
-git status --short   # confirm no .env files are staged
-git add .gitignore    # only if Step 6 required a change
-git commit -m "chore: ensure gateway env files are gitignored"   # only if there's something to commit
+```bash run
+git add -A && git commit -qm "feat(gateway): wire full AppModule, Redis Socket.IO adapter, shutdown hooks"
 ```
 
 ---
 
-## Part E — web/ changes
+## Task 22: Web chỉ biết một địa chỉ — `GATEWAY_URL`
 
-### Task 23: Consolidate `web/` to a single `GATEWAY_URL` (no TDD — BFF config)
+**Mục tiêu.** Toàn bộ web (Next.js, đóng vai BFF + trình duyệt) gọi REST **và** mở WebSocket tới gateway; xoá `AUTH_URL`/`NEST_URL`. **Vì sao ở lúc này:** gateway đã chạy được và proxy `/auth/*`, `/rooms*`, phát `/ws-ticket` và WebSocket — web chuyển sang dùng nó mà không mất tính năng nào.
 
-**Files:**
-- Create: `web/lib/gateway.ts`
-- Delete: `web/lib/nest.ts`, `web/lib/auth.ts`
-- Modify: `web/lib/nest-fetch.ts`, `web/middleware.ts`, `web/app/api/login/route.ts`, `web/app/api/register/route.ts`, `web/app/chat/page.tsx`, `web/app/chat/chat-client.tsx`, `web/.env.local`
+**File:** Tạo `web/lib/gateway.ts`; sửa `web/lib/nest-fetch.ts`, `web/middleware.ts`, `web/app/api/login/route.ts`, `web/app/api/register/route.ts`, `web/app/chat/page.tsx`, `web/app/chat/chat-client.tsx`; xoá `web/lib/auth.ts`, `web/lib/nest.ts`.
 
-**Interfaces:**
-- Produces: `GATEWAY_URL` (server-side) — replaces `NEST_URL` and `AUTH_URL` everywhere in `web/`.
+**Hợp đồng tạo ra:** `GATEWAY_URL` (server-side, mặc định `http://localhost:3020`) và `NEXT_PUBLIC_GATEWAY_URL` (trình duyệt, cho Socket.IO, mặc định `http://localhost:3020`). Không còn `AUTH_URL`, `NEST_URL`, `NEXT_PUBLIC_NEST_URL`.
 
-- [ ] **Step 1: Create `web/lib/gateway.ts`**
+> Lưu ý Next.js: biến `NEXT_PUBLIC_*` được **nhúng vào bundle lúc build**; đổi giá trị thì phải build lại web.
 
-```typescript
+### Bước 1 — Một module địa chỉ duy nhất
+
+```typescript file=web/lib/gateway.ts
 export const GATEWAY_URL = process.env.GATEWAY_URL ?? 'http://localhost:3020';
 ```
 
-- [ ] **Step 2: Delete the old lib files**
+### Bước 2 — Thay mọi chỗ dùng địa chỉ cũ
 
-```bash
-git rm web/lib/nest.ts web/lib/auth.ts
-```
+```edit file=web/lib/nest-fetch.ts
+<<<<<<< SEARCH
+import { cookies } from 'next/headers';
+import { NEST_URL } from './nest';
+import { AUTH_URL } from './auth';
 
-- [ ] **Step 3: Update `web/lib/nest-fetch.ts`** — replace `NEST_URL`/`AUTH_URL` imports with `GATEWAY_URL`, used for both the forwarded call and the refresh call:
-
-```typescript
+// nestFetch is only ever called from inside Next.js Route Handlers
+// (web/app/api/.../route.ts), where cookies() from next/headers is writable:
+=======
 import { cookies } from 'next/headers';
 import { GATEWAY_URL } from './gateway';
 
-export async function nestFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  const cookieStore = cookies();
-  let accessToken = cookieStore.get('access_token')?.value;
+// nestFetch is only ever called from inside Next.js Route Handlers
+// (web/app/api/.../route.ts), where cookies() from next/headers is writable:
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+  const refreshToken = cookieStore.get('refresh_token')?.value;
+
+  const doFetch = (token?: string) =>
+    fetch(`${NEST_URL}${path}`, {
+      ...init,
+      headers: { ...init.headers, Authorization: `Bearer ${token ?? ''}` },
+    });
+=======
   const refreshToken = cookieStore.get('refresh_token')?.value;
 
   const doFetch = (token?: string) =>
@@ -3695,7 +5128,16 @@ export async function nestFetch(path: string, init: RequestInit = {}): Promise<R
       ...init,
       headers: { ...init.headers, Authorization: `Bearer ${token ?? ''}` },
     });
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+  let response = await doFetch(accessToken);
 
+  if (response.status === 401 && refreshToken) {
+    const refreshRes = await fetch(`${AUTH_URL}/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+=======
   let response = await doFetch(accessToken);
 
   if (response.status === 401 && refreshToken) {
@@ -3703,23 +5145,54 @@ export async function nestFetch(path: string, init: RequestInit = {}): Promise<R
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refreshToken }),
-    });
-    if (refreshRes.ok) {
-      const tokens = await refreshRes.json();
-      accessToken = tokens.accessToken;
-      cookieStore.set('access_token', tokens.accessToken, { httpOnly: true, path: '/' });
-      cookieStore.set('refresh_token', tokens.refreshToken, { httpOnly: true, path: '/' });
-      response = await doFetch(accessToken);
-    }
-  }
-
-  return response;
-}
+>>>>>>> REPLACE
 ```
 
-- [ ] **Step 4: Update `web/app/api/login/route.ts`** and `web/app/api/register/route.ts` — change the import and the fetch target (both files follow the same pattern; shown for `login`, apply the same substitution to `register`):
+```edit file=web/middleware.ts
+<<<<<<< SEARCH
+import { NextRequest, NextResponse } from 'next/server';
+import { AUTH_URL } from './lib/auth';
 
-```typescript
+// Protects routes that render via a Server Component reading cookies()
+// directly (e.g. app/chat/page.tsx). Server Components cannot write cookies
+=======
+import { NextRequest, NextResponse } from 'next/server';
+import { GATEWAY_URL } from './lib/gateway';
+
+// Protects routes that render via a Server Component reading cookies()
+// directly (e.g. app/chat/page.tsx). Server Components cannot write cookies
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+    return NextResponse.next();
+  }
+
+  const refreshRes = await fetch(`${AUTH_URL}/auth/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken }),
+=======
+    return NextResponse.next();
+  }
+
+  const refreshRes = await fetch(`${GATEWAY_URL}/auth/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken }),
+>>>>>>> REPLACE
+```
+
+```edit file=web/app/api/login/route.ts
+<<<<<<< SEARCH
+import { NextRequest, NextResponse } from 'next/server';
+import { AUTH_URL } from '../../../lib/auth';
+
+export async function POST(request: NextRequest) {
+  const body = await request.json();
+  const nestResponse = await fetch(`${AUTH_URL}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+=======
 import { NextRequest, NextResponse } from 'next/server';
 import { GATEWAY_URL } from '../../../lib/gateway';
 
@@ -3729,47 +5202,58 @@ export async function POST(request: NextRequest) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-  });
-
-  if (!nestResponse.ok) {
-    const error = await nestResponse.json();
-    return NextResponse.json(error, { status: nestResponse.status });
-  }
-
-  const { accessToken, refreshToken } = await nestResponse.json();
-  const response = NextResponse.json({ success: true });
-  response.cookies.set('access_token', accessToken, { httpOnly: true, path: '/' });
-  response.cookies.set('refresh_token', refreshToken, { httpOnly: true, path: '/' });
-  return response;
-}
+>>>>>>> REPLACE
 ```
 
-(For `register/route.ts`, keep everything identical except `/auth/login` → `/auth/register`, same as it already differs today.)
+```edit file=web/app/api/register/route.ts
+<<<<<<< SEARCH
+import { NextRequest, NextResponse } from 'next/server';
+import { AUTH_URL } from '../../../lib/auth';
 
-- [ ] **Step 5: Update `web/middleware.ts`** — replace the `AUTH_URL` import/usage with `GATEWAY_URL`:
+export async function POST(request: NextRequest) {
+  const body = await request.json();
+  const nestResponse = await fetch(`${AUTH_URL}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+=======
+import { NextRequest, NextResponse } from 'next/server';
+import { GATEWAY_URL } from '../../../lib/gateway';
 
-```typescript
-import { GATEWAY_URL } from './lib/gateway';
+export async function POST(request: NextRequest) {
+  const body = await request.json();
+  const nestResponse = await fetch(`${GATEWAY_URL}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+>>>>>>> REPLACE
 ```
 
-and change the one `fetch(\`${AUTH_URL}/auth/refresh\`, ...)` call to `fetch(\`${GATEWAY_URL}/auth/refresh\`, ...)`. Leave every other line in the file unchanged.
+```edit file=web/app/chat/page.tsx
+<<<<<<< SEARCH
+import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
+import { NEST_URL } from '../../lib/nest';
+import { ChatClient } from './chat-client';
 
-- [ ] **Step 6: Update `web/app/chat/page.tsx`** — replace the `NEST_URL` import/usage with `GATEWAY_URL`:
-
-```typescript
+interface Room {
+=======
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { GATEWAY_URL } from '../../lib/gateway';
 import { ChatClient } from './chat-client';
 
 interface Room {
-  id: string;
-  name: string;
-}
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+    redirect('/login');
+  }
 
-export default async function ChatPage() {
-  const accessToken = cookies().get('access_token')?.value;
-  if (!accessToken) {
+  const res = await fetch(`${NEST_URL}/rooms`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    cache: 'no-store',
+  });
+=======
     redirect('/login');
   }
 
@@ -3777,114 +5261,1090 @@ export default async function ChatPage() {
     headers: { Authorization: `Bearer ${accessToken}` },
     cache: 'no-store',
   });
+>>>>>>> REPLACE
+```
 
-  if (!res.ok) {
-    redirect('/login');
+```edit file=web/app/chat/chat-client.tsx
+<<<<<<< SEARCH
+    // callback below. There's no async gap before the socket exists, so a
+    // fast unmount is handled entirely by calling socket.disconnect() in the
+    // cleanup below, which is safe to call regardless of connection state.
+    const socket = io(process.env.NEXT_PUBLIC_NEST_URL ?? 'http://localhost:3000', {
+      transports: ['websocket'], // no sticky sessions needed behind a load balancer
+      auth: (cb) => {
+        fetch('/api/ws-ticket')
+=======
+    // callback below. There's no async gap before the socket exists, so a
+    // fast unmount is handled entirely by calling socket.disconnect() in the
+    // cleanup below, which is safe to call regardless of connection state.
+    const socket = io(process.env.NEXT_PUBLIC_GATEWAY_URL ?? 'http://localhost:3020', {
+      transports: ['websocket'], // no sticky sessions needed behind a load balancer
+      auth: (cb) => {
+        fetch('/api/ws-ticket')
+>>>>>>> REPLACE
+```
+
+```delete
+web/lib/auth.ts
+web/lib/nest.ts
+```
+
+1. *Nghĩa là gì:* mọi `fetch` của BFF đi tới `${GATEWAY_URL}/…`; việc đổi token khi hết hạn (`/auth/refresh`) cũng qua gateway; Socket.IO trong trình duyệt nối `NEXT_PUBLIC_GATEWAY_URL`.
+2. *Vì sao cần:* trước phase này web phải biết 3 địa chỉ (auth, chat, và chat cho WebSocket); thêm một service là sửa web.
+3. *Vì sao chọn cách này:* giữ nguyên các route BFF (`/api/...`) và `nestFetch` — chỉ đổi *đích* — để thay đổi nhỏ và dễ rollback. Không đổi hợp đồng giữa trình duyệt và BFF.
+4. *Hoạt động thế nào:* ví dụ đăng nhập: trình duyệt → `POST /api/login` (Next) → `POST ${GATEWAY_URL}/auth/login` → gateway chuyển tới auth-service → trả token → BFF đặt cookie. Chat: trình duyệt xin ticket qua `/api/ws-ticket` → gateway `POST /ws-ticket` → rồi mở WebSocket thẳng tới gateway.
+
+### Bước 3 — Kiểm tra
+
+```bash run cwd=web match="web typecheck ok" timeout=300
+npx tsc --noEmit
+if grep -rn "AUTH_URL\|NEST_URL\|lib/nest'\|lib/auth'" app lib middleware.ts; then echo "stale reference to the old URLs"; exit 1; fi
+echo "web typecheck ok"
+```
+
+(Khối `if grep …` bảo đảm không còn tham chiếu nào tới địa chỉ cũ; `typecheck` đã bắt phần import hỏng.)
+
+### Bước 4 — Commit
+
+```bash run
+git add -A && git commit -qm "feat(web): route everything through a single GATEWAY_URL"
+```
+
+---
+
+# Phần E — Củng cố sau review (ba lỗi chỉ lộ khi chạy thật hoặc khi đọc kỹ)
+
+Ba task sau đây là các bước **người làm đi trước đã phải thêm** sau khi code "xanh": một lỗi hành vi chỉ lộ ra khi có **hai** gateway, một lỗi treo client khi chat-service chết, và một lỗ hổng bảo mật. Plan cũ không có chúng — nên ai làm theo plan cũ sẽ ra một gateway chạy được ở demo nhưng sai khi triển khai.
+
+## Task 23: Mỗi gateway chỉ phát cho socket **của chính nó** (`server.local`) — hết tin tới hai lần
+
+**Mục tiêu.** Khi chạy N instance gateway, mỗi client nhận **đúng một** bản `message:new` cho mỗi tin, không phải N bản. **Vì sao ở lúc này:** `MessageSubscriberService` (Task 19) và `RedisIoAdapter` (Task 11, gắn vào app ở Task 21) đã có; lỗi chỉ xuất hiện khi hai thứ này **cùng chạy trên nhiều instance** — thứ mà test một-instance của Task 19 không thể thấy.
+
+**File:** Tạo `gateway/src/realtime/message-subscriber.multi-instance.spec.ts`; sửa `gateway/src/realtime/message-subscriber.service.ts`.
+
+**Hợp đồng:** với `chat:message:new` được publish **một** lần, mỗi socket trong phòng — ở bất kỳ instance nào — nhận `message:new` **đúng một** lần.
+
+### ⚠ Lỗi: mọi instance đều `emit` qua Redis adapter ⇒ mỗi client nhận N bản
+
+- **Triệu chứng.** Chạy hai gateway; client A kết nối instance 1, client B kết nối instance 2, cả hai vào cùng phòng. Gửi *một* tin ⇒ **mỗi client nhận `message:new` hai lần** (cùng nội dung, cùng id). Với N instance: N lần. Không có lỗi nào trong log. Trong test hồi quy: `Expected length: 1`, `Received length: 2`.
+- **Nguyên nhân gốc.** Hai cơ chế "phát tin tới mọi instance" chạy **chồng nhau**:
+  1. *Redis pub/sub của ta:* chat-service `PUBLISH` một lần, **mọi** instance đều `SUBSCRIBE` nên *mỗi instance* tự phát `message:new` tới phòng.
+  2. *Redis adapter của Socket.IO:* `server.to(room).emit()` **không chỉ** phát cho socket cục bộ mà còn `PUBLISH` lệnh đó cho **mọi instance khác** để chúng phát cho socket của họ.
+
+  Instance 1 phát: socket cục bộ của nó nhận (1) **và** adapter báo instance 2 phát cho socket của 2. Instance 2 cũng nhận pub/sub của ta nên tự phát (2): socket của 2 nhận **lần nữa**. Tổng: mỗi socket nhận 2 lần. Tức là tin được "fan-out" hai lần, bằng hai đường độc lập.
+- **Các phương án.**
+  - **A. Subscriber chỉ phát cho socket cục bộ: `server.local.to(room).emit(...)`.** Vì *mọi* instance đã tự nhận pub/sub, mỗi instance chỉ cần phục vụ socket của chính nó; adapter không cần (và không được) lan thêm. Đổi đúng một từ khoá.
+  - **B. Chỉ một instance subscribe** (bầu leader) rồi để adapter fan-out. Mong manh: phải bầu/bầu lại leader, nếu leader chết thì tin mất cho tới khi có leader mới.
+  - **C. Bỏ subscriber riêng; để chat-service dùng `@socket.io/redis-emitter` phát thẳng vào kênh của adapter.** Hết trùng, nhưng chat-service **phải biết định dạng nội bộ** của Socket.IO adapter và buộc dính vào Socket.IO — đi ngược mục tiêu tách chat-service khỏi lớp realtime.
+  - **D. Khử trùng ở client theo `message.id`.** Che triệu chứng chứ không sửa nguyên nhân; vẫn tốn băng thông N lần và mọi client đều phải làm.
+- **Chọn gì & vì sao.** **A**: một thay đổi nhỏ, không thêm thành phần, giữ chat-service ngây thơ về Socket.IO. Nó đúng vì pub/sub của ta **đã là cơ chế phân phối đa-instance** cho `message:new`; adapter vẫn cần cho những chỗ *không có* pub/sub riêng (ví dụ `presence:update` ở Task 17 dùng `server.to()` đúng vì nó không có kênh pub/sub nào khác; và việc `join` phòng để các instance biết socket thuộc phòng nào).
+- **Cách sửa.** Thay `this.gateway.server.to(roomId)` bằng `this.gateway.server.local.to(roomId)`.
+- **Cách kiểm chứng.** Test hai-instance bên dưới: dựng **hai app đầy đủ**, mỗi app một client Socket.IO vào cùng phòng, publish **một** tin lên Redis, chờ 300 ms rồi khẳng định mỗi client nhận đúng một lần. (Ngưỡng 300 ms: đủ để cả hai subscriber *và* adapter kịp phát; nếu bản lỗi còn thì bản thứ hai chắc chắn đã tới trong khoảng đó. Test có `sleep(100)` đợi lệnh `join` lan qua adapter.)
+
+### Bước 1 — Viết test hồi quy trước (RED)
+
+```typescript file=gateway/src/realtime/message-subscriber.multi-instance.spec.ts
+import { randomUUID } from 'crypto';
+import { Test } from '@nestjs/testing';
+import { INestApplication } from '@nestjs/common';
+import { AddressInfo } from 'net';
+import Redis from 'ioredis';
+import { io, Socket as ClientSocket } from 'socket.io-client';
+import { RedisModule } from '../redis/redis.module';
+import { REDIS } from '../redis/redis.constants';
+import { RedisIoAdapter } from '../redis/redis-io.adapter';
+import { EventsGateway } from './events.gateway';
+import { WsTicketService } from './ws-ticket.service';
+import { PRESENCE_OPTIONS, DEFAULT_PRESENCE_OPTIONS, PresenceService } from './presence.service';
+import { InternalChatClient } from './internal-chat.client';
+import { MessageSubscriberService } from './message-subscriber.service';
+import { startChatStub, ChatStub } from '../../test/chat-stub';
+import { sleep } from '../../test/helpers';
+
+interface Instance {
+  app: INestApplication;
+  redis: Redis;
+  wsTicketService: WsTicketService;
+  url: string;
+}
+
+async function boot(): Promise<Instance> {
+  const moduleRef = await Test.createTestingModule({
+    imports: [RedisModule],
+    providers: [
+      EventsGateway,
+      WsTicketService,
+      PresenceService,
+      { provide: PRESENCE_OPTIONS, useValue: DEFAULT_PRESENCE_OPTIONS },
+      InternalChatClient,
+      MessageSubscriberService,
+    ],
+  }).compile();
+
+  const app = moduleRef.createNestApplication();
+  const redis = app.get<Redis>(REDIS);
+  app.useWebSocketAdapter(new RedisIoAdapter(app, redis));
+  await app.init();
+  await app.listen(0);
+  const url = `http://localhost:${(app.getHttpServer().address() as AddressInfo).port}`;
+  const wsTicketService = moduleRef.get(WsTicketService);
+  return { app, redis, wsTicketService, url };
+}
+
+function connectWithTicket(url: string, ticket: string): Promise<ClientSocket> {
+  return new Promise((resolve, reject) => {
+    const socket = io(url, {
+      auth: { ticket },
+      transports: ['websocket'],
+      reconnection: false,
+      forceNew: true,
+    });
+    socket.on('connect', () => resolve(socket));
+    socket.on('connect_error', reject);
+  });
+}
+
+describe('MessageSubscriberService (multi-instance)', () => {
+  let stub: ChatStub;
+  let instanceA: Instance;
+  let instanceB: Instance;
+
+  beforeAll(async () => {
+    stub = await startChatStub();
+    process.env.CHAT_SERVICE_URL = stub.url;
+    process.env.INTERNAL_SECRET = 'test-internal-secret';
+
+    instanceA = await boot();
+    instanceB = await boot();
+  });
+
+  afterAll(async () => {
+    await instanceA.app.close();
+    await instanceB.app.close();
+    await stub.close();
+  });
+
+  it('delivers a single chat:message:new publish to each client exactly once, not once per instance', async () => {
+    const roomId = randomUUID();
+    const userOnA = randomUUID();
+    const userOnB = randomUUID();
+    stub.setMember(roomId, userOnA, true);
+    stub.setMember(roomId, userOnB, true);
+
+    const socketOnA = await connectWithTicket(instanceA.url, await instanceA.wsTicketService.issue(userOnA));
+    const socketOnB = await connectWithTicket(instanceB.url, await instanceB.wsTicketService.issue(userOnB));
+
+    await new Promise<void>((resolve) => socketOnA.emit('room:subscribe', { roomId }, () => resolve()));
+    await new Promise<void>((resolve) => socketOnB.emit('room:subscribe', { roomId }, () => resolve()));
+    await sleep(100); // let the room join propagate through the Redis adapter
+
+    const receivedOnA: unknown[] = [];
+    const receivedOnB: unknown[] = [];
+    socketOnA.on('message:new', (msg) => receivedOnA.push(msg));
+    socketOnB.on('message:new', (msg) => receivedOnB.push(msg));
+
+    const message = {
+      id: randomUUID(),
+      roomId,
+      senderId: randomUUID(),
+      content: 'single delivery please',
+      createdAt: new Date().toISOString(),
+    };
+    // Simulates chat-service publishing once after persisting the message.
+    await instanceA.redis.publish('chat:message:new', JSON.stringify({ roomId, message }));
+
+    // Give both instances' subscribers and the Redis adapter time to deliver
+    // (and, if buggy, to double-deliver).
+    await sleep(300);
+
+    expect(receivedOnA).toHaveLength(1);
+    expect(receivedOnA[0]).toEqual(message);
+    expect(receivedOnB).toHaveLength(1);
+    expect(receivedOnB[0]).toEqual(message);
+
+    socketOnA.disconnect();
+    socketOnB.disconnect();
+  });
+});
+```
+
+```bash run cwd=gateway expect=fail match="Received length: 2" timeout=300
+npx jest src/realtime/message-subscriber.multi-instance --forceExit
+```
+
+**Vì sao đỏ.** Với bản Task 19 (`server.to(...)`) mỗi client nhận hai bản: `expect(receivedOnA).toHaveLength(1)` thất bại với `Expected length: 1`, `Received length: 2`.
+
+### Bước 2 — Sửa subscriber (GREEN)
+
+```edit file=gateway/src/realtime/message-subscriber.service.ts
+<<<<<<< SEARCH
+    this.sub.on('message', (_channel: string, raw: string) => {
+      try {
+        const { roomId, message } = JSON.parse(raw) as ChatMessagePayload;
+        this.gateway.server.to(roomId).emit('message:new', message);
+      } catch (err) {
+        this.logger.error(`failed to handle ${CHANNEL} payload: ${(err as Error).message}`);
+      }
+=======
+    this.sub.on('message', (_channel: string, raw: string) => {
+      try {
+        const { roomId, message } = JSON.parse(raw) as ChatMessagePayload;
+        this.gateway.server.local.to(roomId).emit('message:new', message);
+      } catch (err) {
+        this.logger.error(`failed to handle ${CHANNEL} payload: ${(err as Error).message}`);
+      }
+>>>>>>> REPLACE
+```
+
+1. *Nghĩa là gì:* `server.local` là chế độ của Socket.IO: lệnh `emit` chỉ áp dụng cho các socket **đang nối với process này**, không đi qua adapter.
+2. *Vì sao cần:* xem lỗi ở trên.
+3. *Vì sao chọn cách này:* phương án A.
+4. *Hoạt động thế nào:* chat-service publish ⇒ *mỗi* instance nhận ⇒ mỗi instance `local.emit` ⇒ socket của instance đó nhận đúng một lần ⇒ tổng cộng mỗi client một lần.
+
+```bash run cwd=gateway match="Tests:.*passed" timeout=300
+npx jest src/realtime && npx tsc --noEmit
+```
+
+### Bước 3 — Commit
+
+```bash run
+git add -A && git commit -qm "fix(gateway): emit message:new locally to avoid cross-instance duplicate delivery"
+```
+
+---
+
+## Task 24: Handler WebSocket luôn trả ack, và lỗi chat-service được báo rõ ràng
+
+**Mục tiêu.** Dù chat-service chết, chậm, hay trả lỗi, client WebSocket **luôn nhận được ack** (không treo) và gateway không hiểu nhầm lỗi thành "không phải thành viên". **Vì sao ở lúc này:** `InternalChatClient` (Task 16) và hai handler (Task 18–19) đã có; hộp lỗi này chỉ rõ khi gọi chúng trong điều kiện *không lý tưởng*.
+
+**File:** Tạo `gateway/src/realtime/events.gateway.unreachable-chat-service.spec.ts`; sửa `gateway/src/realtime/internal-chat.client.ts`, `gateway/src/realtime/internal-chat.client.spec.ts`, `gateway/src/realtime/events.gateway.ts`.
+
+**Hợp đồng:**
+- `checkMembership`/`listRoomIds` **ném** `Error('<tên hàm> failed: chat-service responded <status>')` khi chat-service trả non-2xx; mọi `fetch` nội bộ có **timeout 5 giây** (`AbortSignal.timeout`).
+- `room:subscribe`/`message:send` **luôn** ack: khi có lỗi hạ tầng ack `{ success: false, error: 'Service unavailable' }` (chi tiết chỉ ghi log, không lộ ra client).
+
+### ⚠ Lỗi (ba triệu chứng cùng một gốc): "tin cậy" phản hồi của service khác
+
+**Lỗi 24a — client treo mãi khi chat-service không với tới được.**
+- **Triệu chứng.** Tắt chat-service rồi gửi `room:subscribe` hoặc `message:send` từ client: **callback ack không bao giờ được gọi**; giao diện đứng im. Trong log gateway có exception chưa xử lý. Trong test: `Exceeded timeout of 15000 ms`.
+- **Nguyên nhân gốc.** `fetch` tới chat-service bị `ECONNREFUSED` ⇒ promise reject ⇒ handler `async` ném lỗi. Nest bắt exception của handler WebSocket và phát một sự kiện `exception` riêng, **nhưng không gọi ack** của client. Client truyền callback vào `emit` thì mãi mãi chờ.
+- **Các phương án.** **A.** `try/catch` trong từng handler, ack `{ success: false, error: 'Service unavailable' }`. Đơn giản, rõ ràng; hơi lặp. **B.** Một `ExceptionFilter` WebSocket chung bắt mọi exception và gọi ack. Không lặp, nhưng filter của Nest WS khó với tới callback ack (không có sẵn API) nên phải tự lấy ack từ đối số cuối của handler — mong manh. **C.** Client tự đặt timeout (`socket.timeout(5000).emit(...)`). Cần thiết như một lớp phòng thủ nữa nhưng **không** thay được việc server trả lời: mọi client khác (mobile, CLI) đều phải nhớ làm.
+- **Chọn gì & vì sao.** **A**: tường minh, không phụ thuộc nội bộ framework. C vẫn nên có ở client (ngoài phạm vi). Thông điệp lỗi cố ý **chung chung** (`Service unavailable`) để không lộ địa chỉ/chi tiết nội bộ cho client; chi tiết nằm trong log.
+
+**Lỗi 24b — HTTP 401/500 từ chat-service bị đọc thành câu trả lời hợp lệ.**
+- **Triệu chứng.** Đặt sai `INTERNAL_SECRET` (hoặc chat-service lỗi 500): mọi `room:subscribe` đều bị ack **"Not a member of this room"** — một thông báo *sai và gây hiểu nhầm*, che mất lỗi cấu hình. Test: `Received promise resolved instead of rejected`.
+- **Nguyên nhân gốc.** Bản đầu gọi `res.json()` **không kiểm `res.ok`**. Khi chat-service trả `401` với body `{ "statusCode": 401, "message": "Invalid internal secret" }`, `body.isMember` là `undefined` ⇒ coi như `false` ⇒ "không phải thành viên".
+- **Các phương án.** **A.** Kiểm `res.ok`, nếu sai thì `throw` (rồi handler ack `Service unavailable`). **B.** Trả `false`/mảng rỗng khi lỗi (im lặng). Che lỗi — chính là bug. **C.** Thử lại (retry) vài lần. Hữu ích cho lỗi tạm thời nhưng không giải quyết bản chất "đừng đọc lỗi thành dữ liệu"; ngoài phạm vi (ghi ở "Giới hạn").
+- **Chọn gì & vì sao.** **A**: phân biệt rõ "câu trả lời *không*" (200 + `isMember: false`) với "không trả lời được" (non-2xx/ném lỗi).
+
+**Lỗi 24c — gateway có thể treo vô hạn nếu chat-service nhận kết nối nhưng không trả lời.**
+- **Triệu chứng.** Chat-service bị đơ (deadlock, GC dài…): các handler WebSocket chờ mãi, tích tụ promise đang chờ.
+- **Nguyên nhân gốc.** `fetch` mặc định **không có timeout**.
+- **Các phương án.** **A.** `AbortSignal.timeout(5000)` cho mỗi `fetch` — dùng sẵn Node ≥ 18, không thêm thư viện. **B.** Dùng axios có `timeout` — thêm phụ thuộc cho client nội bộ vốn dùng `fetch`. **C.** Circuit breaker (ngắt mạch sau nhiều lỗi liên tiếp) — tốt hơn cho tải cao nhưng là hạ tầng lớn, ngoài phạm vi phase.
+- **Chọn gì & vì sao.** **A**, 5 giây — đủ rộng cho truy vấn DB bình thường, đủ ngắn để client không chờ lâu. (Timeout không có test riêng: nó cần giả lập server treo; đây là điểm yếu kiểm thử, chấp nhận vì cơ chế là API chuẩn của Node.)
+
+- **Cách sửa (chung).** `internal-chat.client.ts`: thêm `signal: AbortSignal.timeout(...)` và `if (!res.ok) throw ...` cho `checkMembership`/`listRoomIds`. `events.gateway.ts`: `try/catch` trong `room:subscribe` và `message:send`.
+- **Cách kiểm chứng.** `internal-chat.client.spec.ts` (hai case non-2xx ném lỗi) và `events.gateway.unreachable-chat-service.spec.ts` (trỏ `CHAT_SERVICE_URL` vào một cổng đã đóng: cả hai handler phải ack `Service unavailable` thay vì treo).
+
+### Bước 1 — Viết test hồi quy trước (RED)
+
+```edit file=gateway/src/realtime/internal-chat.client.spec.ts
+<<<<<<< SEARCH
+import { randomUUID } from 'crypto';
+import { InternalChatClient } from './internal-chat.client';
+import { startChatStub, ChatStub } from '../../test/chat-stub';
+
+describe('InternalChatClient', () => {
+  let stub: ChatStub;
+  let client: InternalChatClient;
+=======
+import { randomUUID } from 'crypto';
+import { createServer, Server as HttpServer } from 'http';
+import { AddressInfo } from 'net';
+import { InternalChatClient } from './internal-chat.client';
+import { startChatStub, ChatStub } from '../../test/chat-stub';
+
+/** A bare HTTP server that returns a fixed non-2xx status for every request. */
+function startFailingServer(status: number): Promise<{ url: string; server: HttpServer }> {
+  return new Promise((resolve) => {
+    const server = createServer((_req, res) => {
+      res.statusCode = status;
+      res.end(JSON.stringify({ message: 'boom' }));
+    });
+    server.listen(0, '127.0.0.1', () => {
+      const port = (server.address() as AddressInfo).port;
+      resolve({ url: `http://127.0.0.1:${port}`, server });
+    });
+  });
+}
+
+describe('InternalChatClient', () => {
+  let stub: ChatStub;
+  let client: InternalChatClient;
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+
+    expect(result).toEqual({ success: false, error: 'Not a member of this room' });
+  });
+});
+=======
+
+    expect(result).toEqual({ success: false, error: 'Not a member of this room' });
+  });
+
+  describe('when chat-service responds with a non-2xx status', () => {
+    let failing: { url: string; server: HttpServer };
+    let failingClient: InternalChatClient;
+
+    beforeAll(async () => {
+      failing = await startFailingServer(500);
+      process.env.CHAT_SERVICE_URL = failing.url;
+      failingClient = new InternalChatClient();
+    });
+
+    afterAll(async () => {
+      process.env.CHAT_SERVICE_URL = stub.url;
+      await new Promise<void>((resolve) => failing.server.close(() => resolve()));
+    });
+
+    it('checkMembership throws a clear error instead of treating the body as a valid response', async () => {
+      await expect(failingClient.checkMembership(randomUUID(), randomUUID())).rejects.toThrow(
+        /chat-service responded 500/,
+      );
+    });
+
+    it('listRoomIds throws a clear error instead of treating the body as a valid response', async () => {
+      await expect(failingClient.listRoomIds(randomUUID())).rejects.toThrow(
+        /chat-service responded 500/,
+      );
+    });
+  });
+});
+>>>>>>> REPLACE
+```
+
+```typescript file=gateway/src/realtime/events.gateway.unreachable-chat-service.spec.ts
+import { randomUUID } from 'crypto';
+import { Test } from '@nestjs/testing';
+import { INestApplication } from '@nestjs/common';
+import { AddressInfo } from 'net';
+import { io, Socket as ClientSocket } from 'socket.io-client';
+import { RedisModule } from '../redis/redis.module';
+import { EventsGateway } from './events.gateway';
+import { WsTicketService } from './ws-ticket.service';
+import { PRESENCE_OPTIONS, DEFAULT_PRESENCE_OPTIONS, PresenceService } from './presence.service';
+import { InternalChatClient } from './internal-chat.client';
+import { startChatStub } from '../../test/chat-stub';
+
+describe('EventsGateway when chat-service is unreachable', () => {
+  let app: INestApplication;
+  let wsTicketService: WsTicketService;
+  let baseUrl: string;
+
+  beforeAll(async () => {
+    // Start then immediately close a stub so CHAT_SERVICE_URL points at a
+    // real, previously-listening port that now refuses connections.
+    const deadStub = await startChatStub();
+    await deadStub.close();
+
+    process.env.CHAT_SERVICE_URL = deadStub.url;
+    process.env.INTERNAL_SECRET = 'test-internal-secret';
+
+    const moduleRef = await Test.createTestingModule({
+      imports: [RedisModule],
+      providers: [
+        EventsGateway,
+        WsTicketService,
+        PresenceService,
+        { provide: PRESENCE_OPTIONS, useValue: DEFAULT_PRESENCE_OPTIONS },
+        InternalChatClient,
+      ],
+    }).compile();
+
+    app = moduleRef.createNestApplication();
+    await app.listen(0);
+    baseUrl = `http://localhost:${(app.getHttpServer().address() as AddressInfo).port}`;
+    wsTicketService = moduleRef.get(WsTicketService);
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  function connectWithTicket(ticket: string): Promise<ClientSocket> {
+    return new Promise((resolve, reject) => {
+      const socket = io(baseUrl, {
+        auth: { ticket },
+        transports: ['websocket'],
+        reconnection: false,
+        forceNew: true,
+      });
+      socket.on('connect', () => resolve(socket));
+      socket.on('connect_error', (err) => reject(err));
+    });
   }
 
-  const rooms: Room[] = await res.json();
+  function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
+    return new Promise((resolve) => socket.emit(event, payload, resolve));
+  }
 
-  return <ChatClient initialRooms={rooms} />;
+  it('acks room:subscribe with an error instead of hanging', async () => {
+    const socket = await connectWithTicket(await wsTicketService.issue(randomUUID()));
+
+    const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'room:subscribe', {
+      roomId: randomUUID(),
+    });
+
+    expect(ack.success).toBe(false);
+    expect(ack.error).toBe('Service unavailable');
+    socket.disconnect();
+  });
+
+  it('acks message:send with an error instead of hanging', async () => {
+    const socket = await connectWithTicket(await wsTicketService.issue(randomUUID()));
+
+    const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
+      roomId: randomUUID(),
+      content: 'hello',
+    });
+
+    expect(ack.success).toBe(false);
+    expect(ack.error).toBe('Service unavailable');
+    socket.disconnect();
+  });
+});
+```
+
+```bash run cwd=gateway expect=fail match="Received promise resolved instead of rejected" timeout=300
+npx jest src/realtime/internal-chat.client --forceExit
+```
+
+```bash run cwd=gateway expect=fail match="Exceeded timeout of 15000 ms" timeout=300
+npx jest src/realtime/events.gateway.unreachable-chat-service -t "acks room:subscribe" --forceExit
+```
+
+**Vì sao đỏ.** (1) `failingClient.checkMembership` không ném mà **trả về `undefined`** (body `{message:'boom'}` không có `isMember`). (2) Không có `try/catch` nên ack không bao giờ được gọi ⇒ treo tới khi Jest hết giờ. Cả hai đỏ đúng với hai lỗi 24b và 24a.
+
+### Bước 2 — Sửa client và handler (GREEN)
+
+```edit file=gateway/src/realtime/internal-chat.client.ts
+<<<<<<< SEARCH
+import { Injectable } from '@nestjs/common';
+
+@Injectable()
+export class InternalChatClient {
+  private get baseUrl(): string {
+=======
+import { Injectable } from '@nestjs/common';
+
+const INTERNAL_REQUEST_TIMEOUT_MS = 5000;
+
+@Injectable()
+export class InternalChatClient {
+  private get baseUrl(): string {
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+  async checkMembership(roomId: string, userId: string): Promise<boolean> {
+    const res = await fetch(`${this.baseUrl}/internal/rooms/${roomId}/members/${userId}`, {
+      headers: { 'x-internal-secret': this.secret },
+    });
+    const body = (await res.json()) as { isMember: boolean };
+    return body.isMember;
+  }
+=======
+  async checkMembership(roomId: string, userId: string): Promise<boolean> {
+    const res = await fetch(`${this.baseUrl}/internal/rooms/${roomId}/members/${userId}`, {
+      headers: { 'x-internal-secret': this.secret },
+      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      throw new Error(`checkMembership failed: chat-service responded ${res.status}`);
+    }
+    const body = (await res.json()) as { isMember: boolean };
+    return body.isMember;
+  }
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+  async listRoomIds(userId: string): Promise<string[]> {
+    const res = await fetch(`${this.baseUrl}/internal/users/${userId}/room-ids`, {
+      headers: { 'x-internal-secret': this.secret },
+    });
+    const body = (await res.json()) as { roomIds: string[] };
+    return body.roomIds;
+  }
+=======
+  async listRoomIds(userId: string): Promise<string[]> {
+    const res = await fetch(`${this.baseUrl}/internal/users/${userId}/room-ids`, {
+      headers: { 'x-internal-secret': this.secret },
+      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      throw new Error(`listRoomIds failed: chat-service responded ${res.status}`);
+    }
+    const body = (await res.json()) as { roomIds: string[] };
+    return body.roomIds;
+  }
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+        'x-internal-user-id': userId,
+      },
+      body: JSON.stringify({ content }),
+    });
+
+    if (res.ok) {
+=======
+        'x-internal-user-id': userId,
+      },
+      body: JSON.stringify({ content }),
+      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
+    });
+
+    if (res.ok) {
+>>>>>>> REPLACE
+```
+
+```edit file=gateway/src/realtime/events.gateway.ts
+<<<<<<< SEARCH
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: { roomId: string },
+  ): Promise<AckResponse> {
+    const isMember = await this.internalChatClient.checkMembership(body.roomId, client.data.userId);
+    if (!isMember) {
+      return { success: false, error: 'Not a member of this room' };
+    }
+    await client.join(body.roomId);
+    return { success: true };
+  }
+
+  @SubscribeMessage('message:send')
+=======
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: { roomId: string },
+  ): Promise<AckResponse> {
+    try {
+      const isMember = await this.internalChatClient.checkMembership(body.roomId, client.data.userId);
+      if (!isMember) {
+        return { success: false, error: 'Not a member of this room' };
+      }
+      await client.join(body.roomId);
+      return { success: true };
+    } catch (err) {
+      this.logger.error(`room:subscribe failed: ${(err as Error).message}`);
+      return { success: false, error: 'Service unavailable' };
+    }
+  }
+
+  @SubscribeMessage('message:send')
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+      return { success: false, error: 'content must not be empty' };
+    }
+
+    const result = await this.internalChatClient.sendMessage(body.roomId, client.data.userId, body.content);
+    return result;
+  }
+
+  @SubscribeMessage('room:unsubscribe')
+=======
+      return { success: false, error: 'content must not be empty' };
+    }
+
+    try {
+      return await this.internalChatClient.sendMessage(body.roomId, client.data.userId, body.content);
+    } catch (err) {
+      this.logger.error(`message:send failed: ${(err as Error).message}`);
+      return { success: false, error: 'Service unavailable' };
+    }
+  }
+
+  @SubscribeMessage('room:unsubscribe')
+>>>>>>> REPLACE
+```
+
+1. *Nghĩa là gì:* client kiểm `res.ok` và đặt timeout; handler bao lời gọi bằng `try/catch` rồi ack lỗi chung.
+2. *Vì sao cần:* xem ba lỗi ở trên.
+3. *Vì sao chọn cách này:* các phương án A ở từng lỗi. Lưu ý `sendMessage` **không** ném khi chat-service trả 4xx (nó trả `{ success: false, error }` với thông điệp gốc — hữu ích cho client, vd. "Not a member of this room"); chỉ lỗi *mạng/timeout* mới ném và mới thành `Service unavailable`.
+4. *Hoạt động thế nào:* chat-service chết ⇒ `fetch` reject ⇒ `catch` ⇒ log chi tiết + ack `{ success: false, error: 'Service unavailable' }`. Chat-service trả 500 ⇒ client ném `chat-service responded 500` ⇒ cũng thành `Service unavailable`.
+
+```bash run cwd=gateway match="Tests:.*passed" timeout=300
+npx jest src/realtime && npx tsc --noEmit
+```
+
+### Bước 3 — Commit
+
+```bash run
+git add -A && git commit -qm "fix(gateway): always ack WS handlers and surface clear chat-service errors"
+```
+
+---
+
+## Task 25: Chặn *path injection* — mã hoá `roomId`/`userId` trước khi ghép vào URL
+
+**Mục tiêu.** Mọi giá trị do client điều khiển (`roomId`, `userId`) được `encodeURIComponent` trước khi đưa vào đường dẫn gọi chat-service, để client WebSocket không thể bẻ hướng gateway sang endpoint khác. **Vì sao ở lúc này:** client nội bộ đã đủ chức năng (Task 16) và đủ độ bền (Task 24); đây là lượt rà soát bảo mật cuối của nó.
+
+**File:** Sửa `gateway/src/realtime/internal-chat.client.ts`, `gateway/src/realtime/internal-chat.client.spec.ts`.
+
+**Hợp đồng:** URL gọi chat-service luôn có dạng đúng `/internal/rooms/<1 đoạn>/members/<1 đoạn>`, `/internal/users/<1 đoạn>/room-ids`, `/rooms/<1 đoạn>/messages` — mỗi `<1 đoạn>` là giá trị đã percent-encode, không chứa `/` hay `#` thô.
+
+### ⚠ Lỗi: ghép thẳng giá trị của client vào đường dẫn ⇒ gateway "gọi hộ" kẻ tấn công kèm secret (confused deputy)
+
+- **Triệu chứng.** Không có lỗi nào hiện ra — đó là chỗ nguy hiểm. Một client WebSocket (đã xác thực, bình thường) gửi `room:subscribe` với `roomId = "../users/victim/room-ids#"`. Gateway, **kèm `X-Internal-Secret`**, thực tế gọi `GET /internal/users/victim/room-ids` thay vì endpoint membership ⇒ chat-service trả danh sách phòng của *nạn nhân*. Tương tự, `userId` của `listRoomIds` (lấy từ socket) có thể bẻ sang endpoint membership với `roomId`/`userId` tuỳ ý (`../rooms/TARGET/members/OTHER#`) — kẻ tấn công dò được "user OTHER có ở phòng TARGET không" cho bất kỳ cặp nào. Trong test hồi quy (với hai chuỗi nguy hiểm mà spec dùng) Jest in ra: `Expected pattern: /^\/internal\/rooms\/[^/]+\/members\/[^/]+$/` / `Received string:  "/internal/internal/users/victim/room-ids"`, và `Received string:  "/internal/rooms/TARGET/members/OTHER"`.
+- **Nguyên nhân gốc.** URL dựng bằng nối chuỗi: `` `${base}/internal/rooms/${roomId}/members/${userId}` ``. Trình phân tích URL **chuẩn hoá** `..` (đi lên một cấp) và coi `#` là bắt đầu *fragment* (phần sau `#` không gửi đi). Với `roomId = "../users/victim/room-ids#"`: `/internal/rooms/../users/victim/room-ids#/members/<uid>` ⇒ `..` triệt tiêu đoạn `rooms`, `#` cắt phần đuôi ⇒ `/internal/users/victim/room-ids`. Gốc rễ: **dữ liệu của client được coi là một phần cấu trúc đường dẫn** (cùng họ lỗi với SQL injection), cộng với việc gateway là "kẻ được uỷ quyền" luôn đính secret vào mọi request nên bị lợi dụng (*confused deputy*).
+- **Các phương án.**
+  - **A. `encodeURIComponent` cho từng tham số đường dẫn.** Biến `/` thành `%2F`, `#` thành `%23`, `..` giữ nguyên nhưng nằm *bên trong* một đoạn nên không còn nghĩa "đi lên". Đơn giản, đúng chỗ, chặn cả lớp lỗi.
+  - **B. Kiểm định dạng đầu vào** (ví dụ `roomId`/`userId` phải là UUID). Chặn sớm và cho thông báo lỗi tốt, nhưng *phải đúng ở mọi nơi gọi* và cứng nhắc nếu sau này đổi định dạng id; không thay được A (phòng thủ theo chiều sâu thì nên có cả hai).
+  - **C. Đưa tham số vào body/query thay vì đường dẫn** (đổi API nội bộ thành `POST /internal/membership` với JSON). Loại bỏ gốc đường dẫn, nhưng đổi hợp đồng giữa hai service (sửa cả chat-service) — quá rộng cho một bản vá.
+- **Chọn gì & vì sao.** **A**, vì sửa đúng chỗ phát sinh lỗi, không đổi hợp đồng, và an toàn *bất kể* đầu vào. B là lớp bổ sung hợp lý (ghi ở "Giới hạn").
+- **Cách sửa.** Bọc `roomId`/`userId` bằng `encodeURIComponent(...)` ở cả ba hàm.
+- **Cách kiểm chứng.** Hai test hồi quy dựng một server HTTP "bắt" đường dẫn nhận được rồi khẳng định nó khớp đúng khuôn một-đoạn và không chứa đường dẫn đích của kẻ tấn công. Khối dưới đây cho thấy trình phân tích URL của Node chuẩn hoá thật như mô tả:
+
+```bash run match="/internal/users/victim/room-ids" nomatch="/internal/rooms/"
+node -e "
+const roomId = '../users/victim/room-ids#';
+console.log(new URL('http://chat/internal/rooms/' + roomId + '/members/u1').pathname);
+"
+```
+
+```bash run match="/internal/rooms/\.\.%2Fusers%2Fvictim%2Froom-ids%23/members/u1"
+node -e "
+const roomId = '../users/victim/room-ids#';
+console.log(new URL('http://chat/internal/rooms/' + encodeURIComponent(roomId) + '/members/u1').pathname);
+"
+```
+
+(Khối thứ nhất in ra `/internal/users/victim/room-ids`: đường dẫn bị bẻ sang endpoint khác, `/members/u1` biến mất vì nằm sau `#`. Khối thứ hai in ra đường dẫn đã mã hoá: toàn bộ `roomId` là **một** đoạn `..%2Fusers%2Fvictim%2Froom-ids%23` giữa `/internal/rooms/` và `/members/u1` — không còn `/` thô nên không "đi lên" được.)
+
+### Bước 1 — Viết test hồi quy trước (RED)
+
+```edit file=gateway/src/realtime/internal-chat.client.spec.ts
+<<<<<<< SEARCH
+  });
 }
+
+describe('InternalChatClient', () => {
+  let stub: ChatStub;
+  let client: InternalChatClient;
+=======
+  });
+}
+
+/** A bare HTTP server that records the raw (still percent-encoded) request path. */
+function startCapturingServer(): Promise<{ url: string; server: HttpServer; lastPath: () => string | undefined }> {
+  let lastPath: string | undefined;
+  return new Promise((resolve) => {
+    const server = createServer((req, res) => {
+      lastPath = req.url;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ isMember: false, roomIds: [] }));
+    });
+    server.listen(0, '127.0.0.1', () => {
+      const port = (server.address() as AddressInfo).port;
+      resolve({ url: `http://127.0.0.1:${port}`, server, lastPath: () => lastPath });
+    });
+  });
+}
+
+describe('InternalChatClient', () => {
+  let stub: ChatStub;
+  let client: InternalChatClient;
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+      );
+    });
+  });
+});
+=======
+      );
+    });
+  });
+
+  describe('path injection via unescaped roomId/userId', () => {
+    let capturing: { url: string; server: HttpServer; lastPath: () => string | undefined };
+    let capturingClient: InternalChatClient;
+
+    beforeAll(async () => {
+      capturing = await startCapturingServer();
+      process.env.CHAT_SERVICE_URL = capturing.url;
+      capturingClient = new InternalChatClient();
+    });
+
+    afterAll(async () => {
+      process.env.CHAT_SERVICE_URL = stub.url;
+      await new Promise<void>((resolve) => capturing.server.close(() => resolve()));
+    });
+
+    it('percent-encodes a roomId containing / and # before checkMembership builds the URL', async () => {
+      const dangerousRoomId = '../internal/users/victim/room-ids#';
+      await capturingClient.checkMembership(dangerousRoomId, randomUUID());
+
+      const requestedPath = capturing.lastPath();
+      expect(requestedPath).toBeDefined();
+      // The dangerous segment must land, escaped, inside the single
+      // /members/ segment it belongs to -- never break out into a
+      // different path or carry a literal "/" or "#".
+      expect(requestedPath).toMatch(/^\/internal\/rooms\/[^/]+\/members\/[^/]+$/);
+      expect(requestedPath).not.toContain('/internal/users/victim/room-ids');
+      expect(requestedPath).toContain(encodeURIComponent(dangerousRoomId));
+    });
+
+    it('percent-encodes a userId containing / and # before listRoomIds builds the URL', async () => {
+      const dangerousUserId = '../rooms/TARGET/members/OTHER#';
+      await capturingClient.listRoomIds(dangerousUserId);
+
+      const requestedPath = capturing.lastPath();
+      expect(requestedPath).toBeDefined();
+      expect(requestedPath).toMatch(/^\/internal\/users\/[^/]+\/room-ids$/);
+      expect(requestedPath).not.toContain('/rooms/TARGET/members/OTHER');
+      expect(requestedPath).toContain(encodeURIComponent(dangerousUserId));
+    });
+  });
+});
+>>>>>>> REPLACE
 ```
 
-- [ ] **Step 7: Update `web/app/chat/chat-client.tsx`** — the one `io(process.env.NEXT_PUBLIC_NEST_URL ?? 'http://localhost:3000', ...)` line becomes:
-
-```typescript
-    const socket = io(process.env.NEXT_PUBLIC_GATEWAY_URL ?? 'http://localhost:3020', {
+```bash run cwd=gateway expect=fail match="Expected pattern" timeout=300
+npx jest src/realtime/internal-chat.client --forceExit
 ```
 
-Leave every other line in the file unchanged.
+**Vì sao đỏ.** Bản hiện tại nối chuỗi thô ⇒ server "bắt" nhận một đường dẫn *khác* với khuôn mong đợi (`/internal/internal/users/victim/room-ids`, `/internal/rooms/TARGET/members/OTHER`) ⇒ `toMatch(...)` thất bại với `Expected pattern`. Hai test của hai hàm `checkMembership` và `listRoomIds` đỏ; sáu test còn lại của file vẫn xanh.
 
-- [ ] **Step 8: Update `web/.env.local`**
+### Bước 2 — Mã hoá tham số (GREEN)
 
-Replace its contents:
+```edit file=gateway/src/realtime/internal-chat.client.ts
+<<<<<<< SEARCH
+  }
 
+  async checkMembership(roomId: string, userId: string): Promise<boolean> {
+    const res = await fetch(`${this.baseUrl}/internal/rooms/${roomId}/members/${userId}`, {
+      headers: { 'x-internal-secret': this.secret },
+      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      throw new Error(`checkMembership failed: chat-service responded ${res.status}`);
+    }
+=======
+  }
+
+  async checkMembership(roomId: string, userId: string): Promise<boolean> {
+    const res = await fetch(
+      `${this.baseUrl}/internal/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(userId)}`,
+      {
+        headers: { 'x-internal-secret': this.secret },
+        signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
+      },
+    );
+    if (!res.ok) {
+      throw new Error(`checkMembership failed: chat-service responded ${res.status}`);
+    }
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+  }
+
+  async listRoomIds(userId: string): Promise<string[]> {
+    const res = await fetch(`${this.baseUrl}/internal/users/${userId}/room-ids`, {
+      headers: { 'x-internal-secret': this.secret },
+      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
+    });
+=======
+  }
+
+  async listRoomIds(userId: string): Promise<string[]> {
+    const res = await fetch(`${this.baseUrl}/internal/users/${encodeURIComponent(userId)}/room-ids`, {
+      headers: { 'x-internal-secret': this.secret },
+      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
+    });
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+    userId: string,
+    content: string,
+  ): Promise<{ success: true } | { success: false; error: string }> {
+    const res = await fetch(`${this.baseUrl}/rooms/${roomId}/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+=======
+    userId: string,
+    content: string,
+  ): Promise<{ success: true } | { success: false; error: string }> {
+    const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+>>>>>>> REPLACE
 ```
-GATEWAY_URL=http://localhost:3020
-NEXT_PUBLIC_GATEWAY_URL=http://localhost:3020
+
+1. *Nghĩa là gì:* mọi tham số của client được percent-encode, nên `/` → `%2F`, `#` → `%23`, `?` → `%3F`.
+2. *Vì sao cần:* xem lỗi ở trên.
+3. *Vì sao chọn cách này:* phương án A.
+4. *Hoạt động thế nào:* `roomId = "../x#"` ⇒ `..%2Fx%23` — một đoạn đường dẫn nguyên vẹn; chat-service nhận `:roomId = "../x#"` (Nest tự giải mã) và đơn giản không tìm thấy phòng đó ⇒ `isMember: false`.
+
+```bash run cwd=gateway match="Tests:.*passed" timeout=300
+npx jest src/realtime && npx tsc --noEmit
 ```
 
-- [ ] **Step 9: Verify it builds**
+### Bước 3 — Commit
 
-Run: `cd web && npm run typecheck && npm run build`
-Expected: both exit 0. (The `rooms/[roomId]/join|messages|presence/route.ts` files already only import `nestFetch`, not `NEST_URL`/`AUTH_URL` directly, so they need no changes — confirm this by searching for remaining references: `grep -rn "NEST_URL\|AUTH_URL" web/app web/lib web/middleware.ts` should return nothing after this task.)
-
-- [ ] **Step 10: Commit**
-
-```bash
-git add -A web
-git commit -m "feat(web): route everything through a single GATEWAY_URL"
+```bash run
+git add -A && git commit -qm "fix(gateway): encodeURIComponent roomId/userId in internal-chat.client URLs"
 ```
 
 ---
 
-## Part F — final verification
+# Phần F — Nghiệm thu
 
-### Task 24: Full end-to-end smoke test (no TDD — acceptance)
+## Task 26: Nghiệm thu — typecheck, toàn bộ test, build, smoke test 3 process + 2 gateway
 
-**Files:** none — verification only.
+**Mục tiêu.** Chứng minh phase hoạt động **trên các process thật nói chuyện với nhau**, không chỉ test xanh từng project. **Vì sao ở lúc này:** mọi mảnh đã có và đã được kiểm riêng; còn phải xem chuỗi thật — web → gateway → auth-service/chat-service → Redis → gateway → WebSocket — chạy đúng, gồm cả hai ca khó: *hai gateway cùng lúc* (Task 23) và *các thử bypass* (Task 4, 7, 25).
 
-**Interfaces:** none — validates every completion criterion in the spec.
+### Bước 1 — Typecheck, build và toàn bộ test của cả bốn project
 
-- [ ] **Step 1: Automated checks across all 4 packages**
-
-Run, in order (each from its own directory):
-1. Repo root: `npm run typecheck && npm test`
-2. `auth-service/`: `npm run typecheck && npm test`
-3. `gateway/`: `npm run typecheck && npm test`
-4. `web/`: `npm run typecheck && npm run build`
-
-Expected: all exit 0.
-
-- [ ] **Step 2: Boot all 3 backend processes + web**
-
-Start Postgres/Redis (via `docker compose up -d` or `./scripts/test-infra.sh`, whichever this machine uses). Then, each in its own terminal/background process: `npm run build && node dist/main.js` at repo root (chat-service, port 3000); the same in `auth-service/` (port 3010); the same in `gateway/` (port 3020); and in `web/`, `npm run build && npm run start` (port 3001).
-
-- [ ] **Step 3: Verify register/login/rooms/messages work through gateway only**
-
-```bash
-TOKENS=$(curl -s -X POST http://localhost:3020/auth/register -H "Content-Type: application/json" \
-  -d '{"email":"gw-smoke@example.com","password":"password123","displayName":"GW Smoke"}')
-ACCESS=$(echo "$TOKENS" | node -e "process.stdin.once('data', d => console.log(JSON.parse(d).accessToken))")
-
-ROOM=$(curl -s -X POST http://localhost:3020/rooms -H "Authorization: Bearer $ACCESS" \
-  -H "Content-Type: application/json" -d '{"name":"GW Room"}')
-ROOM_ID=$(echo "$ROOM" | node -e "process.stdin.once('data', d => console.log(JSON.parse(d).id))")
-
-curl -s -X POST http://localhost:3020/rooms/$ROOM_ID/messages -H "Authorization: Bearer $ACCESS" \
-  -H "Content-Type: application/json" -d '{"content":"hello via gateway REST"}'
+```bash run timeout=1800 match="all projects green"
+npx tsc --noEmit && npm run build
+npx jest
+(cd auth-service && npx tsc --noEmit && npm run build && npx jest)
+(cd gateway && npx tsc --noEmit && npm run build && npx jest)
+(cd web && npx tsc --noEmit)
+echo "all projects green"
 ```
 
-Expected: register returns tokens, room creation returns 201, message send returns 201 with the persisted message.
+Chat-service và gateway chạy test tuần tự (`maxWorkers: 1`) nên bước này mất vài phút.
 
-- [ ] **Step 4: Verify WS end-to-end through gateway, including the REST-triggers-WS fix**
+### Bước 2 — Smoke test: auth-service (3010), chat-service (3000), hai gateway (3020, 3021)
 
-```bash
-TICKET=$(curl -s -X POST http://localhost:3020/ws-ticket -H "Authorization: Bearer $ACCESS" \
-  | node -e "process.stdin.once('data', d => console.log(JSON.parse(d).ticket))")
+Script dưới khởi động **bốn process thật** từ bản build, trên DB test và Redis db 1, rồi chạy kịch bản bằng `curl` và một client Socket.IO thật. Hai gateway là để kiểm *tin tới đúng một lần dù hai client nằm ở hai instance khác nhau* (Task 23). Script tự tắt mọi process khi thoát (`trap … EXIT`) để không để lại tiến trình/cổng thừa. Các điểm kiểm tra:
+
+| Nhóm | Kiểm gì | Task liên quan |
+|---|---|---|
+| REST qua gateway | đăng ký, `GET /rooms` **trần** (không đuôi), tạo phòng, `401` khi thiếu token | 20 |
+| Bảo mật nội bộ | `/internal/*` không ra được qua gateway (`404`); gọi thẳng chat-service không secret ⇒ `401`; giả header nội bộ ⇒ `401` | 2, 4, 7, 20 |
+| WebSocket | ticket, kết nối, `room:subscribe` (member / non-member), ticket dùng lại bị từ chối | 13, 17, 18 |
+| Realtime | gửi tin bằng **REST** (không qua socket) ⇒ client ở **cả hai gateway** nhận đúng **1** lần; gửi bằng `message:send` ⇒ cũng đúng 1 lần | 6, 19, 23 |
+| Presence | cả hai user online; sau khi ngắt kết nối ⇒ rỗng | 14, 17 |
+
+```bash run timeout=300 match="SMOKE OK"
+set -euo pipefail
+set -a; . ./.env.test; set +a
+CHAT_DB="$DATABASE_URL"; unset DATABASE_URL
+(cd auth-service && set -a && . ./.env.test && set +a && npx prisma migrate deploy >/dev/null)
+AUTH_DB="$(grep '^DATABASE_URL=' auth-service/.env.test | cut -d'"' -f2)"
+KEY="$(./scripts/gen-jwt-keys.sh | cut -d'"' -f2)"
+SECRET="smoke-internal-secret"
+JWKS="http://localhost:3010/.well-known/jwks.json"
+LOGDIR="$(mktemp -d)"
+pids=()
+cleanup() { for p in "${pids[@]:-}"; do kill -TERM "$p" 2>/dev/null || true; done; wait 2>/dev/null || true; }
+trap cleanup EXIT
+
+PORT=3010 DATABASE_URL="$AUTH_DB" JWT_PRIVATE_KEY="$KEY" node auth-service/dist/main.js >"$LOGDIR/auth.log" 2>&1 &
+pids+=($!)
+PORT=3000 DATABASE_URL="$CHAT_DB" REDIS_URL="$REDIS_URL" AUTH_JWKS_URL="$JWKS" INTERNAL_SECRET="$SECRET" node dist/main.js >"$LOGDIR/chat.log" 2>&1 &
+pids+=($!)
+for GP in 3020 3021; do
+  PORT=$GP REDIS_URL="$REDIS_URL" AUTH_JWKS_URL="$JWKS" AUTH_SERVICE_URL=http://localhost:3010 \
+    CHAT_SERVICE_URL=http://localhost:3000 INTERNAL_SECRET="$SECRET" node gateway/dist/main.js >"$LOGDIR/gateway-$GP.log" 2>&1 &
+  pids+=($!)
+done
+
+wait_for() {
+  for _ in $(seq 1 80); do curl -s -o /dev/null "$1" && return 0; sleep 0.5; done
+  echo "timeout waiting for $1"; tail -20 "$LOGDIR"/*.log; exit 1
+}
+wait_for "$JWKS"; wait_for http://localhost:3000/rooms; wait_for http://localhost:3020/ws-ticket; wait_for http://localhost:3021/ws-ticket
+
+expect() { if [ "$2" != "$3" ]; then echo "FAIL $1: expected $3 got $2"; tail -20 "$LOGDIR"/*.log; exit 1; fi; echo "ok   $1 -> $2"; }
+code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+json() { node -pe "const v = JSON.parse(require('fs').readFileSync(0))$1; v === undefined ? '' : v"; }
+JSONH='Content-Type: application/json'
+SUFFIX="$(date +%s)-$$"
+GW=http://localhost:3020
+
+register() { curl -s -X POST $GW/auth/register -H "$JSONH" -d "{\"email\":\"$1-$SUFFIX@example.com\",\"password\":\"password123\",\"displayName\":\"$1\"}" | json .accessToken; }
+TOKEN_A="$(register alice)"; TOKEN_B="$(register bob)"
+expect "register through gateway" "$([ -n "$TOKEN_A" ] && echo yes)" yes
+USER_A="$(curl -s $GW/auth/me -H "Authorization: Bearer $TOKEN_A" | json .id)"
+USER_B="$(curl -s $GW/auth/me -H "Authorization: Bearer $TOKEN_B" | json .id)"
+
+expect "GET /rooms (bare path) with token" "$(code $GW/rooms -H "Authorization: Bearer $TOKEN_A")" 200
+expect "GET /rooms without token" "$(code $GW/rooms)" 401
+ROOM="$(curl -s -X POST $GW/rooms -H "Authorization: Bearer $TOKEN_A" -H "$JSONH" -d '{"name":"smoke"}' | json .id)"
+expect "create room through gateway" "$([ -n "$ROOM" ] && echo yes)" yes
+expect "bob joins" "$(code -X POST $GW/rooms/$ROOM/join -H "Authorization: Bearer $TOKEN_B")" 201
+
+expect "gateway does not expose /internal" "$(code $GW/internal/users/$USER_A/room-ids -H "x-internal-secret: $SECRET")" 404
+expect "chat-service /internal without secret" "$(code http://localhost:3000/internal/users/$USER_A/room-ids)" 401
+expect "chat-service /internal with secret" "$(code http://localhost:3000/internal/users/$USER_A/room-ids -H "x-internal-secret: $SECRET")" 200
+expect "spoofed internal user id, no secret (direct)" "$(code -X POST http://localhost:3000/rooms/$ROOM/messages -H "$JSONH" -H "x-internal-user-id: $USER_A" -d '{"content":"x"}')" 401
+expect "spoofed internal headers through gateway" "$(code -X POST $GW/rooms/$ROOM/messages -H "$JSONH" -H "x-internal-secret: $SECRET" -H "x-internal-user-id: $USER_A" -d '{"content":"x"}')" 401
+
+export TOKEN_A TOKEN_B ROOM USER_A USER_B
+cat > "$LOGDIR/client.js" <<'JS'
+const { io } = require('socket.io-client');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const GW_A = 'http://localhost:3020', GW_B = 'http://localhost:3021';
+const { TOKEN_A, TOKEN_B, ROOM, USER_A, USER_B } = process.env;
+let failed = false;
+const expect = (label, actual, expected) => {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${label} -> ${JSON.stringify(actual)}`);
+  if (!ok) failed = true;
+};
+const ticketFor = async (gw, token) =>
+  (await (await fetch(`${gw}/ws-ticket`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } })).json()).ticket;
+const connect = (gw, ticket) =>
+  new Promise((resolve, reject) => {
+    const s = io(gw, { transports: ['websocket'], auth: { ticket }, reconnection: false, forceNew: true });
+    s.on('connect', () => resolve(s));
+    s.on('connect_error', (e) => reject(e));
+  });
+const ack = (s, event, payload) => new Promise((resolve) => s.emit(event, payload, resolve));
+const online = async () =>
+  (await (await fetch(`http://localhost:3020/rooms/${ROOM}/presence`, { headers: { Authorization: `Bearer ${TOKEN_A}` } })).json()).onlineUserIds.sort();
+
+(async () => {
+  const ticketA = await ticketFor(GW_A, TOKEN_A);
+  const sa = await connect(GW_A, ticketA);
+  const sb = await connect(GW_B, await ticketFor(GW_B, TOKEN_B));
+  expect('second use of a ticket is rejected', await connect(GW_A, ticketA).then(() => 'connected', (e) => e.message), 'Unauthorized');
+
+  const gotA = [], gotB = [];
+  sa.on('message:new', (m) => gotA.push(m.content));
+  sb.on('message:new', (m) => gotB.push(m.content));
+
+  expect('alice subscribes (member)', (await ack(sa, 'room:subscribe', { roomId: ROOM })).success, true);
+  expect('bob subscribes on the other gateway (member)', (await ack(sb, 'room:subscribe', { roomId: ROOM })).success, true);
+  const stranger = await ack(sb, 'room:subscribe', { roomId: '../internal/users/x/room-ids#' });
+  expect('non-member / hostile room id is refused', stranger, { success: false, error: 'Not a member of this room' });
+  await sleep(300);
+
+  await fetch(`http://localhost:3020/rooms/${ROOM}/messages`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${TOKEN_A}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content: 'via REST' }),
+  });
+  await sleep(800);
+  expect('REST send reaches alice (gateway A) exactly once', gotA, ['via REST']);
+  expect('REST send reaches bob (gateway B) exactly once', gotB, ['via REST']);
+
+  expect('message:send ack', (await ack(sb, 'message:send', { roomId: ROOM, content: 'via WS' })).success, true);
+  await sleep(800);
+  expect('WS send reaches alice exactly once', gotA, ['via REST', 'via WS']);
+  expect('WS send reaches bob exactly once', gotB, ['via REST', 'via WS']);
+  expect('empty content is refused', await ack(sb, 'message:send', { roomId: ROOM, content: '   ' }), { success: false, error: 'content must not be empty' });
+
+  expect('both users are online', await online(), [USER_A, USER_B].sort());
+  sa.disconnect();
+  sb.disconnect();
+  await sleep(800);
+  expect('nobody is online after disconnect', await online(), []);
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('ERROR', e); process.exit(1); });
+JS
+NODE_PATH="$PWD/gateway/node_modules" node "$LOGDIR/client.js"
+echo "SMOKE OK"
 ```
 
-Use a small Node script (same pattern as Phase 2/3's smoke scripts) to: connect a `socket.io-client` to `http://localhost:3020` with `{auth: {ticket: TICKET}}`, emit `room:subscribe` for `ROOM_ID`, then — from a SEPARATE curl call — `POST /rooms/$ROOM_ID/messages` again (plain REST, not through the socket) and confirm the connected socket receives a `message:new` event. This is the Phase 5 regression check: REST-only sends must now also broadcast.
+Kiểm tra mọi process đã tắt và các cổng đã trống:
 
-- [ ] **Step 5: Verify the Next.js app end-to-end**
+```bash run match="ports free"
+for p in 3000 3010 3020 3021; do
+  if curl -s -o /dev/null --max-time 2 "http://localhost:$p/"; then echo "port $p still in use"; exit 1; fi
+done
+redis-cli -n 1 flushdb >/dev/null
+echo "ports free"
+```
 
-Open `http://localhost:3001/register` in a browser, register, land on `/chat`, create a room, open a second browser profile, register a second user, join the same room, send a message from one tab, confirm it appears in the other tab without a refresh.
+### Checklist tiêu chí hoàn thành
 
-- [ ] **Step 6: Stop everything**
-
-Stop all 4 background processes (chat-service, auth-service, gateway, web), and `docker compose down` if Docker was used.
+- [x] `gateway/` chạy độc lập, không import gì từ `src/` (Task 9–21; `tsc` của gateway chỉ thấy `node_modules` của nó).
+- [x] REST qua gateway giống hệt trước khi tách: proxy "ngu", JWT được kiểm ở service đích (Task 20; smoke: `GET /rooms` trần ⇒ 200, thiếu token ⇒ 401).
+- [x] WebSocket kết nối qua ticket do gateway phát; `room:subscribe` từ chối người ngoài qua API nội bộ (Task 13, 17, 18; smoke).
+- [x] `message:send` lưu qua chat-service và `message:new` tới mọi client trong phòng, **kể cả giữa hai gateway**, đúng một lần (Task 19, 23; smoke).
+- [x] Gửi tin bằng REST thuần (không socket) cũng realtime — vá lỗ hổng cũ (Task 6, 19; smoke).
+- [x] Presence vẫn đúng sau khi chuyển sang gateway (Task 14, 17; smoke).
+- [x] Endpoint nội bộ từ chối thiếu/sai secret; guard không bypass khi thiếu header/biến môi trường; JWT thật vẫn dùng được trên `sendMessage` (Task 2–4, 7; smoke).
+- [x] Gateway không treo khi chat-service chết, và không bị bẻ đường dẫn (Task 24, 25).
+- [x] Web chỉ dùng `GATEWAY_URL`/`NEXT_PUBLIC_GATEWAY_URL` (Task 22).
+- [x] `tsc` sạch và test xanh ở cả 4 project (Bước 1).
 
 ---
 
-## Completion Criteria (from spec)
+## Bảng quyết định thiết kế
 
-- [ ] `gateway/` runs independently, imports nothing from `src/` (Tasks 9-21).
-- [ ] REST through gateway behaves identically to before (dumb proxy, JWT verified at the real destination) (Task 20, Task 24 Step 3).
-- [ ] WS connects through gateway via ws-ticket issued by gateway itself; `room:subscribe` rejects non-members via internal HTTP check (Tasks 13, 17-18).
-- [ ] `message:send` persists via chat-service and broadcasts `message:new` via Redis pub/sub to every subscribed client, including across gateway instances (Task 19, Task 24 Step 4).
-- [ ] Plain REST `POST /rooms/:roomId/messages` (no WS involved) also triggers `message:new` for connected WS clients — the gap fix (Task 5's publish + Task 19's subscriber, Task 24 Step 4).
-- [ ] Presence (Phase 3) still works after moving to gateway + internal room-ids lookup (Task 14, 17).
-- [ ] Internal endpoints reject missing/wrong `X-Internal-Secret`; real JWTs still work on `sendMessage` (Tasks 2-5).
-- [ ] `web/` uses only `GATEWAY_URL`/`NEXT_PUBLIC_GATEWAY_URL` (Task 23).
-- [ ] `npx tsc --noEmit` clean in all 4 packages; every package's test suite passes with real Postgres/Redis; full smoke passes (Task 24).
+| Quyết định | Vì sao | Phương án đã loại |
+|---|---|---|
+| Gateway là **proxy "ngu"** cho REST (Task 20) | Một nguồn sự thật cho xác thực/quyền: service đích tự kiểm JWT; gateway không phải học nghiệp vụ | Xác thực ở gateway (logic quyền nằm hai chỗ) |
+| Chat-service **publish Redis** sau khi lưu; gateway **subscribe** (Task 6, 19) | Chat-service không biết gateway có mấy instance/ở đâu; ai nghe cũng được | Chat-service gọi ngược gateway (phải biết địa chỉ từng instance); RabbitMQ (để dành Phase 6) |
+| Publish nằm **trong `RoomsService.sendMessage`** (Task 6) | *Mọi* đường gửi tin (WS, REST, `curl` thẳng) đều realtime, không thể quên | Gateway tự `emit` sau khi gọi chat-service (tin gửi bằng REST thuần sẽ không realtime) |
+| Gateway **không tự `emit('message:new')`** từ handler WS | Một đường duy nhất ⇒ nhất quán; ack chỉ nói "đã nhờ lưu" | Trả tin trong ack rồi tự phát (hai đường, dễ lệch) |
+| **Shared secret** `X-Internal-Secret` cho API nội bộ (Task 2) | Đơn giản, đủ khi chưa có cách ly mạng | mTLS / JWT giữa service (nặng hơn nhiều, để khi có hạ tầng) |
+| `X-Internal-User-Id` chỉ được tin **khi có secret đúng** (Task 3–4) | Gateway cần gọi *hộ* user WS (không có JWT) | Gateway tự ký JWT cho user (phải chia sẻ khoá ký) |
+| Điều kiện `secret && secret === env` (Task 4) | Bất biến "không có secret ⇒ không bao giờ là nội bộ" giữ đúng dù cấu hình thiếu | Chỉ `secret === env` (`undefined === undefined` ⇒ bypass); fail-fast lúc khởi động (bổ sung, không thay thế) |
+| Guard **theo từng route**, không đặt ở cấp class (Task 7) | Hai guard cấp class+method bị **AND**; nhánh nội bộ không bao giờ tới được | Tách controller; decorator `@Public()` + guard toàn cục (nặng cho một route) |
+| `isMember` trả boolean, endpoint nội bộ trả `{ isMember }` 200 (Task 1, 5) | "Không phải thành viên" là câu trả lời hợp lệ, không phải lỗi | Ném 403 (gateway phải phân biệt 403 với lỗi thật) |
+| Gateway **không có DB**, hỏi chat-service qua HTTP nội bộ (Task 5, 16) | Gateway scale theo kết nối, không giữ DB; chat-service là nguồn sự thật | Sao chép bảng member sang Redis (hai bản dữ liệu); cho gateway đọc DB (phá ranh giới sở hữu) |
+| Gateway **tự chứa** (lặp JWKS/Redis/presence/helper test) (Task 9–14) | Mỗi service build và test **một mình**; không import chéo | Package dùng chung / monorepo (nặng, dễ vô tình dính nhau) |
+| Presence: Set `presence:user:*` + heartbeat có TTL, dùng **chung khoá** giữa gateway (ghi) và chat-service (đọc) (Task 8, 14) | Đọc Redis rẻ hơn gọi API; instance sập tự dọn nhờ TTL | Chat-service gọi gateway để hỏi presence (thêm một đường phụ thuộc) |
+| Ticket WS do **gateway** phát, lưu Redis chung, `GETDEL` (Task 13) | Instance nào cấp, instance nào cũng kiểm được; dùng một lần, nguyên tử | Truyền JWT qua query string (lộ trong log) |
+| Test dùng **stub HTTP thật**, không mock `fetch` (Task 15) | Bắt được lỗi dựng URL/header/status/timeout — chỗ gateway dễ sai nhất | Mock `fetch` (không bắt được lỗi tầng mạng) |
+| `server.local.to(room).emit()` trong subscriber (Task 23) | Mỗi instance đã tự nhận pub/sub; adapter không được lan thêm | Bầu leader; `redis-emitter` từ chat-service; khử trùng ở client |
+| `presence:update` dùng `server.to(...)` (đi qua adapter) (Task 17) | Người xem presence có thể ở instance khác và không có kênh pub/sub riêng | `local` (người ở instance khác sẽ không thấy) |
+| Handler WS **luôn ack**, lỗi hạ tầng ⇒ `Service unavailable` chung (Task 24) | Client không treo; không lộ chi tiết nội bộ | Exception filter WS (khó với tới ack); chỉ trông chờ timeout phía client |
+| Kiểm `res.ok`, ném lỗi cho non-2xx; timeout 5 giây (Task 24) | Phân biệt "không" với "không trả lời được"; không treo vô hạn | Trả `false` im lặng (che lỗi cấu hình); circuit breaker (ngoài phạm vi) |
+| `encodeURIComponent` mọi tham số đường dẫn do client điều khiển (Task 25) | Chặn *path injection*/confused deputy tại điểm dựng URL | Chỉ kiểm định dạng UUID (bổ sung, không thay thế); đổi API nội bộ sang body |
+| `@All(['rooms', 'rooms/*'])` dạng mảng (Task 20) | Hai `@All` chồng nhau — cái sau ghi đè cái trước | Hai method; pattern đơn phụ thuộc phiên bản Express |
+| Proxy chỉ chuyển tiếp header `Authorization` (Task 20) | Client không nhồi được `X-Internal-*` qua gateway | Chuyển toàn bộ header (cho phép giả mạo header nội bộ) |
+| `web/` chỉ biết `GATEWAY_URL` (Task 22) | Thêm service không phải sửa web; một chỗ để gắn rate limit/log | Mỗi service một biến môi trường |
+| Jest `maxWorkers: 1` ở cả hai project | Spec dùng chung Postgres/Redis và cổng | DB/Redis riêng cho mỗi worker |
+| Task 8 gộp ba commit, đặt trước phần gateway | Mỗi task phải xanh (`tsc`) — commit giữa chừng của lịch sử làm repo hỏng biên dịch | Làm đúng thứ tự commit (một task đỏ giữa chừng) |
+
+---
+
+## Chuyện gì xảy ra khi… (kịch bản)
+
+| Tình huống | Kết quả |
+|---|---|
+| Client WS kết nối **không có ticket**, ticket sai, hoặc **dùng lại** ticket | Bị từ chối ngay trong bắt tay (`connect_error: Unauthorized`) |
+| `room:subscribe` vào phòng mình **không** là thành viên | Ack `{ success: false, error: 'Not a member of this room' }`, không vào phòng |
+| `room:subscribe` với `roomId = "../internal/users/x/room-ids#"` | Giá trị được mã hoá thành một đoạn đường dẫn; chat-service không tìm thấy ⇒ "Not a member of this room"; không có request nào tới endpoint khác |
+| Chat-service **chết** lúc `room:subscribe`/`message:send` | Ack `{ success: false, error: 'Service unavailable' }` (không treo); chi tiết nằm trong log gateway |
+| Chat-service **trả 5xx/401** cho kiểm thành viên (ví dụ sai `INTERNAL_SECRET`) | Client WS thấy `Service unavailable`; log gateway ghi `chat-service responded 401` — **không** bị hiểu nhầm thành "không phải thành viên" |
+| Chat-service bị **đơ** (nhận kết nối nhưng không trả lời) | Sau tối đa 5 giây gateway bỏ lời gọi ⇒ `Service unavailable` |
+| `INTERNAL_SECRET` **không đặt** ở chat-service | Mọi request nội bộ ⇒ `401` (an toàn); không có đường nào "bypass" bằng `X-Internal-User-Id` |
+| Client gửi `X-Internal-Secret`/`X-Internal-User-Id` qua gateway (REST) | Gateway chỉ chuyển `Authorization` ⇒ chat-service không thấy header nội bộ ⇒ `401` nếu không có JWT |
+| Gửi tin bằng `curl` thẳng vào chat-service (có JWT) | Vẫn publish ⇒ mọi client trong phòng nhận `message:new` |
+| Hai gateway chạy song song, một tin được gửi | Mỗi client nhận **đúng một** `message:new`, bất kể nằm ở instance nào |
+| Chat-service publish lúc **không có gateway nào đang nghe** | Tin vẫn nằm trong DB (đọc lại bằng `GET /rooms/:id/messages`); client không nhận realtime (pub/sub không lưu) |
+| Instance gateway **sập** đột ngột | Heartbeat các socket của nó hết hạn sau ≤ 60 giây ⇒ presence tự dọn (script Lua prune); user mở lại kết nối ở instance khác vẫn đúng |
+| User mở hai tab, đóng một | Vẫn online; chỉ khi **socket cuối** đóng mới phát `presence:update { online: false }` |
+| `GET /rooms` (trần) qua gateway | Chuyển tới chat-service như `/rooms/*` (nhờ dạng mảng của `@All`) |
+| `/internal/*` gọi qua gateway | `404` — gateway không proxy đường nội bộ |
+| Redis lỗi lúc chat-service `sendMessage` | Tin **đã lưu**, nhưng `publish` ném lỗi ⇒ request trả lỗi 5xx; client có thể gửi lại ⇒ tin trùng (xem "Giới hạn đã biết") |
+
+---
+
+## Giới hạn đã biết
+
+- **Pub/sub của Redis là "at-most-once", không lưu.** Client mất kết nối rồi quay lại không được phát bù những `message:new` đã lỡ; phải gọi lại `GET /rooms/:id/messages`. Đây là lý do Phase 6 chuyển sang broker bền cho phần thông báo.
+- **Lưu DB xong rồi mới publish, không nguyên tử.** Nếu `publish` lỗi, request nhận lỗi dù tin đã nằm trong DB; client gửi lại sẽ tạo tin trùng. Nếu process chết giữa hai bước, tin được lưu nhưng không phát. Cách xử lý chuẩn (outbox, idempotency key) chưa làm ở phase này.
+- **`INTERNAL_SECRET` là một chuỗi dùng chung**, so sánh bằng `===` (không thời gian hằng), không xoay vòng, và **chưa có cách ly mạng**: bất kỳ ai trong mạng nội bộ biết secret là gọi được `/internal/*` và giả được user qua `X-Internal-User-Id`. Cách ly mạng và quản lý secret là việc của hạ tầng (Phase 9). Chưa có fail-fast khi thiếu `INTERNAL_SECRET` lúc khởi động (hiện chỉ "an toàn vì mọi request nội bộ bị 401").
+- **Gỡ guard cấp class** (Task 7) làm "mặc định" của `RoomsController` thành *không bảo vệ*: thêm route mới mà quên `@UseGuards` sẽ hở. Chỉ có test hồi quy nhắc nhở; khi controller lớn nên cân nhắc tách controller hoặc guard toàn cục + `@Public()`.
+- **Proxy tối giản:** chỉ chuyển `Authorization`; luôn trả JSON (`res.json`), nên phản hồi không phải JSON của service đích bị bọc lại; không có `X-Forwarded-For`, không rate limit, không retry, không circuit breaker, không stream.
+- **Kiểm định dạng `roomId`/`userId`** (ví dụ UUID) chưa có — `encodeURIComponent` chặn *injection*, nhưng giá trị rác vẫn tới chat-service rồi bị từ chối ở đó.
+- **Timeout 5 giây của `InternalChatClient` chưa có test riêng** (cần server "treo"); nó dựa vào API chuẩn `AbortSignal.timeout`.
+- **Hai service cùng biết cấu trúc khoá Redis** `presence:*` (hợp đồng dữ liệu ngầm). Đổi ở một bên mà quên bên kia ⇒ lệch. Giải pháp tương lai: gói dùng chung hoặc API presence.
+- **Lặp code có chủ đích** (JWKS, Redis, presence, helper test) giữa chat-service/auth-service/gateway. Chấp nhận để mỗi service độc lập; nếu có từ ba service dùng chung thì nên rút ra gói riêng.
+- **Quyền thành viên chỉ được kiểm lúc `room:subscribe`.** Hiện chưa có tính năng rời/loại thành viên nên chưa thành vấn đề; khi có, gateway phải cưỡng chế rời phòng.
+- **Thứ tự triển khai thật** (bật gateway trước, rồi mới gỡ WebSocket khỏi chat-service) khác thứ tự của plan này (Task 8 gỡ trước vì đang phát triển cục bộ).
+
+---
+
+## Tự kiểm tra
+
+1. Vì sao gateway **không** tự `emit('message:new')` ngay sau khi `message:send` thành công mà chờ tin quay về qua Redis? Điều gì sẽ hỏng với tin gửi bằng REST?
+2. Giải thích lỗi `undefined === undefined` ở Task 4: điều kiện nào của môi trường làm nó bị khai thác, và vì sao thêm `secret &&` đóng được nó bất kể cấu hình?
+3. Vì sao hai guard (`JwtAuthGuard` cấp class + `JwtOrInternalAuthGuard` cấp method) khiến gateway luôn nhận `401`? Cho ba cách sửa và nêu rủi ro của cách đã chọn.
+4. Có hai cơ chế phát tin tới mọi instance (pub/sub của ta và Redis adapter của Socket.IO). Chỉ ra vì sao chúng gây tin tới hai lần, và vì sao `presence:update` lại **nên** dùng `server.to()` còn `message:new` thì dùng `server.local.to()`.
+5. Một client WebSocket gửi `roomId = "../users/victim/room-ids#"`. Vẽ ra URL gateway sẽ gọi trước và sau Task 25. Vì sao gateway đính secret lại làm lỗi này nguy hiểm (confused deputy)?
+6. Phân biệt ba kiểu lỗi mà `InternalChatClient` phải xử lý khác nhau: chat-service trả `{ isMember: false }`, trả `401`, và không trả lời. Mỗi kiểu nên dẫn tới ack nào, và vì sao?
+7. Vì sao chat-service và gateway có thể cùng đọc/ghi `presence:*` mà không gọi API của nhau? Rủi ro của cách này là gì?
+8. Task 8 được đặt *trước* phần dựng gateway dù ở production phải làm ngược lại. Vì sao plan chấp nhận điều này, và thứ tự triển khai đúng ở production là gì?
