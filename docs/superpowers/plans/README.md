@@ -215,3 +215,23 @@ Sửa plan = sửa *parts* rồi sinh lại. `pins.mjs` in bảng phiên bản; 
 - [ ] Mỗi task có phần giải thích 4 câu cho các đoạn code quan trọng, và bảng quyết định cuối plan.
 - [ ] Phiên bản dependency đã ghim; migration viết thẳng; hạ tầng có cả đường Docker lẫn native.
 - [ ] Đã xoá bản plan trùng lặp (Phase 8 có hai bản cũ, chỉ giữ một).
+
+---
+
+## 9. Danh sách plan (đã replay xanh)
+
+Cả 9 plan đã được replay từ commit nền, mọi bước chạy thật (Postgres, Redis, RabbitMQ, Elasticsearch) và cây file khớp commit cuối phase. Làm theo thứ tự — mỗi phase bắt đầu từ trạng thái cuối của phase trước.
+
+| Phase | Plan | Số task | Commit nền → cuối |
+|---|---|---|---|
+| 1 | [Auth + Rooms + Messages (NestJS monolith)](./2026-10-11-phase1-auth-rooms-messages-plan.md) | 21 | `e890cc9` → `aff4e97` |
+| 2 | [Realtime qua Socket.IO + BFF ticket](./2026-11-01-phase2-realtime-websocket-plan.md) | 17 | `aff4e97` → `9fbe2bc` |
+| 3 | [Redis adapter + presence bằng Redis Set](./2026-11-03-phase3-redis-scale-readiness-plan.md) | 12 | `9fbe2bc` → `ebe951a` |
+| 4 | [Tách auth-service (RS256 + JWKS)](./2026-11-05-phase4-auth-service-plan.md) | 10 | `ebe951a` → `335796e` |
+| 5 | [Tách gateway (WS + HTTP proxy)](./2026-11-05-phase5-gateway-plan.md) | 26 | `335796e` → `c3d3bb5` |
+| 6 | [RabbitMQ + notification-service](./2026-11-08-phase6-rabbitmq-notification-plan.md) | 13 | `c3d3bb5` → `4fba247` |
+| 7 | [analytics-service + read receipts](./2026-12-02-phase7-analytics-read-receipts-plan.md) | 12 | `4fba247` → `47df049` |
+| 8 | [search-service (Elasticsearch) + cache-aside](./2026-12-07-phase8-search-service-cache-aside-plan.md) | 17 | `47df049` → `21314c6` |
+| 9 | [Health / readiness xuyên suốt](./2026-12-07-phase9-health-readiness-plan.md) | 13 | `21314c6` → `bd25d34` |
+
+Thay đổi sau Phase 9 (redesign UI, `GET /auth/users`, …) không nằm trong các plan này; thêm Phase 10, 11… theo cùng định dạng khi cần.
