@@ -57,12 +57,13 @@ function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
-async function acquireLock() {
+async function acquireLock(label) {
   const path = resolve(REPO, '.git/plan-replay.lock');
+  let holder = '';
   for (;;) {
     try {
       const fd = openSync(path, 'wx');
-      writeFileSync(fd, String(process.pid));
+      writeFileSync(fd, `${process.pid} ${label}`);
       closeSync(fd);
       return () => {
         try {
@@ -73,8 +74,8 @@ async function acquireLock() {
       };
     } catch {
       try {
-        const pid = Number(readFileSync(path, 'utf8'));
-        process.kill(pid, 0); // throws if the holder is gone
+        holder = readFileSync(path, 'utf8').trim();
+        process.kill(Number(holder.split(' ')[0]), 0); // throws if the holder is gone
       } catch {
         try {
           unlinkSync(path);
@@ -83,7 +84,7 @@ async function acquireLock() {
         }
         continue;
       }
-      process.stderr.write('replay: another replay holds the infrastructure lock, waiting...\n');
+      process.stderr.write(`replay: waiting for the infrastructure lock held by [${holder}]\n`);
       await new Promise((r) => setTimeout(r, 5000));
     }
   }
@@ -136,7 +137,7 @@ async function main() {
 
   const name = basename(planPath).replace(/\.md$/, '');
   const workdir = resolve(opts.workdir ?? resolve(REPO, '..', '.plan-replay', name));
-  const release = opts.lock ? await acquireLock() : () => {};
+  const release = opts.lock ? await acquireLock(name) : () => {};
   const report = { plan: planPath, base, end, workdir, steps: [], diffs: [] };
   let failed = false;
 
