@@ -21,6 +21,15 @@ export function runCommand(step, workdir, extraEnv = {}) {
     child.stderr.on('data', onData);
 
     let timedOut = false;
+    let finished = false;
+    const finish = (code) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      child.stdout.destroy();
+      child.stderr.destroy();
+      resolvePromise({ code, output, timedOut });
+    };
     const timer = setTimeout(() => {
       timedOut = true;
       try {
@@ -30,13 +39,13 @@ export function runCommand(step, workdir, extraEnv = {}) {
       }
     }, step.timeout * 1000);
 
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      resolvePromise({ code: code ?? 1, output, timedOut });
-    });
+    // `exit` fires when bash itself ends. Background servers started by the step may keep the
+    // stdout/stderr pipes open for ever, so `close` is not awaited beyond a short grace period.
+    child.on('exit', (code) => setTimeout(() => finish(code ?? 1), 1500));
+    child.on('close', (code) => finish(code ?? 1));
     child.on('error', (err) => {
-      clearTimeout(timer);
-      resolvePromise({ code: 1, output: `${output}\nspawn error: ${err.message}`, timedOut });
+      output += `\nspawn error: ${err.message}`;
+      finish(1);
     });
   });
 }
