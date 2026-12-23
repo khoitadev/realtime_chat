@@ -187,11 +187,15 @@ su postgres -c "psql -p 5432 -Atc \"select datname from pg_database where datnam
 
 Nếu bạn vừa xong Phase 1 thì các tệp này đã có; ghi lại **y hệt** là vô hại (`.env*` bị git bỏ qua nên plan phải giữ giá trị để dựng lại được).
 
+**Tạo file** `.env`:
+
 ```text file=.env
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/chat_dev"
 JWT_SECRET="dev-secret-change-me"
 PORT=3000
 ```
+
+**Tạo file** `.env.test`:
 
 ```text file=.env.test
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/chat_test"
@@ -264,6 +268,8 @@ Bốn gói mới:
 | `socket.io-client` | **devDependencies** | Client dùng trong **test** của backend: TDD với kết nối thật, không mock socket (frontend `web/` có bản riêng ở Task 9) |
 
 Ghim đúng như lockfile commit cuối phase (không `^`/`~`), giống Phase 1; toàn bộ file được ghi lại để dù repo của bạn đang dùng `^` hay số ghim thì kết quả vẫn giống nhau:
+
+**Ghi đè file** `package.json`:
 
 ```json file=package.json
 {
@@ -351,6 +357,8 @@ git add -A && git commit -qm "chore: add Socket.IO dependencies"
 
 Năm test, mỗi cái chốt một luật: ticket **khác nhau** mỗi lần; consume đúng trả `userId`; consume **lần hai** trả `null` (một lần); ticket lạ trả `null`; ticket **hết hạn** trả `null`. Test hết hạn không phải chờ 30 giây: `issue('user-1', -1)` tạo ticket "đã hết hạn ngay khi phát" — đó là lý do `ttlMs` là **tham số** chứ không phải hằng số cứng.
 
+**Tạo file** `src/realtime/ws-ticket.service.spec.ts`:
+
 ```typescript file=src/realtime/ws-ticket.service.spec.ts
 import { WsTicketService } from './ws-ticket.service';
 
@@ -396,6 +404,8 @@ npx jest src/realtime/ws-ticket
 Đỏ vì file `ws-ticket.service.ts` chưa tồn tại — đúng lý do ta muốn (test chạm tới code chưa viết).
 
 ### Bước 2 — Viết `WsTicketService` (GREEN)
+
+**Tạo file** `src/realtime/ws-ticket.service.ts`:
 
 ```typescript file=src/realtime/ws-ticket.service.ts
 import { Injectable } from '@nestjs/common';
@@ -463,6 +473,8 @@ await expect(roomsService.assertMember(outsider.id, room.id)).rejects.toThrow('N
 
 Lịch sử thật của hai khẳng định này là một bài học nhỏ về test (commit `8fa85fc` → `cb370ad` → `5df2eb8`): bản đầu chỉ kiểm **lớp** (`ForbiddenException`); bản hai đổi sang kiểm **thông báo** (vì client — gateway, giao diện — hiển thị đúng chuỗi này qua ack, nên nó là một phần hợp đồng) nhưng **mất** kiểm lớp; bản ba trả lại cả hai. Kiểm riêng thông báo thì ai đó đổi sang `NotFoundException('Not a member of this room')` test vẫn xanh nhưng mã HTTP đổi từ 403 sang 404 — REST của Phase 1 hỏng. Kiểm riêng lớp thì ai sửa lời thông báo, gateway ack sai mà test vẫn xanh. Cần **cả hai**.
 
+**Sửa file** `src/rooms/rooms.service.spec.ts`:
+
 ```edit file=src/rooms/rooms.service.spec.ts
 <<<<<<< SEARCH
       expect(page2.items.map((m) => m.content)).toEqual(['message-0', 'message-1']);
@@ -507,6 +519,8 @@ npx jest src/rooms
 
 ### Bước 2 — Đổi `private` → `public` và export service (GREEN)
 
+**Sửa file** `src/rooms/rooms.service.ts`:
+
 ```edit file=src/rooms/rooms.service.ts
 <<<<<<< SEARCH
     return memberships.map((m) => m.room);
@@ -526,6 +540,8 @@ npx jest src/rooms
     });
 >>>>>>> REPLACE
 ```
+
+**Sửa file** `src/rooms/rooms.module.ts`:
 
 ```edit file=src/rooms/rooms.module.ts
 <<<<<<< SEARCH
@@ -577,6 +593,8 @@ Test dựng một app Nest thật nghe cổng ngẫu nhiên (`app.listen(0)`, h�
 
 - `connectWithTicket(ticket)` mở socket với `auth: { ticket }`, `reconnection: false` (test không muốn client tự thử lại) và `forceNew: true` (mỗi test một kết nối riêng, không dùng chung). Nó **resolve** khi `connect`, **reject** khi `connect_error`.
 - Ba ca: ticket hợp lệ ⇒ kết nối được; ticket lạ ⇒ bị từ chối; **dùng lại** ticket ⇒ bị từ chối (chứng minh "một lần" ở tầng mạng, không chỉ ở service).
+
+**Tạo file** `src/realtime/events.gateway.spec.ts`:
 
 ```typescript file=src/realtime/events.gateway.spec.ts
 import { Test } from '@nestjs/testing';
@@ -667,6 +685,8 @@ npx jest src/realtime/events
 
 ### Bước 2 — Viết gateway (GREEN)
 
+**Tạo file** `src/realtime/events.gateway.ts`:
+
 ```typescript file=src/realtime/events.gateway.ts
 import { Injectable } from '@nestjs/common';
 import { OnGatewayInit, WebSocketGateway } from '@nestjs/websockets';
@@ -749,6 +769,8 @@ git add -A && git commit -qm "feat: add EventsGateway connection auth via one-ti
 
 Ba test: thành viên subscribe được; **người ngoài** bị từ chối đúng thông báo; unsubscribe không cần kiểm thành viên. Dùng helper `emitWithAck` (bọc `socket.emit(event, payload, callback)` thành `Promise`): chính callback là **ack**.
 
+**Sửa file** `src/realtime/events.gateway.spec.ts`:
+
 ```edit file=src/realtime/events.gateway.spec.ts
 <<<<<<< SEARCH
       await expect(connectWithTicket(ticket)).rejects.toBeDefined();
@@ -824,6 +846,8 @@ npx jest src/realtime/events --testTimeout=3000
 **Vì sao đỏ kiểu "treo"?** Chưa có handler cho sự kiện `room:subscribe`: server **nhận rồi bỏ qua**, callback ack không bao giờ được gọi, `await emitWithAck(...)` chờ mãi đến hết timeout. (Đỏ đúng lý do: thiếu hành vi, không phải lỗi cú pháp.)
 
 ### Bước 2 — Viết hai handler (GREEN)
+
+**Sửa file** `src/realtime/events.gateway.ts`:
 
 ```edit file=src/realtime/events.gateway.ts
 <<<<<<< SEARCH
@@ -938,6 +962,8 @@ Ba ca:
 
 (Trong lịch sử thật, khẳng định "A cũng nhận" được thêm bởi một commit `test:` riêng — `2535b3d` — sau khi review thấy test ban đầu chỉ kiểm B. Plan này đưa nó vào luôn vì nó là một Ràng buộc của phase: giao diện chỉ có **một** đường thêm tin nhờ `message:new` quay về cả người gửi.)
 
+**Sửa file** `src/realtime/events.gateway.spec.ts`:
+
 ```edit file=src/realtime/events.gateway.spec.ts
 <<<<<<< SEARCH
       socket.disconnect();
@@ -1031,6 +1057,8 @@ npx jest src/realtime/events --testTimeout=3000
 Đỏ vì chưa có handler `message:send` ⇒ ack không bao giờ về ⇒ treo (cùng lý do như Task 5).
 
 ### Bước 2 — Viết `message:send` (GREEN)
+
+**Sửa file** `src/realtime/events.gateway.ts`:
 
 ```edit file=src/realtime/events.gateway.ts
 <<<<<<< SEARCH
@@ -1147,6 +1175,8 @@ test "$STATUS" = 200
 
 ### Bước 2 — Viết module và đăng ký (GREEN)
 
+**Tạo file** `src/realtime/realtime.module.ts`:
+
 ```typescript file=src/realtime/realtime.module.ts
 import { Module } from '@nestjs/common';
 import { RoomsModule } from '../rooms/rooms.module';
@@ -1160,6 +1190,8 @@ import { EventsGateway } from './events.gateway';
 })
 export class RealtimeModule {}
 ```
+
+**Sửa file** `src/app.module.ts`:
 
 ```edit file=src/app.module.ts
 <<<<<<< SEARCH
@@ -1233,6 +1265,8 @@ Test dựng một app Nest **thật** với `AuthController` + `JwtStrategy` qua
 
 - Không có header `Authorization` ⇒ `401`.
 - Có access token hợp lệ (lấy từ `authService.register`) ⇒ `201`, `expiresIn === 30`, và `ticket` khớp `/^[0-9a-f]{48}$/`.
+
+**Tạo file** `src/auth/auth.controller.spec.ts`:
 
 ```typescript file=src/auth/auth.controller.spec.ts
 import { Test } from '@nestjs/testing';
@@ -1326,6 +1360,8 @@ npx jest src/auth/auth.controller
 
 ### Bước 2 — Thêm endpoint và nối module (GREEN)
 
+**Sửa file** `src/auth/auth.controller.ts`:
+
 ```edit file=src/auth/auth.controller.ts
 <<<<<<< SEARCH
 import { RefreshDto } from './dto/refresh.dto';
@@ -1374,6 +1410,8 @@ export class AuthController {
 }
 >>>>>>> REPLACE
 ```
+
+**Sửa file** `src/auth/auth.module.ts`:
 
 ```edit file=src/auth/auth.module.ts
 <<<<<<< SEARCH
@@ -1448,6 +1486,8 @@ git add -A && git commit -qm "feat: add POST /auth/ws-ticket endpoint"
 
 Phiên bản ghim chính xác từ lockfile `web/package-lock.json` của commit cuối phase:
 
+**Tạo file** `web/package.json`:
+
 ```json file=web/package.json
 {
   "name": "realtime-chat-web",
@@ -1476,6 +1516,8 @@ Phiên bản ghim chính xác từ lockfile `web/package-lock.json` của commit
 
 Cấu hình TypeScript của Next (chuẩn của `create-next-app`: `jsx: preserve`, `moduleResolution: bundler`, `plugins: [{ name: "next" }]`) và `next.config.js` rỗng:
 
+**Tạo file** `web/tsconfig.json`:
+
 ```json file=web/tsconfig.json
 {
   "compilerOptions": {
@@ -1499,6 +1541,8 @@ Cấu hình TypeScript của Next (chuẩn của `create-next-app`: `jsx: preser
 }
 ```
 
+**Tạo file** `web/next.config.js`:
+
 ```javascript file=web/next.config.js
 /** @type {import('next').NextConfig} */
 const nextConfig = {};
@@ -1506,6 +1550,8 @@ module.exports = nextConfig;
 ```
 
 `next-env.d.ts` thường do Next sinh ra ở lần chạy đầu; ta ghi sẵn để `tsc --noEmit` chạy được **trước** lần `next build` đầu tiên (cây file cuối phase cũng có nó):
+
+**Tạo file** `web/next-env.d.ts`:
 
 ```typescript file=web/next-env.d.ts
 /// <reference types="next" />
@@ -1517,6 +1563,8 @@ module.exports = nextConfig;
 
 `web/.gitignore` — dòng cuối (`*.tsbuildinfo`) giải thích ở hộp lỗi phía dưới:
 
+**Tạo file** `web/.gitignore`:
+
 ```bash file=web/.gitignore
 node_modules/
 .next/
@@ -1526,9 +1574,13 @@ node_modules/
 
 Hằng số địa chỉ backend, layout gốc và trang `/`:
 
+**Tạo file** `web/lib/nest.ts`:
+
 ```typescript file=web/lib/nest.ts
 export const NEST_URL = process.env.NEST_URL ?? 'http://localhost:3000';
 ```
+
+**Tạo file** `web/app/layout.tsx`:
 
 ```tsx file=web/app/layout.tsx
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -1539,6 +1591,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   );
 }
 ```
+
+**Tạo file** `web/app/page.tsx`:
 
 ```tsx file=web/app/page.tsx
 import { redirect } from 'next/navigation';
@@ -1571,6 +1625,8 @@ Bạn thấy `error TS17004: Cannot use JSX unless the '--jsx' flag is provided`
 
 ### Bước 3 — Sửa `tsconfig.json` gốc
 
+**Sửa file** `tsconfig.json`:
+
 ```edit file=tsconfig.json
 <<<<<<< SEARCH
     "strictBindCallApply": true,
@@ -1599,6 +1655,8 @@ npm run build
 ```
 
 ### Bước 4 — Sửa `tsconfig.build.json`
+
+**Sửa file** `tsconfig.build.json`:
 
 ```edit file=tsconfig.build.json
 <<<<<<< SEARCH
@@ -1676,6 +1734,8 @@ git add -A && git commit -qm "chore: scaffold Next.js BFF app (exclude web/ from
 
 Hai file gần như giống hệt nhau (chỉ khác `/auth/register` ↔ `/auth/login`):
 
+**Tạo file** `web/app/api/register/route.ts`:
+
 ```typescript file=web/app/api/register/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { NEST_URL } from '../../../lib/nest';
@@ -1700,6 +1760,8 @@ export async function POST(request: NextRequest) {
   return response;
 }
 ```
+
+**Tạo file** `web/app/api/login/route.ts`:
 
 ```typescript file=web/app/api/login/route.ts
 import { NextRequest, NextResponse } from 'next/server';
@@ -1782,6 +1844,8 @@ git add -A && git commit -qm "feat: add BFF register/login proxy routes"
 
 ### Bước 1 — Viết `nestFetch` và các route
 
+**Tạo file** `web/lib/nest-fetch.ts`:
+
 ```typescript file=web/lib/nest-fetch.ts
 import { cookies } from 'next/headers';
 import { NEST_URL } from './nest';
@@ -1823,6 +1887,8 @@ export async function nestFetch(path: string, init: RequestInit = {}): Promise<R
 
 Các route proxy mỏng — mỗi cái chỉ gọi `nestFetch` rồi chuyển nguyên status/body:
 
+**Tạo file** `web/app/api/ws-ticket/route.ts`:
+
 ```typescript file=web/app/api/ws-ticket/route.ts
 import { NextResponse } from 'next/server';
 import { nestFetch } from '../../../lib/nest-fetch';
@@ -1835,6 +1901,8 @@ export async function GET() {
   return NextResponse.json(await nestResponse.json());
 }
 ```
+
+**Tạo file** `web/app/api/rooms/route.ts`:
 
 ```typescript file=web/app/api/rooms/route.ts
 import { NextRequest, NextResponse } from 'next/server';
@@ -1856,6 +1924,8 @@ export async function POST(request: NextRequest) {
 }
 ```
 
+**Tạo file** `web/app/api/rooms/[roomId]/join/route.ts`:
+
 ```typescript file=web/app/api/rooms/[roomId]/join/route.ts
 import { NextResponse } from 'next/server';
 import { nestFetch } from '../../../../../lib/nest-fetch';
@@ -1865,6 +1935,8 @@ export async function POST(_request: Request, { params }: { params: { roomId: st
   return NextResponse.json(await nestResponse.json(), { status: nestResponse.status });
 }
 ```
+
+**Tạo file** `web/app/api/rooms/[roomId]/messages/route.ts`:
 
 ```typescript file=web/app/api/rooms/[roomId]/messages/route.ts
 import { NextRequest, NextResponse } from 'next/server';
@@ -1959,6 +2031,8 @@ active refresh tokens left=0
 Lần 1 thành công (nhờ refresh) nhưng lần 2 **thất bại** và user **không còn phiên nào hợp lệ** — mọi refresh token đã bị thu hồi.
 
 ### Bước 2 — Sửa (GREEN)
+
+**Sửa file** `web/lib/nest-fetch.ts`:
 
 ```edit file=web/lib/nest-fetch.ts
 <<<<<<< SEARCH
@@ -2073,6 +2147,8 @@ git add -A && git commit -qm "fix: persist rotated tokens in nestFetch to preven
 
 ### Bước 1 — Viết hai trang
 
+**Tạo file** `web/app/register/page.tsx`:
+
 ```tsx file=web/app/register/page.tsx
 'use client';
 import { useState } from 'react';
@@ -2122,6 +2198,8 @@ export default function RegisterPage() {
   );
 }
 ```
+
+**Tạo file** `web/app/login/page.tsx`:
 
 ```tsx file=web/app/login/page.tsx
 'use client';
@@ -2217,6 +2295,8 @@ git add -A && git commit -qm "feat: add register/login pages"
 
 ### Bước 1 — Trang `page.tsx` (Server Component)
 
+**Tạo file** `web/app/chat/page.tsx`:
+
 ```tsx file=web/app/chat/page.tsx
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -2255,6 +2335,8 @@ export default async function ChatPage() {
 4. **Hoạt động thế nào:** **không** dùng `nestFetch` ở đây — Server Component **không ghi được cookie khi render**, nên không thể lưu token xoay vòng (xem Task 12). Hệ quả là một giới hạn đã biết: sau 15 phút, tải lại `/chat` bị đưa về `/login` dù refresh token còn hạn.
 
 ### Bước 2 — `chat-client.tsx` (Client Component)
+
+**Tạo file** `web/app/chat/chat-client.tsx`:
 
 ```tsx file=web/app/chat/chat-client.tsx
 'use client';
@@ -2507,6 +2589,8 @@ Kết nối đầu thành công; sau khi rớt, Socket.IO **tự thử lại** n
 
 ### Bước 2 — Sửa `chat-client.tsx` (GREEN)
 
+**Sửa file** `web/app/chat/chat-client.tsx`:
+
 ```edit file=web/app/chat/chat-client.tsx
 <<<<<<< SEARCH
   }, [activeRoomId]);
@@ -2691,6 +2775,8 @@ git add -A && git commit -qm "fix: refresh ws ticket on every socket connect/rec
 
 Commit gốc sửa lỗi này (`2b7a330`) không kèm test. Để không đoán mò, ta viết một **test tạm** chứng minh lỗi rồi xoá nó (cây file cuối phase không có nó; nếu bạn muốn giữ như test hồi quy thì đưa nó vào `events.gateway.spec.ts` — an toàn, không phá gì). Nó dùng lại đúng cách dựng ở Task 4: Nest thật, `socket.io-client` thật, DB test thật. Hàm `emitWithAck` trả `'NO_ACK'` nếu server không trả lời trong 1,5 giây — để "ack không bao giờ về" hiện thành một khẳng định thất bại rõ ràng thay vì treo.
 
+**Tạo file** `src/realtime/malformed.tmp.spec.ts`:
+
 ```typescript file=src/realtime/malformed.tmp.spec.ts
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
@@ -2787,6 +2873,8 @@ Ba test đỏ, mỗi cái một lý do:
 - `roomId` thiếu ⇒ ack **về** nhưng `error` là nguyên văn lỗi Prisma — `Invalid \`this.prisma.roomMember.findUnique()\` invocation in /đường/dẫn/tuyệt/đối/src/rooms/rooms.service.ts:43:53 …` — lộ cả **đường dẫn file trên server** và cấu trúc truy vấn.
 
 ### Bước 2 — Sửa handler (GREEN)
+
+**Sửa file** `src/realtime/events.gateway.ts`:
 
 ```edit file=src/realtime/events.gateway.ts
 <<<<<<< SEARCH

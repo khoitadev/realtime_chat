@@ -261,6 +261,8 @@ npx tsc --noEmit
 
 Script này (từ Phase 3) dựng Postgres + Redis native và sinh các `.env.test`. Ta thêm ba việc: **cài/khởi động RabbitMQ**, **tạo vhost + user**, **sinh `.env.test` có `AMQP_URL`** (cho chat-service và cho `notification-service`).
 
+**Ghi đè file** `scripts/test-infra.sh`:
+
 ```bash file=scripts/test-infra.sh exec
 #!/usr/bin/env bash
 # Start native Postgres + Redis for tests when Docker is unavailable.
@@ -340,6 +342,8 @@ echo "postgres:${PG_PORT} redis:${REDIS_PORT} rabbitmq:5672 ready"
 
 Cho người dùng Docker thay vì cài RabbitMQ native.
 
+**Sửa file** `docker-compose.yml`:
+
 ```edit file=docker-compose.yml
 <<<<<<< SEARCH
     image: redis:7-alpine
@@ -378,6 +382,8 @@ Image `rabbitmq:3-management` có UI ở cổng 15672; user và vhost đặt qua
 
 Thêm hai dependency vào `package.json` gốc, **ghim chính xác** (không `^`):
 
+**Sửa file** `package.json`:
+
 ```edit file=package.json
 <<<<<<< SEARCH
     "@prisma/client": "^5.20.0",
@@ -395,6 +401,8 @@ Thêm hai dependency vào `package.json` gốc, **ghim chính xác** (không `^`
 
 Repo gồm nhiều project độc lập nằm chung thư mục (`gateway`, `auth-service`, `web`, …). `tsconfig.json` ở gốc là của chat-service; nếu không `exclude`, `tsc` của chat-service sẽ cố biên dịch cả code của service mới. Làm như các project anh em:
 
+**Sửa file** `tsconfig.json`:
+
 ```edit file=tsconfig.json
 <<<<<<< SEARCH
     "forceConsistentCasingInFileNames": true,
@@ -410,6 +418,8 @@ Repo gồm nhiều project độc lập nằm chung thư mục (`gateway`, `auth
 }
 >>>>>>> REPLACE
 ```
+
+**Sửa file** `tsconfig.build.json`:
 
 ```edit file=tsconfig.build.json
 <<<<<<< SEARCH
@@ -429,6 +439,8 @@ Repo gồm nhiều project độc lập nằm chung thư mục (`gateway`, `auth
 
 `test/jest.env.ts` đặt URL mặc định cho test; `test/amqp.ts` có hai hàm cho test *publish* ở Task 8–9.
 
+**Sửa file** `test/jest.env.ts`:
+
 ```edit file=test/jest.env.ts
 <<<<<<< SEARCH
 
@@ -443,6 +455,8 @@ process.env.REDIS_URL ??= 'redis://localhost:6379/1';
 process.env.AMQP_URL ??= 'amqp://chat:chat@localhost:5672/chat_test';
 >>>>>>> REPLACE
 ```
+
+**Tạo file** `test/amqp.ts`:
 
 ```typescript file=test/amqp.ts
 import * as amqp from 'amqplib';
@@ -505,6 +519,8 @@ export async function listenForEvents(): Promise<EventListener> {
 
 `package.json` với phiên bản **ghim chính xác** (số lấy từ lockfile của commit cuối phase):
 
+**Tạo file** `notification-service/package.json`:
+
 ```json file=notification-service/package.json
 {
   "name": "realtime-chat-notification-service",
@@ -542,6 +558,8 @@ export async function listenForEvents(): Promise<EventListener> {
 
 Các file cấu hình — copy từ `auth-service` để thống nhất giữa các service (không giải thích lại từng dòng: chúng giống hệt các project anh em):
 
+**Tạo file** `notification-service/tsconfig.json`:
+
 ```json file=notification-service/tsconfig.json
 {
   "compilerOptions": {
@@ -567,12 +585,16 @@ Các file cấu hình — copy từ `auth-service` để thống nhất giữa c
 }
 ```
 
+**Tạo file** `notification-service/tsconfig.build.json`:
+
 ```json file=notification-service/tsconfig.build.json
 {
   "extends": "./tsconfig.json",
   "exclude": ["node_modules", "dist", "**/*spec.ts", "test", "scripts"]
 }
 ```
+
+**Tạo file** `notification-service/nest-cli.json`:
 
 ```json file=notification-service/nest-cli.json
 {
@@ -583,6 +605,8 @@ Các file cấu hình — copy từ `auth-service` để thống nhất giữa c
 ```
 
 `jest.config.js` khác một chỗ quan trọng: `maxWorkers: 1`.
+
+**Tạo file** `notification-service/jest.config.js`:
 
 ```javascript file=notification-service/jest.config.js
 module.exports = {
@@ -602,6 +626,8 @@ module.exports = {
 
 `test/jest.env.ts` nạp `.env.test` và đặt mặc định (`??=` = chỉ gán khi chưa có); `test/redis-cleanup.ts` có chốt an toàn không flush db 0:
 
+**Tạo file** `notification-service/test/jest.env.ts`:
+
 ```typescript file=notification-service/test/jest.env.ts
 import { config } from 'dotenv';
 import { resolve } from 'path';
@@ -612,6 +638,8 @@ process.env.AMQP_URL ??= 'amqp://chat:chat@localhost:5672/chat_test';
 // db 2: notification-service tests never touch the db 1 used by chat-service/gateway specs.
 process.env.REDIS_URL ??= 'redis://localhost:6379/2';
 ```
+
+**Tạo file** `notification-service/test/redis-cleanup.ts`:
 
 ```typescript file=notification-service/test/redis-cleanup.ts
 import Redis from 'ioredis';
@@ -627,12 +655,16 @@ export async function cleanRedis(redis: Redis): Promise<void> {
 
 `src/app.module.ts` và `src/main.ts` **chỉ là chỗ giữ chỗ** — Task 6 và Task 7 sẽ thay. `main.ts` dùng `createApplicationContext` (không phải `create`): service này **không có HTTP**, chỉ là consumer. Dòng `import 'reflect-metadata'` ở đầu `main.ts` cần để NestJS đọc metadata của decorator và phải nạp **trước** các class có decorator.
 
+**Tạo file** `notification-service/src/app.module.ts`:
+
 ```typescript file=notification-service/src/app.module.ts
 import { Module } from '@nestjs/common';
 
 @Module({})
 export class AppModule {}
 ```
+
+**Tạo file** `notification-service/src/main.ts`:
 
 ```typescript file=notification-service/src/main.ts
 import 'reflect-metadata';
@@ -710,6 +742,8 @@ git add -A && git commit -qm "chore: add RabbitMQ test infra and scaffold notifi
 
 Test kiểm bốn điều: mặc định đúng; ghi đè từ env (kể cả khoảng trắng trong danh sách TTL); thiếu biến **bắt buộc** thì báo lỗi nêu đúng tên biến; `RETRY_TTL_MS` sai hình dạng (thiếu/thừa phần tử, không phải số, bằng 0, số âm) đều bị từ chối. Case cuối đặc biệt quan trọng: nếu chỉ có 2 phần tử thì `notifications.retry.3` ở Task 3 sẽ nhận TTL `undefined` — một lỗi *âm thầm*, nên phải chặn ngay tại cửa cấu hình.
 
+**Tạo file** `notification-service/src/config.spec.ts`:
+
 ```typescript file=notification-service/src/config.spec.ts
 import { loadConfig } from './config';
 
@@ -764,6 +798,8 @@ npx jest src/config
 **Vì sao đỏ.** Chưa có `src/config.ts`, ts-jest báo `TS2307: Cannot find module './config' or its corresponding type declarations`.
 
 ### Bước 2 — Viết `config.ts` (GREEN)
+
+**Tạo file** `notification-service/src/config.ts`:
 
 ```typescript file=notification-service/src/config.ts
 export const CONFIG = Symbol('NOTIFICATION_CONFIG');
@@ -846,6 +882,8 @@ npx jest src/config && npx tsc --noEmit
 
 Test dựng đúng các tầng kiểm tra: event hợp lệ; danh sách người nhận rỗng vẫn hợp lệ; không phải JSON; version lạ (`2`) khác với dữ liệu hỏng; và một bảng các payload sai (sai `type`, thiếu/rỗng `eventId`, thiếu `correlationId`, thiếu `data`, `recipientIds` không phải mảng chuỗi, thiếu `roomId`, payload không phải object, `null`).
 
+**Tạo file** `notification-service/src/broker/event.schema.spec.ts`:
+
 ```typescript file=notification-service/src/broker/event.schema.spec.ts
 import { parseEvent } from './event.schema';
 
@@ -906,6 +944,8 @@ npx jest src/broker/event.schema
 ### Bước 4 — Viết `event.schema.ts` (GREEN)
 
 > Đây là bản của lúc viết tính năng. Task 11 sẽ siết thêm một chỗ (`correlationId`) sau khi review — **đừng** viết trước, hãy làm theo thứ tự.
+
+**Tạo file** `notification-service/src/broker/event.schema.ts`:
 
 ```typescript file=notification-service/src/broker/event.schema.ts
 export interface MessageCreatedEvent {
@@ -1003,6 +1043,8 @@ git add -A && git commit -qm "feat(notification-service): add config loading and
 
 `test/broker.ts` là bộ công cụ nhỏ để mọi spec bắt đầu từ broker sạch:
 
+**Tạo file** `notification-service/test/broker.ts`:
+
 ```typescript file=notification-service/test/broker.ts
 import * as amqp from 'amqplib';
 
@@ -1051,6 +1093,8 @@ export async function queueCount(url: string, name: string): Promise<number> {
 4. *Hoạt động thế nào:* mỗi lần gọi mở một kết nối ngắn hạn; chậm hơn dùng chung một kết nối nhưng chịu được việc broker bị restart giữa test.
 
 Bây giờ test topology. Bốn test: khai báo đủ và **idempotent** (gọi hai lần không lỗi); `message.created` vào đúng queue làm việc; message hết TTL ở retry queue **quay về thẳng queue làm việc** mà **không** phát bản trùng cho queue khác cùng bind `message.created` (đây là test chứng minh quyết định dead-letter qua default exchange — giải thích ở Bước 2); và mỗi bậc dùng TTL đã cấu hình.
+
+**Tạo file** `notification-service/src/broker/topology.spec.ts`:
 
 ```typescript file=notification-service/src/broker/topology.spec.ts
 import * as amqp from 'amqplib';
@@ -1134,6 +1178,8 @@ npx jest src/broker/topology
 
 ### Bước 2 — Viết `topology.ts` (GREEN)
 
+**Tạo file** `notification-service/src/broker/topology.ts`:
+
 ```typescript file=notification-service/src/broker/topology.ts
 import { Channel } from 'amqplib';
 
@@ -1193,6 +1239,8 @@ npx jest src/broker/topology && npx tsc --noEmit
 ### Bước 3 — Test `BrokerService` trước (RED)
 
 Sáu test kể lại đúng các tình huống: kết nối + chạy handler; handler đăng ký **muộn** vẫn chạy; broker không tới được vẫn **không throw** và `isReady() === false`; `restart()` nối lại và chạy lại handler; broker **đóng mọi kết nối** (`rabbitmqctl close_all_connections`) thì tự nối lại (test tự `skip` nếu máy không có `rabbitmqctl`); sau shutdown thì **không nối lại**.
+
+**Tạo file** `notification-service/src/broker/broker.service.spec.ts`:
 
 ```typescript file=notification-service/src/broker/broker.service.spec.ts
 import { execFileSync, spawnSync } from 'child_process';
@@ -1320,6 +1368,8 @@ npx jest src/broker/broker.service
 ```
 
 ### Bước 4 — Viết `BrokerService` (GREEN)
+
+**Tạo file** `notification-service/src/broker/broker.service.ts`:
 
 ```typescript file=notification-service/src/broker/broker.service.ts
 import { Inject, Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
@@ -1515,6 +1565,8 @@ RabbitMQ chỉ hứa **at-least-once**: message có thể bị giao nhiều lầ
 
 Test dùng **Redis thật** (db 2) và `processingTtlMs: 400` để các test về hết hạn chạy nhanh. Các tính chất được khoá: claim đầu thắng; claim thứ hai khi đang `processing` là `busy`; độc lập theo từng người nhận/từng event; `complete` ghi `done` với TTL ~7 ngày; `rejected` cũng tính là "xong"; `release` mở lại khoá cho lần sau; `release` **không bao giờ xoá** dấu `done`; `complete` **không hạ cấp** `rejected` thành `done`; claim của worker chết tự hết hạn; và nếu `processing` hết hạn *giữa lúc* webhook đang chạy chậm thì `complete` vẫn ghi `done`.
 
+**Tạo file** `notification-service/src/idempotency/idempotency.service.spec.ts`:
+
 ```typescript file=notification-service/src/idempotency/idempotency.service.spec.ts
 import Redis from 'ioredis';
 import { loadConfig } from '../config';
@@ -1636,6 +1688,8 @@ npx jest src/idempotency
 
 Trước hết module cung cấp client Redis dùng chung:
 
+**Tạo file** `notification-service/src/redis/redis.module.ts`:
+
 ```typescript file=notification-service/src/redis/redis.module.ts
 import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
 import Redis from 'ioredis';
@@ -1674,6 +1728,8 @@ export class RedisModule implements OnApplicationShutdown {
 4. *Hoạt động thế nào:* `config.redisUrl` đến từ `CONFIG` (Task 2); lỗi cấu hình đã bị chặn từ `loadConfig`.
 
 Rồi service chính:
+
+**Tạo file** `notification-service/src/idempotency/idempotency.service.ts`:
 
 ```typescript file=notification-service/src/idempotency/idempotency.service.ts
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
@@ -1786,6 +1842,8 @@ git add -A && git commit -qm "feat(notification-service): add Redis idempotency 
 
 Plan cấm mock `fetch`/HTTP: ta muốn thử **tầng mạng thật** (timeout thật, socket bị ngắt thật). Sink là một HTTP server thật trên `127.0.0.1` cổng ngẫu nhiên; vì là *server giả ở tầng mạng* nên hợp lệ theo mục 3 (giống JWKS server ở Phase 4).
 
+**Tạo file** `notification-service/test/webhook-sink.ts`:
+
 ```typescript file=notification-service/test/webhook-sink.ts
 import { createServer, IncomingMessage, ServerResponse } from 'http';
 import { AddressInfo } from 'net';
@@ -1894,6 +1952,8 @@ export async function startWebhookSink(): Promise<WebhookSink> {
 
 Test kiểm: body + header (`Idempotency-Key`, `X-Correlation-Id`); bảng mã trạng thái (200/204 ok; 429/500/503 retry; 400/404/422 rejected); timeout ⇒ retry; ngắt kết nối ⇒ retry; endpoint không tới được ⇒ retry.
 
+**Tạo file** `notification-service/src/delivery/webhook.client.spec.ts`:
+
 ```typescript file=notification-service/src/delivery/webhook.client.spec.ts
 import { loadConfig } from '../config';
 import { MessageCreatedEvent } from '../broker/event.schema';
@@ -1985,6 +2045,8 @@ npx jest src/delivery
 ### Bước 3 — Viết `webhook.client.ts` (GREEN)
 
 > Đây là bản lúc viết tính năng. Task 11 sẽ thêm `redirect: 'manual'` sau review bảo mật — hãy làm theo thứ tự.
+
+**Tạo file** `notification-service/src/delivery/webhook.client.ts`:
 
 ```typescript file=notification-service/src/delivery/webhook.client.ts
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -2081,6 +2143,8 @@ message từ notifications.work
 ### Bước 1 — Test harness và test của consumer (RED)
 
 `test/harness.ts` là bộ dựng môi trường để mọi spec ở Task 6, 7, 11 đều bắt đầu từ cùng một trạng thái sạch:
+
+**Tạo file** `notification-service/test/harness.ts`:
 
 ```typescript file=notification-service/test/harness.ts
 import * as amqp from 'amqplib';
@@ -2218,6 +2282,8 @@ async function harnessPublish(url: string, content: Buffer): Promise<void> {
 4. *Hoạt động thế nào:* `closeApp()` đóng riêng app (graceful shutdown) nhưng giữ sink/Redis để còn kiểm tra; `close()` đóng tất cả và `resetBroker`.
 
 Test của consumer — mười ba kịch bản, mỗi cái trả lời một câu hỏi vận hành: gửi đúng một lần cho mọi người nhận (có header idempotency + correlation); event giao lại thì **không gọi webhook lần hai**; retry qua các bậc TTL đến khi webhook phục hồi rồi dừng; hết 3 bậc ⇒ vào DLQ (đúng **4 lần** gọi: lần đầu + 3 retry) và khoá **không bị đốt**; khoá không bị đốt trong lúc chờ ở retry queue; **lỗi một phần** (chỉ người lỗi được gửi lại); `busy` đi vào retry; 4xx ⇒ `rejected`, không retry; 429 ⇒ retry; webhook treo ⇒ timeout ⇒ retry; event hỏng ⇒ DLQ ngay; event không có người nhận ⇒ ack; và **`prefetch=1`**: tuần tự, đúng thứ tự publish.
+
+**Tạo file** `notification-service/src/consumer/notification.consumer.spec.ts`:
 
 ```typescript file=notification-service/src/consumer/notification.consumer.spec.ts
 import { createHarness, Harness, makeEvent, waitFor } from '../../test/harness';
@@ -2422,6 +2488,8 @@ npx jest src/consumer --forceExit
 
 ### Bước 2 — Ráp module: `ConfigModule` và `AppModule` (GREEN, phần 1)
 
+**Tạo file** `notification-service/src/config.module.ts`:
+
 ```typescript file=notification-service/src/config.module.ts
 import { Global, Module } from '@nestjs/common';
 import { CONFIG, loadConfig } from './config';
@@ -2433,6 +2501,8 @@ import { CONFIG, loadConfig } from './config';
 })
 export class ConfigModule {}
 ```
+
+**Ghi đè file** `notification-service/src/app.module.ts`:
 
 ```typescript file=notification-service/src/app.module.ts
 import { Module } from '@nestjs/common';
@@ -2458,6 +2528,8 @@ export class AppModule {}
 ### Bước 3 — Viết `NotificationConsumer` (GREEN, phần 2)
 
 > Đây là bản lúc viết tính năng. Task 11 sẽ siết bốn chỗ (`inflight` thành `Set`, giới hạn requeue…). **Đừng** viết trước: các lỗi đó chỉ có nghĩa khi bạn đã thấy bản chưa sửa.
+
+**Tạo file** `notification-service/src/consumer/notification.consumer.ts`:
 
 ```typescript file=notification-service/src/consumer/notification.consumer.ts
 import { BeforeApplicationShutdown, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
@@ -2699,6 +2771,8 @@ git add -A && git commit -qm "feat(notification-service): add NotificationConsum
 
 ### Bước 1 — Viết test vòng đời (RED có lý do)
 
+**Tạo file** `notification-service/src/consumer/notification.lifecycle.spec.ts`:
+
 ```typescript file=notification-service/src/consumer/notification.lifecycle.spec.ts
 import { execFileSync, spawnSync } from 'child_process';
 import { createHarness, Harness, makeEvent, waitFor } from '../../test/harness';
@@ -2799,6 +2873,8 @@ npx jest src/consumer/notification.lifecycle --forceExit
 - **Chọn gì & vì sao.** **C:** người kiểm tra phải sống lâu hơn thứ nó kiểm tra; harness lo đóng nên spec không phải nhớ. Cái giá: một kết nối Redis nữa trong test (không đáng kể).
 - **Cách sửa.**
 
+**Sửa file** `notification-service/test/harness.ts`:
+
 ```edit file=notification-service/test/harness.ts
 <<<<<<< SEARCH
 import { CONFIG, loadConfig, NotificationConfig } from '../src/config';
@@ -2866,6 +2942,8 @@ Hai điều đáng đọc trong spec vòng đời:
 2. **Test tắt êm kiểm `h.sink.requests` còn 1 sau 400 ms** — nếu `beforeApplicationShutdown` không chờ message đang dở thì bản gốc chưa ack sẽ bị giao lại và sink thấy request thứ hai.
 
 ### Bước 3 — `main.ts` thật
+
+**Sửa file** `notification-service/src/main.ts`:
 
 ```edit file=notification-service/src/main.ts
 <<<<<<< SEARCH
@@ -2978,6 +3056,8 @@ Lưu tin vào Postgres và publish lên RabbitMQ là **hai hệ thống, không 
 
 Hai hàm thuần, test nhanh, chưa cần broker.
 
+**Tạo file** `src/messaging/events.spec.ts`:
+
 ```typescript file=src/messaging/events.spec.ts
 import { buildMessageCreatedEvent } from './events';
 
@@ -3017,6 +3097,8 @@ describe('buildMessageCreatedEvent', () => {
 });
 ```
 
+**Tạo file** `src/messaging/correlation.spec.ts`:
+
 ```typescript file=src/messaging/correlation.spec.ts
 import { sanitizeCorrelationId } from './correlation';
 
@@ -3040,6 +3122,8 @@ npx jest src/messaging/events src/messaging/correlation
 **Vì sao đỏ.** Chưa có `events.ts` và `correlation.ts`: `TS2307: Cannot find module './events'` (và `'./correlation'`).
 
 ### Bước 2 — Viết `events.ts` và `correlation.ts` (GREEN)
+
+**Tạo file** `src/messaging/events.ts`:
 
 ```typescript file=src/messaging/events.ts
 import { randomUUID } from 'crypto';
@@ -3085,6 +3169,8 @@ export function buildMessageCreatedEvent(input: {
 }
 ```
 
+**Tạo file** `src/messaging/correlation.ts`:
+
 ```typescript file=src/messaging/correlation.ts
 const VALID = /^[A-Za-z0-9._-]{1,128}$/;
 
@@ -3106,6 +3192,8 @@ npx jest src/messaging/events src/messaging/correlation && npx tsc --noEmit
 ### Bước 3 — Test `EventPublisher` trước (RED)
 
 Test dùng **RabbitMQ thật** và `listenForEvents()` (queue tạm nhận mọi `message.created`): publish một event ⇒ nhận đúng nội dung, `deliveryMode` 2 (persistent), `contentType`, `messageId = eventId`, header `x-correlation-id`, routing key; broker không tới được ⇒ **không reject**, `skipped = 1`; không có `AMQP_URL` ⇒ no-op im lặng; broker đóng mọi kết nối ⇒ tự nối lại rồi publish tiếp; tắt máy thì **chờ** các publish đang bay.
+
+**Tạo file** `src/messaging/event.publisher.spec.ts`:
 
 ```typescript file=src/messaging/event.publisher.spec.ts
 import { execFileSync, spawnSync } from 'child_process';
@@ -3222,6 +3310,8 @@ npx jest src/messaging/event.publisher
 ### Bước 4 — Viết `EventPublisher` và `MessagingModule` (GREEN)
 
 > Đây là bản lúc viết tính năng. Task 11 sẽ vá một chỗ nhỏ (dọn timer khi `publish` ném đồng bộ). Hãy làm theo thứ tự.
+
+**Tạo file** `src/messaging/event.publisher.ts`:
 
 ```typescript file=src/messaging/event.publisher.ts
 import { Inject, Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
@@ -3373,6 +3463,8 @@ export class EventPublisher implements OnModuleInit, OnApplicationShutdown {
 }
 ```
 
+**Tạo file** `src/messaging/messaging.module.ts`:
+
 ```typescript file=src/messaging/messaging.module.ts
 import { Global, Module } from '@nestjs/common';
 import { EventPublisher, MESSAGING_OPTIONS, MessagingOptions } from './event.publisher';
@@ -3411,6 +3503,8 @@ export class MessagingModule {}
 Logic nối lại giống `BrokerService` (cờ `closing`, `reconnectTimer`, `onClosed` chỉ xoá kết nối còn hiện hành, channel đóng ⇒ đóng cả connection) — cùng một khuôn nên người đọc chỉ cần hiểu một lần. `MessagingModule` là `@Global()` nên `RoomsService` (Task 9) inject `EventPublisher` mà không phải import module; options đọc từ `AMQP_URL` với `confirmTimeoutMs = 2000`, `reconnectDelayMs = 1000`.
 
 Nối module vào ứng dụng:
+
+**Sửa file** `src/app.module.ts`:
 
 ```edit file=src/app.module.ts
 <<<<<<< SEARCH
@@ -3492,6 +3586,8 @@ assertMember ──► prisma.message.create ──► redis.publish('chat:messa
 `rooms.service.spec.ts` thêm một nhóm `message.created event`: một event với đúng người nhận (không có người gửi) và correlationId được truyền; sinh UUID khi không có; preview cắt 100 ký tự; **không publish** khi người gửi ở phòng một mình; **không publish** khi người gửi không phải thành viên (gửi bị từ chối); và *"vẫn lưu và trả tin khi broker không dùng được"* — làm "broker chết" bằng cách **gỡ channel của publisher** (đúng trạng thái thật khi broker down) rồi kiểm tin vẫn được lưu và `stats.skipped` tăng 1, thay vì mock publisher. `rooms.controller.spec.ts` thêm hai test header: giá trị hợp lệ được giữ; giá trị có khoảng trắng bị thay bằng UUID.
 
 Các spec này dựng module với `imports: [MessagingModule]` và gọi `moduleRef.init()` để publisher thực sự kết nối, `moduleRef.close()` ở `afterAll` để không rò kết nối.
+
+**Sửa file** `src/rooms/rooms.service.spec.ts`:
 
 ```edit file=src/rooms/rooms.service.spec.ts
 <<<<<<< SEARCH
@@ -3733,6 +3829,8 @@ describe('sendMessage Redis publish', () => {
 >>>>>>> REPLACE
 ```
 
+**Sửa file** `src/rooms/rooms.controller.spec.ts`:
+
 ```edit file=src/rooms/rooms.controller.spec.ts
 <<<<<<< SEARCH
 import { signToken } from '../../test/jwt';
@@ -3805,6 +3903,8 @@ npx jest src/rooms/rooms.service src/rooms/rooms.controller
 **Vì sao đỏ.** `sendMessage` chưa phát event nên consumer giả không bao giờ nhận được gì: `Error: waitFor timed out after 3000ms`.
 
 ### Bước 2 — Sửa `RoomsService` và controller (GREEN)
+
+**Sửa file** `src/rooms/rooms.service.ts`:
 
 ```edit file=src/rooms/rooms.service.ts
 <<<<<<< SEARCH
@@ -3916,6 +4016,8 @@ export class RoomsService {
 3. *Vì sao `try/catch` bao cả việc đọc thành viên:* ngay cả lỗi DB khi đọc thành viên cũng không được làm hỏng một tin đã lưu thành công. Người dùng đã nhận `201`; thông báo là phụ.
 4. *Hoạt động thế nào:* `correlationId ?? randomUUID()` — gọi nội bộ không có header vẫn có id để lần vết. Phòng chỉ có mình người gửi ⇒ `recipientIds` rỗng ⇒ không publish.
 
+**Sửa file** `src/rooms/rooms.controller.ts`:
+
 ```edit file=src/rooms/rooms.controller.ts
 <<<<<<< SEARCH
 import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
@@ -3988,6 +4090,8 @@ Nest can't resolve dependencies of the RoomsService (PrismaService, REDIS, ?). P
 - **Chọn gì & vì sao.** **A**: thay đổi nhỏ nhất, không mock, không đổi mã sản phẩm. Ở hai spec controller đó, publisher *không kết nối* (không gọi `init()`) và âm thầm `skipped` — đúng hành vi "không có broker" mà Task 8 đã kiểm. Quy tắc áp dụng: **chỉ sửa phần dựng module, không sửa chuẩn kiểm tra (assertion).**
 - **Cách sửa.**
 
+**Sửa file** `src/rooms/internal.controller.spec.ts`:
+
 ```edit file=src/rooms/internal.controller.spec.ts
 <<<<<<< SEARCH
 import { InternalController } from './internal.controller';
@@ -4022,6 +4126,8 @@ describe('InternalController', () => {
         RoomsService,
 >>>>>>> REPLACE
 ```
+
+**Sửa file** `src/realtime/presence.controller.spec.ts`:
 
 ```edit file=src/realtime/presence.controller.spec.ts
 <<<<<<< SEARCH
@@ -4104,6 +4210,8 @@ client (có thể kèm X-Correlation-Id)
 
 Bốn nhóm test: hàm thuần (giữ id hợp lệ; thay `undefined`, rỗng, có khoảng trắng, ký tự lạ, 129 ký tự, số, mảng bằng UUID; mỗi lần một id khác); **proxy thật** với hai backend giả (auth, chat) ghi lại header nhận được — giữ id client gửi và echo lại, chuyển cho cả auth-service, sinh id khi client không gửi, thay giá trị không an toàn; `InternalChatClient` gửi `x-correlation-id` khi được cho và **bỏ hẳn** header khi không; `EventsGateway` gửi mỗi tin kèm một UUID mới (hai lần gửi, hai id khác nhau). Stub của chat-service (`chat-stub.ts`) thêm `lastCorrelationId()` để kiểm.
 
+**Tạo file** `gateway/src/common/correlation.spec.ts`:
+
 ```typescript file=gateway/src/common/correlation.spec.ts
 import { resolveCorrelationId } from './correlation';
 
@@ -4124,6 +4232,8 @@ describe('resolveCorrelationId', () => {
   });
 });
 ```
+
+**Tạo file** `gateway/src/proxy/proxy.correlation.spec.ts`:
 
 ```typescript file=gateway/src/proxy/proxy.correlation.spec.ts
 import { Test } from '@nestjs/testing';
@@ -4204,6 +4314,8 @@ describe('ProxyController correlation id', () => {
 });
 ```
 
+**Sửa file** `gateway/test/chat-stub.ts`:
+
 ```edit file=gateway/test/chat-stub.ts
 <<<<<<< SEARCH
   /** Configures how POST /rooms/:roomId/messages responds: accept, or a given status + error body. */
@@ -4272,6 +4384,8 @@ describe('ProxyController correlation id', () => {
 >>>>>>> REPLACE
 ```
 
+**Sửa file** `gateway/src/realtime/internal-chat.client.spec.ts`:
+
 ```edit file=gateway/src/realtime/internal-chat.client.spec.ts
 <<<<<<< SEARCH
     expect(stub.lastInternalHeaders()?.userId).toBe(userId);
@@ -4299,6 +4413,8 @@ describe('ProxyController correlation id', () => {
     const userId = randomUUID();
 >>>>>>> REPLACE
 ```
+
+**Sửa file** `gateway/src/realtime/events.gateway.spec.ts`:
 
 ```edit file=gateway/src/realtime/events.gateway.spec.ts
 <<<<<<< SEARCH
@@ -4344,6 +4460,8 @@ npx jest src/common/correlation
 
 ### Bước 2 — Viết code (GREEN)
 
+**Tạo file** `gateway/src/common/correlation.ts`:
+
 ```typescript file=gateway/src/common/correlation.ts
 import { randomUUID } from 'crypto';
 
@@ -4354,6 +4472,8 @@ export function resolveCorrelationId(value: unknown): string {
   return typeof value === 'string' && VALID.test(value) ? value : randomUUID();
 }
 ```
+
+**Sửa file** `gateway/src/proxy/proxy.controller.ts`:
 
 ```edit file=gateway/src/proxy/proxy.controller.ts
 <<<<<<< SEARCH
@@ -4418,6 +4538,8 @@ export class ProxyController {
 
 Đường WebSocket: tin nhắn gửi qua socket không có header HTTP để client mang theo, nên gateway tự sinh một UUID mới cho **mỗi lần** `message:send` rồi `InternalChatClient` đặt nó vào header khi gọi chat-service (chỉ gửi header khi có id).
 
+**Sửa file** `gateway/src/realtime/internal-chat.client.ts`:
+
 ```edit file=gateway/src/realtime/internal-chat.client.ts
 <<<<<<< SEARCH
     roomId: string,
@@ -4452,6 +4574,8 @@ export class ProxyController {
       signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
 >>>>>>> REPLACE
 ```
+
+**Sửa file** `gateway/src/realtime/events.gateway.ts`:
 
 ```edit file=gateway/src/realtime/events.gateway.ts
 <<<<<<< SEARCH
@@ -4543,6 +4667,8 @@ git add -A && git commit -qm "feat(gateway): forward and generate X-Correlation-
 
 Viết test trước (RED):
 
+**Sửa file** `notification-service/src/broker/event.schema.spec.ts`:
+
 ```edit file=notification-service/src/broker/event.schema.spec.ts
 <<<<<<< SEARCH
     ['missing eventId', { ...valid, eventId: undefined }],
@@ -4569,6 +4695,8 @@ npx jest src/broker/event.schema
 ```
 
 Rồi sửa (GREEN):
+
+**Sửa file** `notification-service/src/broker/event.schema.ts`:
 
 ```edit file=notification-service/src/broker/event.schema.ts
 <<<<<<< SEARCH
@@ -4617,6 +4745,8 @@ npx jest src/broker/event.schema
 Hai sửa này cùng nằm trong `notification.consumer.ts` nên làm trong một lần chỉnh; test hồi quy chỉ có cho sửa 2.
 
 Viết test trước (RED). Test làm lỗi **thật** thay vì mock: đặt trước ở Redis một khoá `notif:<eventId>:u1` kiểu **hash** — lệnh `GET` của `claim` sẽ gặp lỗi thật `WRONGTYPE`, đúng loại "lỗi bất ngờ của hạ tầng":
+
+**Sửa file** `notification-service/src/consumer/notification.consumer.spec.ts`:
 
 ```edit file=notification-service/src/consumer/notification.consumer.spec.ts
 <<<<<<< SEARCH
@@ -4683,6 +4813,8 @@ npx jest src/consumer/notification.consumer
 - **Cách kiểm chứng.** Không có test riêng vì phải dựng đúng race reconnect-giữa-chừng; toàn bộ test vòng đời (Task 7), trong đó có kiểm shutdown chờ message đang dở, vẫn phải xanh. *(Đây là lỗi suy ra từ mã và mô tả của commit, không phải do ta tái hiện được.)*
 
 Áp dụng cả hai sửa vào consumer (GREEN):
+
+**Sửa file** `notification-service/src/consumer/notification.consumer.ts`:
 
 ```edit file=notification-service/src/consumer/notification.consumer.ts
 <<<<<<< SEARCH
@@ -4844,6 +4976,8 @@ npx jest src/consumer
 
 Viết test trước. Sink nhận thêm trường `location` để phản hồi `3xx`; đây là phần mở rộng của hạ tầng test, không phải mã sản phẩm:
 
+**Sửa file** `notification-service/test/webhook-sink.ts`:
+
 ```edit file=notification-service/test/webhook-sink.ts
 <<<<<<< SEARCH
   status?: number;
@@ -4879,6 +5013,8 @@ export interface WebhookSink {
   });
 >>>>>>> REPLACE
 ```
+
+**Sửa file** `notification-service/src/delivery/webhook.client.spec.ts`:
 
 ```edit file=notification-service/src/delivery/webhook.client.spec.ts
 <<<<<<< SEARCH
@@ -4925,6 +5061,8 @@ npx jest src/delivery
 - **Cách sửa.** Thêm `redirect: 'manual'` vào lời gọi `fetch`.
 - **Cách kiểm chứng.** Test `does not follow redirects: a 3xx is rejected and only one request is made`.
 
+**Sửa file** `notification-service/src/delivery/webhook.client.ts`:
+
 ```edit file=notification-service/src/delivery/webhook.client.ts
 <<<<<<< SEARCH
           senderId: event.data.senderId,
@@ -4961,6 +5099,8 @@ npx jest src/delivery
 - **Chọn gì & vì sao.** **B**: dọn đúng chỗ, đúng lúc, gần mã tạo timer.
 - **Vì sao không có test.** Muốn `publish` ném đồng bộ phải đóng channel đúng lúc giữa hai lệnh — một thủ thuật mong manh hơn chính lỗi cần chứng minh. Test publisher hiện có (Task 8) vẫn phải xanh.
 - **Cách sửa.**
+
+**Sửa file** `src/messaging/event.publisher.ts`:
 
 ```edit file=src/messaging/event.publisher.ts
 <<<<<<< SEARCH
@@ -5046,6 +5186,8 @@ git add -A && git commit -qm "fix: validate correlationId in consumer, cap unexp
 
 `smoke-sink.js` là webhook sink siêu nhỏ chạy bằng `node`: ghi mỗi request thành một dòng JSON vào file và có endpoint `/__fail?n=2` bảo "2 request tiếp theo trả 500".
 
+**Tạo file** `scripts/smoke-sink.js`:
+
 ```javascript file=scripts/smoke-sink.js
 // Tiny webhook sink for the smoke test: records requests to a file, can be told to fail N times.
 const http = require('http');
@@ -5079,6 +5221,8 @@ http
 ```
 
 `smoke-phase6.sh` khởi động năm tiến trình rồi chạy bốn kịch bản:
+
+**Tạo file** `scripts/smoke-phase6.sh`:
 
 ```bash file=scripts/smoke-phase6.sh exec
 #!/usr/bin/env bash

@@ -204,11 +204,15 @@ su postgres -c "psql -p 5432 -Atc \"select datname from pg_database where datnam
 
 `.env` và `.env.test` bị git bỏ qua nên không có trong repo ở commit nền; ghi lại như dưới (Task 1 sẽ thêm `REDIS_URL`).
 
+**Tạo file** `.env`:
+
 ```text file=.env
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/chat_dev"
 JWT_SECRET="dev-secret-change-me"
 PORT=3000
 ```
+
+**Tạo file** `.env.test`:
 
 ```text file=.env.test
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/chat_test"
@@ -245,6 +249,8 @@ npx jest
 ### Bước 1 — `package.json`: thêm hai dependency, ghim phiên bản chính xác
 
 Ở commit nền, `package.json` còn dùng khoảng `^`. Từ phase này ta **ghim chính xác** toàn bộ (số lấy từ lockfile của commit cuối phase) để người làm sau nhận đúng các bản đã kiểm chứng.
+
+**Ghi đè file** `package.json`:
 
 ```json file=package.json
 {
@@ -320,6 +326,8 @@ npm ls ioredis @socket.io/redis-adapter socket.io
 
 **Đường Docker** — thêm service `redis` vào `docker-compose.yml`:
 
+**Sửa file** `docker-compose.yml`:
+
 ```edit file=docker-compose.yml
 <<<<<<< SEARCH
       - "5433:5432"
@@ -345,6 +353,8 @@ volumes:
 Redis 7 (`redis:7-alpine`) thoả yêu cầu ≥ 6.2 của `GETDEL`. Cổng host 6379 (mặc định của Redis). Không cần volume: dữ liệu Redis ở đây (ticket, presence) vốn tạm thời.
 
 **Đường native** — script dựng Postgres + Redis khi **không có Docker** (môi trường CI/cloud). Nó **idempotent**: chỉ khởi động service khi `pg_isready`/`redis-cli ping` thất bại, tạo `chat_dev`/`chat_test` nếu thiếu, và tạo `.env.test` nếu chưa có.
+
+**Tạo file** `scripts/test-infra.sh`:
 
 ```bash file=scripts/test-infra.sh exec
 #!/usr/bin/env bash
@@ -413,6 +423,8 @@ cd / && rm -rf "$tmp"
 
 ### Bước 3 — `.gitignore`
 
+**Sửa file** `.gitignore`:
+
 ```edit file=.gitignore
 <<<<<<< SEARCH
 .claude/worktrees/
@@ -440,12 +452,16 @@ dump.rdb
 
 `.env` (dev) trỏ Redis **database 0**; `.env.test` trỏ **database 1**. Redis có 16 database đánh số 0–15; tách dev/test bằng số database là cách rẻ nhất để test không đụng dữ liệu dev.
 
+**Ghi đè file** `.env`:
+
 ```text file=.env
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/chat_dev"
 JWT_SECRET="dev-secret-change-me"
 PORT=3000
 REDIS_URL="redis://localhost:6379/0"
 ```
+
+**Ghi đè file** `.env.test`:
 
 ```text file=.env.test
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/chat_test"
@@ -454,6 +470,8 @@ REDIS_URL="redis://localhost:6379/1"
 ```
 
 `test/jest.env.ts` thêm một **lưới an toàn**: nếu ai đó quên `REDIS_URL` trong `.env.test`, test vẫn dùng database 1.
+
+**Sửa file** `test/jest.env.ts`:
 
 ```edit file=test/jest.env.ts
 <<<<<<< SEARCH
@@ -474,6 +492,8 @@ process.env.REDIS_URL ??= 'redis://localhost:6379/1';
 
 ### Bước 5 — `cleanRedis`: lan can trước `flushdb`
 
+**Tạo file** `test/redis-cleanup.ts`:
+
 ```typescript file=test/redis-cleanup.ts
 import Redis from 'ioredis';
 
@@ -492,6 +512,8 @@ export async function cleanRedis(redis: Redis): Promise<void> {
 4. *Hoạt động thế nào:* `redis.options.db` là số database parse từ URL (`/1` → 1; không có `/n` → `undefined` → coi như 0).
 
 ### Bước 6 — `test/helpers.ts`
+
+**Tạo file** `test/helpers.ts`:
 
 ```typescript file=test/helpers.ts
 import { io, Socket as ClientSocket } from 'socket.io-client';
@@ -576,6 +598,8 @@ Hai file test:
 
 Test đối chứng là phần đáng chú ý nhất: nó chứng minh test "có adapter" xanh **vì adapter**, chứ không phải ngẫu nhiên (ví dụ hai app vô tình dùng chung một server). Đây là cách kiểm tra "tính năng này thật sự có tác dụng".
 
+**Tạo file** `src/redis/redis.module.spec.ts`:
+
 ```typescript file=src/redis/redis.module.spec.ts
 import { Test } from '@nestjs/testing';
 import Redis from 'ioredis';
@@ -603,6 +627,8 @@ describe('RedisModule', () => {
   });
 });
 ```
+
+**Tạo file** `src/redis/redis-io.adapter.spec.ts`:
 
 ```typescript file=src/redis/redis-io.adapter.spec.ts
 import { Test } from '@nestjs/testing';
@@ -719,6 +745,8 @@ npx jest src/redis
 
 Token trước:
 
+**Tạo file** `src/redis/redis.constants.ts`:
+
 ```typescript file=src/redis/redis.constants.ts
 export const REDIS = Symbol('REDIS');
 ```
@@ -726,6 +754,8 @@ export const REDIS = Symbol('REDIS');
 Dùng `Symbol` thay vì class vì `Redis` (ioredis) không phải provider của Nest; `Symbol` đảm bảo token không trùng tên với token khác.
 
 Bây giờ là `RedisModule`. Đây là bản mà **plan cũ viết** — nhìn có vẻ hoàn toàn đúng ("đóng kết nối khi tắt app = gọi `quit()`"):
+
+**Tạo file** `src/redis/redis.module.ts`:
 
 ```typescript file=src/redis/redis.module.ts
 import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
@@ -762,6 +792,8 @@ Giải thích:
 4. *Hoạt động thế nào:* khi `app.close()` (hoặc SIGTERM nếu bật shutdown hooks), Nest gọi `onApplicationShutdown` của module.
 
 Rồi adapter:
+
+**Tạo file** `src/redis/redis-io.adapter.ts`:
 
 ```typescript file=src/redis/redis-io.adapter.ts
 import { INestApplicationContext } from '@nestjs/common';
@@ -834,6 +866,8 @@ npx jest src/redis
 - **Chọn gì & vì sao.** **A.** Chờ đúng sự kiện mà ta thật sự quan tâm ("kết nối đã đóng"), vẫn giữ `quit()` êm. Cũng thêm `if (this.redis.status === 'end') return;` để gọi `onApplicationShutdown` lần hai (hoặc khi client đã đóng) không treo mãi chờ một sự kiện không bao giờ tới.
 - **Cách sửa.**
 
+**Sửa file** `src/redis/redis.module.ts`:
+
 ```edit file=src/redis/redis.module.ts
 <<<<<<< SEARCH
   async onApplicationShutdown(): Promise<void> {
@@ -883,6 +917,8 @@ Bản test mới của `WsTicketService` chạy trên **Redis thật** (database
 - bỏ test "hết hạn" kiểu `issue('user-1', -1)` (TTL âm) — Redis từ chối TTL không hợp lệ; thay bằng test **hết hạn thật**: `issue('user-1', 1)` rồi `sleep(1200)` (TTL 1 giây + 200ms dư, vì Redis đếm hết hạn theo giây) → `consume` trả `null`;
 - thêm test `sets a 30 second TTL by default` (đọc `redis.ttl` ∈ (25, 30]);
 - thêm test **tranh chấp**: hai `consume` cùng lúc trên cùng một ticket → đúng một bên nhận `user-1`, bên kia `null`.
+
+**Ghi đè file** `src/realtime/ws-ticket.service.spec.ts`:
 
 ```typescript file=src/realtime/ws-ticket.service.spec.ts
 import Redis from 'ioredis';
@@ -958,6 +994,8 @@ npx jest src/realtime/ws-ticket
 
 ### Bước 2 — Viết `WsTicketService` bằng Redis (GREEN)
 
+**Ghi đè file** `src/realtime/ws-ticket.service.ts`:
+
 ```typescript file=src/realtime/ws-ticket.service.ts
 import { Inject, Injectable } from '@nestjs/common';
 import { randomBytes } from 'crypto';
@@ -1001,6 +1039,8 @@ npx tsc --noEmit
 ```
 
 `tsc` chỉ báo lỗi (`TS2345: Argument of type 'Promise<string>' is not assignable to parameter of type 'string'`) ở **file test** `events.gateway.spec.ts`, nơi ticket được truyền vào hàm nhận `string`. Nó **không** báo gì ở `events.gateway.ts` và `auth.controller.ts` — hai nơi quên `await` nguy hiểm nhất. Hãy xem chuyện gì xảy ra nếu bạn chỉ sửa file test (thêm `await`, import `RedisModule` cho test module) mà chưa sửa mã sản phẩm:
+
+**Sửa file** `src/realtime/events.gateway.spec.ts`:
 
 ```edit file=src/realtime/events.gateway.spec.ts
 <<<<<<< SEARCH
@@ -1197,6 +1237,8 @@ import { RoomsService } from '../rooms/rooms.service';
 >>>>>>> REPLACE
 ```
 
+**Sửa file** `src/auth/auth.controller.spec.ts`:
+
 ```edit file=src/auth/auth.controller.spec.ts
 <<<<<<< SEARCH
 import { JwtStrategy } from './jwt.strategy';
@@ -1251,6 +1293,8 @@ Kết quả (rút gọn): test `rejects a connection with an unknown ticket` đ�
   - **C. Giữ test chạy qua tầng thật** (gateway spec nối socket thật, controller spec gọi HTTP thật) — hỏng thì đỏ ngay, đúng hành vi người dùng thấy. Không cần công cụ mới.
 - **Chọn gì & vì sao.** **C** (và các phase sau có thể thêm B). Dự án theo nguyên tắc I/O thật: test `rejects … unknown ticket`/`ticket is reused` chính là hàng rào bảo vệ, và đã đỏ đúng lý do ở bước trên. Bài học: khi đổi một hàm sang async, **tìm mọi chỗ gọi bằng `grep`** chứ đừng tin compiler.
 - **Cách sửa.** `await` ở middleware xác thực (kèm `try/catch` để Redis lỗi cũng thành `Unauthorized` thay vì treo kết nối — từ chối an toàn), `async`/`await` ở controller, `transports: ['websocket']` ở gateway, và `RedisModule` vào `AppModule`:
+
+**Sửa file** `src/realtime/events.gateway.ts`:
 
 ```edit file=src/realtime/events.gateway.ts
 <<<<<<< SEARCH
@@ -1313,6 +1357,8 @@ export class EventsGateway implements OnGatewayInit {
 >>>>>>> REPLACE
 ```
 
+**Sửa file** `src/auth/auth.controller.ts`:
+
 ```edit file=src/auth/auth.controller.ts
 <<<<<<< SEARCH
 
@@ -1332,6 +1378,8 @@ export class EventsGateway implements OnGatewayInit {
 }
 >>>>>>> REPLACE
 ```
+
+**Sửa file** `src/app.module.ts`:
 
 ```edit file=src/app.module.ts
 <<<<<<< SEARCH
@@ -1415,6 +1463,8 @@ Mười hai case, đọc theo nhóm:
 | `onlineAmong` + danh sách rỗng | Pipeline đúng, biên rỗng không nổ |
 
 Service được tạo với `heartbeatTtlSec: 1` — **ngắn có chủ đích** để test không phải chờ 60 giây thật. Vì vậy options phải **tiêm vào** qua constructor/token chứ không hard-code.
+
+**Tạo file** `src/realtime/presence.service.spec.ts`:
 
 ```typescript file=src/realtime/presence.service.spec.ts
 import Redis from 'ioredis';
@@ -1542,6 +1592,8 @@ npx jest src/realtime/presence.service
 **Vì sao đỏ.** Spec import `./presence.service` chưa tồn tại → `Cannot find module './presence.service'` (TS2307). Đỏ đúng lý do.
 
 ### Bước 2 — Viết `PresenceService` (GREEN)
+
+**Tạo file** `src/realtime/presence.service.ts`:
 
 ```typescript file=src/realtime/presence.service.ts
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
@@ -1728,6 +1780,8 @@ git add -A && git commit -qm "feat: add PresenceService backed by a Redis Set pe
 
 ### Bước 1 — Test trước (RED)
 
+**Sửa file** `src/rooms/rooms.service.spec.ts`:
+
 ```edit file=src/rooms/rooms.service.spec.ts
 <<<<<<< SEARCH
       );
@@ -1781,6 +1835,8 @@ npx jest src/rooms/rooms.service
 **Vì sao đỏ.** `Property 'listMemberIds' does not exist on type 'RoomsService'` (TS2339) — hàm chưa có.
 
 ### Bước 2 — Code (GREEN)
+
+**Sửa file** `src/rooms/rooms.service.ts`:
 
 ```edit file=src/rooms/rooms.service.ts
 <<<<<<< SEARCH
@@ -1853,6 +1909,8 @@ git add -A && git commit -qm "feat: add RoomsService.listMemberIds and listRoomI
 3. *Vì sao chọn cách này:* hai app **trong cùng một tiến trình Jest** (mỗi app có Prisma/Redis connection riêng nhưng chung một Postgres và một Redis) mô phỏng sát hai server sau load balancer mà không phải điều phối nhiều tiến trình/cổng cố định. `overrideProvider(PRESENCE_OPTIONS)` cho mỗi instance dùng TTL/chu kỳ refresh riêng — Task 7 cần để mô phỏng instance "chết".
 4. *Hoạt động thế nào:* `Test.createTestingModule({ imports: [AppModule] })` → `createNestApplication()` → gắn `RedisIoAdapter` (giống `main.ts` sẽ làm ở Task 9) → `listen(0)` rồi đọc cổng thật từ `address()`.
 
+**Tạo file** `test/instance.ts`:
+
 ```typescript file=test/instance.ts
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -1910,6 +1968,8 @@ export async function createInstance(presence: Partial<PresenceOptions> = {}): P
 | user không phải thành viên phòng → không nhận presence | Không rò thông tin sang phòng lạ |
 
 Cách viết đáng học: để khẳng định "**không** có event thứ hai", test `sleep(250)` rồi mới kiểm mảng (chờ đủ lâu để event — nếu có lỗi — kịp tới); để khẳng định "**có** event" thì dùng `waitFor` (nhanh, không chờ thừa).
+
+**Tạo file** `src/realtime/multi-instance.spec.ts`:
 
 ```typescript file=src/realtime/multi-instance.spec.ts
 import { Socket as ClientSocket } from 'socket.io-client';
@@ -2072,6 +2132,8 @@ describe('multi-instance realtime (2 app instances, 1 Redis, 1 Postgres)', () =>
 
 Gateway giờ sẽ phụ thuộc `PresenceService`, nên spec cũ của gateway (dựng module tay) phải cung cấp nó:
 
+**Sửa file** `src/realtime/events.gateway.spec.ts`:
+
 ```edit file=src/realtime/events.gateway.spec.ts
 <<<<<<< SEARCH
 import { RedisModule } from '../redis/redis.module';
@@ -2126,6 +2188,8 @@ npx jest src/realtime/multi-instance
 **Vì sao đỏ.** Hai case đầu (tin nhắn, ticket) đã xanh vì Task 2–3 xong rồi; ba case presence đỏ với `waitFor timed out after 3000ms` / `Nest could not find PresenceService` vì `RealtimeModule` chưa đăng ký `PresenceService` và gateway chưa phát gì. Đỏ **đúng lý do** (thiếu hành vi), và việc hai case đầu xanh là chủ ý: chúng khoá lại những gì đã làm.
 
 ### Bước 2 — Nối `PresenceService` vào gateway và module (GREEN)
+
+**Sửa file** `src/realtime/events.gateway.ts`:
 
 ```edit file=src/realtime/events.gateway.ts
 <<<<<<< SEARCH
@@ -2240,6 +2304,8 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
 >>>>>>> REPLACE
 ```
 
+**Sửa file** `src/realtime/realtime.module.ts`:
+
 ```edit file=src/realtime/realtime.module.ts
 <<<<<<< SEARCH
 import { RoomsModule } from '../rooms/rooms.module';
@@ -2334,6 +2400,8 @@ Ba kịch bản, mỗi cái ứng với một câu hỏi "chuyện gì xảy ra 
 | Tắt êm | `leaving.close()` | `online:false` được phát **đúng một lần**, Set rỗng |
 
 Mẹo hay ở test thứ hai: **không cần `kill -9` thật** — chọn `refreshIntervalMs ≫ heartbeatTtlSec` là tạo đúng hiện tượng mà instance khác quan sát khi một instance bị giết: heartbeat không còn được gia hạn.
+
+**Tạo file** `src/realtime/presence.lifecycle.spec.ts`:
 
 ```typescript file=src/realtime/presence.lifecycle.spec.ts
 import { Socket as ClientSocket } from 'socket.io-client';
@@ -2447,6 +2515,8 @@ npx jest src/realtime/presence.lifecycle
 **Vì sao đỏ.** Case "sống qua TTL" đỏ với `Expected: true / Received: false`: chưa có timer nên heartbeat 1s hết hạn rồi user bị prune thành offline. Case tắt êm: `online:false` chưa được đảm bảo. (Case crash đã xanh vì `prune` có từ Task 4 — nó khoá lại hành vi đó.)
 
 ### Bước 2 — Heartbeat timer và `onModuleDestroy` (GREEN)
+
+**Sửa file** `src/realtime/events.gateway.ts`:
 
 ```edit file=src/realtime/events.gateway.ts
 <<<<<<< SEARCH
@@ -2602,6 +2672,8 @@ git add -A && git commit -qm "feat: heartbeat refresh timer and graceful-shutdow
 
 Bốn case chạy qua **HTTP thật** trên một instance thật (harness Task 6): `401` không token · `403` không phải thành viên · chỉ liệt kê thành viên **đang online** (không liệt kê người offline) · user mở hai tab được tính **một** lần và hết online sau khi đóng cả hai (kiểm ở tầng HTTP).
 
+**Tạo file** `src/realtime/presence.controller.spec.ts`:
+
 ```typescript file=src/realtime/presence.controller.spec.ts
 import { Socket as ClientSocket } from 'socket.io-client';
 import { createInstance, TestInstance } from '../../test/instance';
@@ -2719,6 +2791,8 @@ npx jest src/realtime/presence.controller
 
 ### Bước 2 — Controller và đăng ký module (GREEN)
 
+**Tạo file** `src/realtime/presence.controller.ts`:
+
 ```typescript file=src/realtime/presence.controller.ts
 import { Controller, Get, Param, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -2744,6 +2818,8 @@ export class PresenceController {
   }
 }
 ```
+
+**Sửa file** `src/realtime/realtime.module.ts`:
 
 ```edit file=src/realtime/realtime.module.ts
 <<<<<<< SEARCH
@@ -2812,6 +2888,8 @@ git add -A && git commit -qm "feat: add GET /rooms/:roomId/presence"
 
 ### Bước 1 — `main.ts`
 
+**Sửa file** `src/main.ts`:
+
 ```edit file=src/main.ts
 <<<<<<< SEARCH
 import { NestFactory } from '@nestjs/core';
@@ -2852,6 +2930,8 @@ bootstrap();
 
 Cùng mô hình BFF của Phase 2: trình duyệt gọi Next.js, Next.js dùng `nestFetch` đính token từ cookie httpOnly rồi gọi NestJS; trình duyệt không bao giờ thấy JWT.
 
+**Tạo file** `web/app/api/rooms/[roomId]/presence/route.ts`:
+
 ```typescript file=web/app/api/rooms/[roomId]/presence/route.ts
 import { NextResponse } from 'next/server';
 import { nestFetch } from '../../../../../lib/nest-fetch';
@@ -2863,6 +2943,8 @@ export async function GET(_request: Request, { params }: { params: { roomId: str
 ```
 
 Bản đầu của `chat-client.tsx` (đúng như plan cũ viết): nhận `presence:update` thì **vá cục bộ** danh sách online (thêm/bớt `userId`).
+
+**Sửa file** `web/app/chat/chat-client.tsx`:
 
 ```edit file=web/app/chat/chat-client.tsx
 <<<<<<< SEARCH
@@ -2995,6 +3077,8 @@ npx tsc --noEmit
 - **Chọn gì & vì sao.** **B.** `presence:update` chỉ mang tính **gợi ý (advisory)** — spec đã ghi nó có thể đến lệch thứ tự giữa các instance — nên client coi REST là nguồn sự thật. Chi phí một request nhỏ là chấp nhận được. Thêm `setOnlineUserIds([])` khi đổi phòng để không hiện số của phòng trước.
 - **Cách sửa.**
 
+**Sửa file** `web/app/chat/chat-client.tsx`:
+
 ```edit file=web/app/chat/chat-client.tsx
 <<<<<<< SEARCH
       }
@@ -3073,6 +3157,8 @@ git add -A && git commit -qm "feat: wire RedisIoAdapter + shutdown hooks and sho
 - **Cách sửa.** Test trước (RED), rồi thêm `EXPIRE` vào hai script.
 - **Cách kiểm chứng.** Test mới `puts a TTL on the user Set…` (đỏ rồi xanh).
 
+**Sửa file** `src/realtime/presence.service.spec.ts`:
+
 ```edit file=src/realtime/presence.service.spec.ts
 <<<<<<< SEARCH
     expect(await service.isOnline('u1')).toBe(true);
@@ -3103,6 +3189,8 @@ npx jest src/realtime/presence.service
 ```
 
 **Vì sao đỏ.** Không có `EXPIRE` nên `redis.ttl(...)` trả `-1` (key tồn tại nhưng không hết hạn): `Expected: > 0, Received: -1`. Đỏ đúng lý do.
+
+**Sửa file** `src/realtime/presence.service.ts`:
 
 ```edit file=src/realtime/presence.service.ts
 <<<<<<< SEARCH
@@ -3153,6 +3241,8 @@ npx jest src/realtime/presence.service
   - **C. Dùng khoá/`WATCH` giữa connect và disconnect.** Quá nặng.
 - **Chọn gì & vì sao.** **A** — commit thật (`9845b81`) chỉ thêm test, không đổi `events.gateway.ts`. Test lặp 15 vòng (xen kẽ A/B) rồi khẳng định Set rỗng và user offline.
 - **Cách kiểm chứng.** Test dưới đây. Lưu ý: nó **xanh ngay lần đầu** (không có bước RED) vì nó khoá một hành vi đã đúng — đó là chủ ý của loại test hồi quy này.
+
+**Sửa file** `src/realtime/multi-instance.spec.ts`:
 
 ```edit file=src/realtime/multi-instance.spec.ts
 <<<<<<< SEARCH
@@ -3281,6 +3371,8 @@ Chạy trước khi có middleware (chưa có `web/middleware.ts`):
 **Vì sao "đỏ" (đúng lý do).** Không có middleware, `page.tsx` thấy access token đã hết hạn → Nest trả `401` → `redirect('/login')` ⇒ `status=307 location=http://localhost:3310/login` và `new_access_cookies=0`. Script vẫn thoát mã 0 (nó chỉ *in* kết quả); "đỏ" ở đây nghĩa là **kết quả in ra là hành vi lỗi**, và `match` kiểm đúng dòng đó.
 
 Giờ thêm middleware:
+
+**Tạo file** `web/middleware.ts`:
 
 ```typescript file=web/middleware.ts
 import { NextRequest, NextResponse } from 'next/server';

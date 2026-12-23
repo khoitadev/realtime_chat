@@ -241,6 +241,8 @@ Cùng "phong bì" (envelope) với `message.created` — `eventId / type / versi
 
 Ba thay đổi test: (1) `events.spec.ts` — `message.created` phải mang `data.createdAt`, và `buildMessageReadEvent` dựng đúng event v1 có `messageCreatedAt`/`readAt`; (2) `event.publisher.spec.ts` — dữ liệu mẫu có `createdAt` (vì kiểu của `buildMessageCreatedEvent` sẽ yêu cầu nó).
 
+**Sửa file** `src/messaging/events.spec.ts`:
+
 ```edit file=src/messaging/events.spec.ts
 <<<<<<< SEARCH
 import { buildMessageCreatedEvent } from './events';
@@ -321,6 +323,8 @@ describe('buildMessageReadEvent', () => {
 >>>>>>> REPLACE
 ```
 
+**Sửa file** `src/messaging/event.publisher.spec.ts`:
+
 ```edit file=src/messaging/event.publisher.spec.ts
 <<<<<<< SEARCH
 
@@ -350,6 +354,8 @@ npx jest src/messaging/events
 ### Bước 2 — Viết code (GREEN)
 
 **`events.ts`** — thêm `createdAt` vào `message.created`, định nghĩa `MessageReadEvent`, `ChatEvent` và `buildMessageReadEvent`:
+
+**Sửa file** `src/messaging/events.ts`:
 
 ```edit file=src/messaging/events.ts
 <<<<<<< SEARCH
@@ -451,6 +457,8 @@ export function buildMessageReadEvent(input: {
 4. *Hoạt động thế nào:* `markRead` (Task 2) tìm tin trong DB, rồi gọi builder với `message` chứa `id` + `createdAt` thật.
 
 **`event.publisher.ts`** — publish theo `event.type`:
+
+**Sửa file** `src/messaging/event.publisher.ts`:
 
 ```edit file=src/messaging/event.publisher.ts
 <<<<<<< SEARCH
@@ -580,6 +588,8 @@ Test dùng RabbitMQ thật: `listenForEvents(['message.read'])` bind một queue
 
 **Helper test** — cho phép lắng nghe nhiều routing key:
 
+**Sửa file** `test/amqp.ts`:
+
 ```edit file=test/amqp.ts
 <<<<<<< SEARCH
  * Binds an exclusive auto-delete queue to chat.events for `message.created` and records
@@ -611,6 +621,8 @@ export async function listenForEvents(routingKeys: string[] = ['message.created'
 ```
 
 **Test service + controller.** Các case của `markRead`: publish đúng vị trí tin; **403** với người ngoài (và không publish gì); **404** với tin không tồn tại; **404** với tin của **phòng khác** (không publish gì); vẫn **thành công** khi broker down. Test controller kiểm 201 (JWT thật), 400 (thiếu `messageId`), 401 (chỉ có header nội bộ).
+
+**Sửa file** `src/rooms/rooms.service.spec.ts`:
 
 ```edit file=src/rooms/rooms.service.spec.ts
 <<<<<<< SEARCH
@@ -766,6 +778,8 @@ describe('RoomsService', () => {
 >>>>>>> REPLACE
 ```
 
+**Sửa file** `src/rooms/rooms.controller.spec.ts`:
+
 ```edit file=src/rooms/rooms.controller.spec.ts
 <<<<<<< SEARCH
       expect(event.correlationId).toMatch(/^[0-9a-f-]{36}$/);
@@ -835,6 +849,8 @@ npx jest src/rooms/rooms.service
 
 **DTO** — thân request chỉ có `messageId`:
 
+**Tạo file** `src/rooms/dto/mark-read.dto.ts`:
+
 ```typescript file=src/rooms/dto/mark-read.dto.ts
 import { IsString, MinLength } from 'class-validator';
 
@@ -848,6 +864,8 @@ export class MarkReadDto {
 `ValidationPipe` toàn cục (đã có từ Phase 1) dùng DTO này: thiếu `messageId` hoặc rỗng ⇒ `400`.
 
 **Service** — `markRead`:
+
+**Sửa file** `src/rooms/rooms.service.ts`:
 
 ```edit file=src/rooms/rooms.service.ts
 <<<<<<< SEARCH
@@ -925,6 +943,8 @@ export class RoomsService {
 | `void this.events.publishMessageRead(event)` | **Không `await`** (cùng nguyên tắc `sendMessage` ở Phase 6): broker chậm/lỗi không làm hỏng hay làm chậm request. `publishMessageRead` không bao giờ reject nên `void` an toàn. |
 
 **Controller** — route mới, **chỉ JWT**:
+
+**Sửa file** `src/rooms/rooms.controller.ts`:
 
 ```edit file=src/rooms/rooms.controller.ts
 <<<<<<< SEARCH
@@ -1011,6 +1031,8 @@ git add -A && git commit -qm "feat: add POST /rooms/:roomId/read that publishes 
 
 Mỗi service có Postgres **riêng** (nguyên tắc microservice: sở hữu dữ liệu của mình, không chọc vào DB của chat-service). Hai service mới dùng cổng **5437** (dev) và **5438** (test) — các cổng 5433–5436 đã bị chat/auth chiếm.
 
+**Sửa file** `docker-compose.yml`:
+
 ```edit file=docker-compose.yml
 <<<<<<< SEARCH
       - "5436:5432"
@@ -1064,6 +1086,8 @@ Mỗi service có Postgres **riêng** (nguyên tắc microservice: sở hữu d�
 
 Phiên bản lấy từ lockfile của commit cuối phase (`node scripts/plan-replay/pins.mjs 47df049 analytics-service`). Ghim chính xác (không `^`/`~`) vì ví dụ `amqplib` đã ra bản 2.x phá API trong khi code viết cho 0.10 — dùng khoảng `^` thì người làm sau sẽ nhận bản khác và code mẫu không chạy.
 
+**Tạo file** `analytics-service/package.json`:
+
 ```json file=analytics-service/package.json
 {
   "name": "realtime-chat-analytics-service",
@@ -1111,6 +1135,8 @@ Khác với notification-service, project này **có** `prisma` / `@prisma/clien
 
 ### Bước 3 — Cấu hình TypeScript, Nest CLI, Jest
 
+**Tạo file** `analytics-service/tsconfig.json`:
+
 ```json file=analytics-service/tsconfig.json
 {
   "compilerOptions": {
@@ -1136,12 +1162,16 @@ Khác với notification-service, project này **có** `prisma` / `@prisma/clien
 }
 ```
 
+**Tạo file** `analytics-service/tsconfig.build.json`:
+
 ```json file=analytics-service/tsconfig.build.json
 {
   "extends": "./tsconfig.json",
   "exclude": ["node_modules", "dist", "**/*spec.ts", "test", "scripts"]
 }
 ```
+
+**Tạo file** `analytics-service/nest-cli.json`:
 
 ```json file=analytics-service/nest-cli.json
 {
@@ -1150,6 +1180,8 @@ Khác với notification-service, project này **có** `prisma` / `@prisma/clien
   "sourceRoot": "src"
 }
 ```
+
+**Tạo file** `analytics-service/jest.config.js`:
 
 ```javascript file=analytics-service/jest.config.js
 module.exports = {
@@ -1169,6 +1201,8 @@ Hai chỗ đáng chú ý trong `jest.config.js`: **`maxWorkers: 1`** — các sp
 
 `test/jest.env.ts` nạp `.env.test` và đặt giá trị mặc định cho các biến mà test cần:
 
+**Tạo file** `analytics-service/test/jest.env.ts`:
+
 ```typescript file=analytics-service/test/jest.env.ts
 import { config } from 'dotenv';
 import { resolve } from 'path';
@@ -1184,6 +1218,8 @@ process.env.INTERNAL_SECRET ??= 'test-internal-secret';
 ### Bước 4 — Hạ tầng native: DB và `.env.test`
 
 Mở rộng `scripts/test-infra.sh` để (a) tạo thêm hai database và (b) sinh `analytics-service/.env.test` nếu chưa có:
+
+**Sửa file** `scripts/test-infra.sh`:
 
 ```edit file=scripts/test-infra.sh
 <<<<<<< SEARCH
@@ -1251,6 +1287,8 @@ npm install
 
 ### Bước 6 — Loại `analytics-service` khỏi `tsconfig` của chat-service
 
+**Sửa file** `tsconfig.json`:
+
 ```edit file=tsconfig.json
 <<<<<<< SEARCH
     "forceConsistentCasingInFileNames": true,
@@ -1266,6 +1304,8 @@ npm install
 }
 >>>>>>> REPLACE
 ```
+
+**Sửa file** `tsconfig.build.json`:
 
 ```edit file=tsconfig.build.json
 <<<<<<< SEARCH
@@ -1331,6 +1371,8 @@ Không có `REDIS_URL` hay `PUSH_WEBHOOK_URL`: service này dùng Postgres, khô
 
 Test kiểm: mặc định; ghi đè; hai biến bắt buộc; và **mọi** biến số phải là số nguyên **dương** (`'0'` và `'abc'` đều bị từ chối). Chặn `0` quan trọng: `PREFETCH=0` trong RabbitMQ nghĩa là *không giới hạn*, `MAX_ATTEMPTS=0` làm vòng retry vô nghĩa.
 
+**Tạo file** `analytics-service/src/config.spec.ts`:
+
 ```typescript file=analytics-service/src/config.spec.ts
 import { loadConfig } from './config';
 
@@ -1376,6 +1418,8 @@ npx jest src/config
 Đỏ vì `./config` chưa tồn tại (TypeScript: `TS2307`/`Cannot find module './config'`).
 
 ### Bước 2 — Viết code (GREEN)
+
+**Tạo file** `analytics-service/src/config.ts`:
 
 ```typescript file=analytics-service/src/config.ts
 export const CONFIG = Symbol('ANALYTICS_CONFIG');
@@ -1428,6 +1472,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AnalyticsConfi
 4. *Hoạt động thế nào:* kiểm từng biến theo thứ tự, ném `Error` với tên biến trong thông báo.
 
 `ConfigModule` đăng ký cấu hình dưới token `CONFIG` và là `@Global()` để mọi provider `@Inject(CONFIG)` mà không phải import lặp:
+
+**Tạo file** `analytics-service/src/config.module.ts`:
 
 ```typescript file=analytics-service/src/config.module.ts
 import { Global, Module } from '@nestjs/common';
@@ -1486,6 +1532,8 @@ model ReadState {          // mỗi dòng = con trỏ của một thành viên t
 
 ### Bước 1 — Schema
 
+**Tạo file** `analytics-service/prisma/schema.prisma`:
+
 ```prisma file=analytics-service/prisma/schema.prisma
 generator client {
   provider = "prisma-client-js"
@@ -1523,6 +1571,8 @@ model ReadState {
 
 Thông thường bạn chạy `prisma migrate dev` và Prisma sinh thư mục `<giờ>_init`. Để **tái lập được** (mỗi người một tên thư mục là không chấp nhận được), ta **viết sẵn** file đúng như Prisma sẽ sinh, rồi áp bằng `migrate deploy`:
 
+**Tạo file** `analytics-service/prisma/migrations/20261202000000_init/migration.sql`:
+
 ```sql file=analytics-service/prisma/migrations/20261202000000_init/migration.sql
 -- CreateTable
 CREATE TABLE "AnalyticsMessage" (
@@ -1549,6 +1599,8 @@ CREATE TABLE "ReadState" (
 CREATE INDEX "AnalyticsMessage_roomId_createdAt_messageId_idx" ON "AnalyticsMessage"("roomId", "createdAt", "messageId");
 ```
 
+**Tạo file** `analytics-service/prisma/migrations/migration_lock.toml`:
+
 ```toml file=analytics-service/prisma/migrations/migration_lock.toml noeol
 # Please do not edit this file manually
 # It should be added in your version-control system (i.e. Git)
@@ -1558,6 +1610,8 @@ provider = "postgresql"
 `migration_lock.toml` **không có dấu xuống dòng cuối** (Prisma sinh đúng như vậy) — vì thế khối ở trên có cờ `noeol`.
 
 ### Bước 3 — `PrismaService` và module
+
+**Tạo file** `analytics-service/src/prisma/prisma.service.ts`:
 
 ```typescript file=analytics-service/src/prisma/prisma.service.ts
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
@@ -1574,6 +1628,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   }
 }
 ```
+
+**Tạo file** `analytics-service/src/prisma/prisma.module.ts`:
 
 ```typescript file=analytics-service/src/prisma/prisma.module.ts
 import { Global, Module } from '@nestjs/common';
@@ -1635,6 +1691,8 @@ Cùng kiểu kết quả `{ ok, … } | { ok: false, reason }` như Phase 6, nh�
 ### Bước 1 — Viết test trước (RED)
 
 Test kiểm: chấp nhận cả hai loại event; **bỏ qua field thừa** (`message.created` thật có `preview`, `recipientIds` dành cho notification — analytics không dùng nhưng không được từ chối); JSON hỏng; payload không phải object; `type` lạ; phân biệt `version: 2` (số, *không hỗ trợ*) với `version: '1'` (sai kiểu, *schema hỏng*); các field thiếu/sai; và ngày giờ **không đúng ISO-UTC**.
+
+**Tạo file** `analytics-service/src/events/event.schema.spec.ts`:
 
 ```typescript file=analytics-service/src/events/event.schema.spec.ts
 import { parseEvent } from './event.schema';
@@ -1724,6 +1782,8 @@ npx jest src/events
 ```
 
 ### Bước 2 — Viết code (GREEN)
+
+**Tạo file** `analytics-service/src/events/event.schema.ts`:
 
 ```typescript file=analytics-service/src/events/event.schema.ts
 export interface MessageCreatedEvent {
@@ -1866,6 +1926,8 @@ Bộ test chạy trên **Postgres thật** và dựng đúng các tình huống 
 
 `test/db-cleanup.ts` xoá hai bảng trước mỗi test (thứ tự không quan trọng vì không có khoá ngoại):
 
+**Tạo file** `analytics-service/test/db-cleanup.ts`:
+
 ```typescript file=analytics-service/test/db-cleanup.ts
 import { PrismaService } from '../src/prisma/prisma.service';
 
@@ -1874,6 +1936,8 @@ export async function cleanDatabase(prisma: PrismaService): Promise<void> {
   await prisma.analyticsMessage.deleteMany();
 }
 ```
+
+**Tạo file** `analytics-service/src/analytics/analytics.repository.spec.ts`:
 
 ```typescript file=analytics-service/src/analytics/analytics.repository.spec.ts
 import { Test, TestingModule } from '@nestjs/testing';
@@ -2049,6 +2113,8 @@ npx jest src/analytics
 ```
 
 ### Bước 2 — Viết code (GREEN)
+
+**Tạo file** `analytics-service/src/analytics/analytics.repository.ts`:
 
 ```typescript file=analytics-service/src/analytics/analytics.repository.ts
 import { Injectable } from '@nestjs/common';
@@ -2305,6 +2371,8 @@ So với notification-service (Phase 6):
 
 Helper dùng chung cho test broker — xoá các queue của service để mỗi test dựng topology từ đầu (`deleteQueue` thất bại làm **đóng channel**, nên mỗi lệnh dùng một channel riêng):
 
+**Tạo file** `analytics-service/test/broker.ts`:
+
 ```typescript file=analytics-service/test/broker.ts
 import * as amqp from 'amqplib';
 
@@ -2329,6 +2397,8 @@ export async function resetBroker(url: string): Promise<void> {
 ```
 
 Ba test: (1) khai báo đủ queue và **idempotent** (gọi hai lần không lỗi); (2) chỉ nhận `message.created` và `message.read`, **không** nhận `message.deleted`; (3) **một message retry quay về queue làm việc và không tới consumer khác của `chat.events`** — test dựng một "consumer giả" (queue tạm bind `message.created`, đóng vai notification-service), mô phỏng đúng việc consumer làm khi retry (copy vào `analytics.retry`, ack bản gốc), đợi TTL hết, rồi khẳng định queue giả chỉ nhận **đúng một** bản (bản gốc).
+
+**Tạo file** `analytics-service/src/broker/topology.spec.ts`:
 
 ```typescript file=analytics-service/src/broker/topology.spec.ts
 import * as amqp from 'amqplib';
@@ -2407,6 +2477,8 @@ npx jest src/broker/topology
 
 ### Bước 2 — Viết code (GREEN)
 
+**Tạo file** `analytics-service/src/broker/topology.ts`:
+
 ```typescript file=analytics-service/src/broker/topology.ts
 import { Channel } from 'amqplib';
 
@@ -2480,6 +2552,8 @@ git add -A && git commit -qm "feat(analytics-service): add broker topology with 
 ### Bước 1 — Viết test trước (RED)
 
 **Harness.** Test của consumer là test *tích hợp thật*: dựng `AppModule` đầy đủ, nối RabbitMQ + Postgres thật. `createHarness()` ghi đè cấu hình (TTL retry 200ms thay vì 10s) và cung cấp các hàm tiện: `publish(event)`, `publishRaw`, `counts()` (số message mỗi queue), `dlqMessages()`, `drained()`:
+
+**Tạo file** `analytics-service/test/harness.ts`:
 
 ```typescript file=analytics-service/test/harness.ts
 import * as amqp from 'amqplib';
@@ -2632,6 +2706,8 @@ async function harnessPublish(url: string, routingKey: string, content: Buffer):
 5. lỗi DB **tạm thời** (tiêm bằng `jest.spyOn(...).mockImplementation`) ⇒ qua retry queue rồi thành công;
 6. lỗi DB **kéo dài** ⇒ DLQ sau `maxAttempts` (`x-reason = retries-exhausted`).
 
+**Tạo file** `analytics-service/src/consumer/analytics.consumer.spec.ts`:
+
 ```typescript file=analytics-service/src/consumer/analytics.consumer.spec.ts
 import { createdEvent, createHarness, Harness, readEvent, waitFor, at } from '../../test/harness';
 
@@ -2731,6 +2807,8 @@ describe('AnalyticsConsumer (real RabbitMQ + Postgres)', () => {
 
 **Test vòng đời** (`analytics.lifecycle.spec.ts`): khởi động **khi chưa có broker** (cổng đóng) → service vẫn lên; khi broker "xuất hiện" (đổi `config.amqpUrl`) thì tự nối và tiêu thụ được; và **tắt sạch khi đang rảnh**.
 
+**Tạo file** `analytics-service/src/consumer/analytics.lifecycle.spec.ts`:
+
 ```typescript file=analytics-service/src/consumer/analytics.lifecycle.spec.ts
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../app.module';
@@ -2807,6 +2885,8 @@ npx jest src/consumer
 Đỏ vì chưa có `AppModule` (cả harness lẫn spec vòng đời đều import nó).
 
 ### Bước 2 — `BrokerService`
+
+**Tạo file** `analytics-service/src/broker/broker.service.ts`:
 
 ```typescript file=analytics-service/src/broker/broker.service.ts
 import { Inject, Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
@@ -2922,6 +3002,8 @@ export class BrokerService implements OnModuleInit, OnApplicationShutdown {
 4. *Hoạt động thế nào:* `connect()` → `createConfirmChannel()` → `assertTopology` → gán `channel` → chạy handlers. `close`/`error` của kết nối ⇒ `scheduleReconnect()` sau `reconnectDelayMs`. `onApplicationShutdown` đặt `closing = true` rồi đóng channel/connection.
 
 ### Bước 3 — `AnalyticsConsumer`
+
+**Tạo file** `analytics-service/src/consumer/analytics.consumer.ts`:
 
 ```typescript file=analytics-service/src/consumer/analytics.consumer.ts
 import { BeforeApplicationShutdown, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
@@ -3107,6 +3189,8 @@ Với `MAX_ATTEMPTS=3`: lần xử lý đầu (attempt 0) lỗi ⇒ retry (attem
 
 Ở bước này `AppModule` **chưa** có stats API (Task 10 thêm). Ta ghi bản đầy đủ tạm thời:
 
+**Tạo file** `analytics-service/src/app.module.ts`:
+
 ```typescript file=analytics-service/src/app.module.ts
 import { Module } from '@nestjs/common';
 import { ConfigModule } from './config.module';
@@ -3123,6 +3207,8 @@ export class AppModule {}
 ```
 
 `main.ts` dùng `NestFactory.create` (có **HTTP**) chứ không phải `createApplicationContext` như notification-service, vì service này sẽ phục vụ stats API:
+
+**Tạo file** `analytics-service/src/main.ts`:
 
 ```typescript file=analytics-service/src/main.ts
 import 'reflect-metadata';
@@ -3176,6 +3262,8 @@ Test "ends at the newest read…" đợi `drained()` (queue không còn message 
 ### Bước 1 — Viết test trước (RED)
 
 Hai test: (1) thiếu / sai secret / secret **dài hơn** secret thật ⇒ `401`; (2) **đầu-cuối**: publish `message.created` + `message.read` lên broker thật, chờ stats phản ánh (`messageCount = 3`, `unreadCount = 2`), rồi đọc tiếp tới tin cuối và chờ `unreadCount = 0`.
+
+**Tạo file** `analytics-service/src/stats/stats.controller.spec.ts`:
 
 ```typescript file=analytics-service/src/stats/stats.controller.spec.ts
 import { createdEvent, createHarness, Harness, readEvent, waitFor } from '../../test/harness';
@@ -3242,6 +3330,8 @@ npx jest src/stats
 
 ### Bước 2 — Guard xác thực service-to-service
 
+**Tạo file** `analytics-service/src/stats/internal-secret.guard.ts`:
+
 ```typescript file=analytics-service/src/stats/internal-secret.guard.ts
 import { timingSafeEqual } from 'crypto';
 import { CanActivate, ExecutionContext, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
@@ -3273,6 +3363,8 @@ export class InternalSecretGuard implements CanActivate {
 
 ### Bước 3 — Controller và nối vào `AppModule`
 
+**Tạo file** `analytics-service/src/stats/stats.controller.ts`:
+
 ```typescript file=analytics-service/src/stats/stats.controller.ts
 import { Controller, Get, Param, UseGuards } from '@nestjs/common';
 import { AnalyticsRepository, RoomStats } from '../analytics/analytics.repository';
@@ -3291,6 +3383,8 @@ export class StatsController {
 ```
 
 Controller chỉ gọi `repository.getRoomStats(roomId)` — logic nằm ở repository đã test (Task 7). Bản `AppModule` cuối cùng thêm controller và guard:
+
+**Ghi đè file** `analytics-service/src/app.module.ts`:
 
 ```typescript file=analytics-service/src/app.module.ts
 import { Module } from '@nestjs/common';
@@ -3367,6 +3461,8 @@ for p in auth-service gateway analytics-service; do (cd "$p" && npm run build); 
 ```
 
 ### Bước 2 — Viết script
+
+**Tạo file** `scripts/smoke-phase7.sh`:
 
 ```bash file=scripts/smoke-phase7.sh exec
 #!/usr/bin/env bash

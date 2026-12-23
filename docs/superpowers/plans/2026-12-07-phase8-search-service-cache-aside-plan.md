@@ -229,6 +229,8 @@ Quy ước của repo: **mỗi service độc lập**, không có package dùng 
 
 `package.json` — mọi phiên bản **ghim chính xác** (không `^`/`~`), lấy từ lockfile của commit cuối phase. Lý do: `amqplib` đã có bản 2.x phá API trong khi code viết cho 0.10; dùng khoảng `^` thì người làm sau nhận bản khác. `@elastic/elasticsearch` **8.x** cùng major với server Elasticsearch 8.15.
 
+**Tạo file** `search-service/package.json`:
+
 ```json file=search-service/package.json
 {
   "name": "realtime-chat-search-service",
@@ -273,6 +275,8 @@ Quy ước của repo: **mỗi service độc lập**, không có package dùng 
 
 `tsconfig.json` và `tsconfig.build.json` giống các service khác (CommonJS, decorator metadata cho Nest). `tsconfig.build.json` loại `test` và `**/*spec.ts` để bản build sản phẩm không chứa test.
 
+**Tạo file** `search-service/tsconfig.json`:
+
 ```json file=search-service/tsconfig.json
 {
   "compilerOptions": {
@@ -297,12 +301,16 @@ Quy ước của repo: **mỗi service độc lập**, không có package dùng 
   "exclude": ["node_modules", "dist"]
 }
 ```
+**Tạo file** `search-service/tsconfig.build.json`:
+
 ```json file=search-service/tsconfig.build.json
 {
   "extends": "./tsconfig.json",
   "exclude": ["node_modules", "dist", "**/*spec.ts", "test", "scripts"]
 }
 ```
+**Tạo file** `search-service/nest-cli.json`:
+
 ```json file=search-service/nest-cli.json
 {
   "$schema": "https://json.schemastore.org/nest-cli",
@@ -312,6 +320,8 @@ Quy ước của repo: **mỗi service độc lập**, không có package dùng 
 ```
 
 `jest.config.js`: `maxWorkers: 1` vì **mọi file spec dùng chung một index ES và một vhost RabbitMQ** — chạy song song thì chúng xoá dữ liệu của nhau (cùng bài học "test ngẫu nhiên đỏ" của Phase 1, Task 20, chỉ khác tài nguyên dùng chung).
+
+**Tạo file** `search-service/jest.config.js`:
 
 ```javascript file=search-service/jest.config.js
 module.exports = {
@@ -328,6 +338,8 @@ module.exports = {
 ```
 
 `test/jest.env.ts` nạp `.env.test` và đặt giá trị mặc định cho test. Chú ý dòng `process.env.ES_INDEX = 'messages_test'` dùng phép gán **ép** (không phải `??=`): hàm dọn dẹp `resetIndex()` (Task 2) **xoá cả index**; ép tên index trong test để dù ai đó chạy test với biến môi trường production, test cũng **không thể xoá một index thật**.
+
+**Tạo file** `search-service/test/jest.env.ts`:
 
 ```typescript file=search-service/test/jest.env.ts
 import { config } from 'dotenv';
@@ -352,6 +364,8 @@ npm install --no-audit --no-fund
 ### Bước 2 — Viết test trước (RED)
 
 `loadConfig` là một hàm thuần có nhiều nhánh (biến bắt buộc, số nguyên dương, mặc định), nên đáng TDD. Test kiểm: giá trị mặc định, ghi đè bằng env, từng biến bắt buộc thiếu thì lỗi đúng thông báo, và số `0`/`abc` bị từ chối. Truyền `env` làm tham số (thay vì đọc `process.env` trực tiếp) để test không phải chạm biến môi trường toàn cục.
+
+**Tạo file** `search-service/src/config.spec.ts`:
 
 ```typescript file=search-service/src/config.spec.ts
 import { loadConfig } from './config';
@@ -419,6 +433,8 @@ npx jest src/config
 3. *Vì sao chọn cách này:* hai hàm nhỏ `required` (ném lỗi nếu thiếu) và `positiveInt` (từ chối `0`, số âm, `abc`) làm lỗi cấu hình hiện **ngay lúc khởi động** với tên biến cụ thể, thay vì một lỗi khó hiểu về sau. Các tham số dành riêng cho test (`RETRY_TTL_MS`, `PREFETCH`, `MAX_ATTEMPTS`, `RECONNECT_DELAY_MS`) có mặc định sản phẩm và cho phép ghi đè để test chạy nhanh.
 4. *Hoạt động thế nào:* `loadConfig()` mặc định đọc `process.env`; `ConfigModule` (`@Global`) cung cấp kết quả qua token `CONFIG`.
 
+**Tạo file** `search-service/src/config.ts`:
+
 ```typescript file=search-service/src/config.ts
 export const CONFIG = Symbol('SEARCH_CONFIG');
 
@@ -475,6 +491,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SearchConfig {
   };
 }
 ```
+**Tạo file** `search-service/src/config.module.ts`:
+
 ```typescript file=search-service/src/config.module.ts
 import { Global, Module } from '@nestjs/common';
 import { CONFIG, loadConfig } from './config';
@@ -486,6 +504,8 @@ import { CONFIG, loadConfig } from './config';
 })
 export class ConfigModule {}
 ```
+**Tạo file** `search-service/src/app.module.ts`:
+
 ```typescript file=search-service/src/app.module.ts
 import { Module } from '@nestjs/common';
 import { ConfigModule } from './config.module';
@@ -495,6 +515,8 @@ export class AppModule {}
 ```
 
 `main.ts`: `enableShutdownHooks()` để khi nhận SIGTERM/SIGINT, Nest gọi các hook tắt (consumer sẽ hoàn tất message đang xử lý rồi mới đóng channel — Task 7/8). Cổng mặc định **3040** (chat 3000, auth 3010, gateway 3020, analytics 3030).
+
+**Tạo file** `search-service/src/main.ts`:
 
 ```typescript file=search-service/src/main.ts
 import 'reflect-metadata';
@@ -533,6 +555,8 @@ test -f dist/main.js || { echo "dist/main.js is missing; the build layout change
 
 Đỏ: `dist/main.js` **không còn** (hoặc build gốc báo lỗi biên dịch vì kéo cả file của search-service vào). Sửa bằng cách thêm `search-service` vào hai danh sách `exclude` ở gốc:
 
+**Sửa file** `tsconfig.json`:
+
 ```edit file=tsconfig.json
 <<<<<<< SEARCH
     "forceConsistentCasingInFileNames": true,
@@ -548,6 +572,8 @@ test -f dist/main.js || { echo "dist/main.js is missing; the build layout change
 }
 >>>>>>> REPLACE
 ```
+**Sửa file** `tsconfig.build.json`:
+
 ```edit file=tsconfig.build.json
 <<<<<<< SEARCH
 {
@@ -608,6 +634,8 @@ Thêm service `elasticsearch` vào compose (đường Docker). Giải thích t�
 - `ES_JAVA_OPTS: "-Xms512m -Xmx512m"` — heap nhỏ để chạy được trên máy dev; mặc định ES chiếm một nửa RAM.
 - `healthcheck` gọi `_cluster/health`; `retries: 12` vì ES khởi động chậm (~20–40 giây).
 
+**Sửa file** `docker-compose.yml`:
+
 ```edit file=docker-compose.yml
 <<<<<<< SEARCH
       interval: 10s
@@ -640,6 +668,8 @@ volumes:
 ```
 
 `scripts/test-infra.sh` làm hai việc mới: (1) ghi `search-service/.env.test` nếu chưa có (giá trị trỏ vào RabbitMQ vhost `chat_test`, ES local, chat-service 3000, JWKS của auth-service); (2) **kiểm tra** ES. Nếu ES chưa trả lời mà Docker không có, script **dừng với lỗi rõ ràng** thay vì bỏ qua. Lý do (ghi trong comment của script): *nếu bỏ qua im lặng, test của search-service sẽ đỏ với những lỗi kết nối khó hiểu — hoặc tệ hơn, ai đó coi "không chạy được" là "không cần chạy"*. Chạy ES trên đường native là việc của bạn (mục 4.2); script chỉ bảo đảm ES **đang** trả lời.
+
+**Sửa file** `scripts/test-infra.sh`:
 
 ```edit file=scripts/test-infra.sh
 <<<<<<< SEARCH
@@ -693,6 +723,8 @@ Lệnh này idempotent, tạo `search-service/.env.test` (đã bị git bỏ qua
 
 Test đầu tiên của search-service không kiểm logic mà kiểm **hạ tầng**: ping được cluster, và `resetIndex` thật sự xoá index. Đây là test "đèn báo" — nếu nó đỏ thì mọi test sau cũng sẽ đỏ vì lý do môi trường, nên biết ngay từ đầu.
 
+**Tạo file** `search-service/src/search/es.connection.spec.ts`:
+
 ```typescript file=search-service/src/search/es.connection.spec.ts
 import { Client } from '@elastic/elasticsearch';
 import { esClient, resetIndex } from '../../test/es';
@@ -735,6 +767,8 @@ npx jest src/search/es.connection
 2. *Vì sao cần:* ES là **gần-thời-gian-thực** — tài liệu vừa ghi chỉ tìm được sau một lần *refresh* (mặc định mỗi ~1 giây). Test không được `sleep` cố định để chờ; chúng gọi `refresh()` để dữ liệu thấy được ngay, tất định.
 3. *Vì sao chọn cách này:* `resetIndex` xoá cả index (không chỉ tài liệu) để mỗi test bắt đầu từ mapping sạch — kể cả test kiểm "index được tạo với mapping tường minh". An toàn vì `jest.env.ts` ép `ES_INDEX = 'messages_test'` (Task 1).
 4. *Hoạt động thế nào:* `esClient()` đọc `ES_URL`; `resetIndex` kiểm `exists` rồi `delete`; `refresh` gọi `indices.refresh`.
+
+**Tạo file** `search-service/test/es.ts`:
 
 ```typescript file=search-service/test/es.ts
 import { Client } from '@elastic/elasticsearch';
@@ -796,6 +830,8 @@ Ba thay đổi test:
 - `rooms.service.spec.ts`: test "phòng một người không publish gì" bị **thay** bằng test ngược lại — publish với `recipientIds: []` và `content: 'alone'`. Test cũ dùng `sleep 400ms` để chứng minh "không có gì xảy ra"; test mới dùng `waitFor` (thăm dò có hạn) để chờ một event **có xảy ra**, tất định hơn.
 - `notification.consumer.spec.ts`: chỉ đổi tên test thành "acks an event with empty recipientIds and delivers nothing" cho khớp hợp đồng mới.
 
+**Sửa file** `src/messaging/events.spec.ts`:
+
 ```edit file=src/messaging/events.spec.ts
 <<<<<<< SEARCH
         roomId: 'r1',
@@ -841,6 +877,8 @@ Ba thay đổi test:
     const b = buildMessageCreatedEvent({ message, recipientIds: ['u1'], correlationId: 'c' });
 >>>>>>> REPLACE
 ```
+**Sửa file** `src/rooms/rooms.service.spec.ts`:
+
 ```edit file=src/rooms/rooms.service.spec.ts
 <<<<<<< SEARCH
       expect(event.data.preview).toBe('a'.repeat(100));
@@ -876,6 +914,8 @@ Ba thay đổi test:
     it('does not publish when the sender is not a member (send is rejected)', async () => {
 >>>>>>> REPLACE
 ```
+**Sửa file** `notification-service/src/consumer/notification.consumer.spec.ts`:
+
 ```edit file=notification-service/src/consumer/notification.consumer.spec.ts
 <<<<<<< SEARCH
     expect((await h.counts())['notifications.work']).toBe(0);
@@ -905,6 +945,8 @@ npx jest src/messaging/events src/rooms/rooms.service
 ### Bước 2 — Sửa code (GREEN)
 
 `events.ts`: thêm `content` vào kiểu event, tách hàm dùng chung `cutCodePoints` (dùng cho cả `preview` 100 ký tự lẫn `content` 4000), và đặt hằng `CONTENT_CHARS = 4000`.
+
+**Sửa file** `src/messaging/events.ts`:
 
 ```edit file=src/messaging/events.ts
 <<<<<<< SEARCH
@@ -967,6 +1009,8 @@ export function buildMessageCreatedEvent(input: {
 ```
 
 `rooms.service.ts`: bỏ dòng `if (recipientIds.length === 0) return;`. Từ giờ `announceMessageCreated` luôn dựng và `void`-publish event (publish chạy nền, nuốt lỗi — gửi tin không bao giờ thất bại vì RabbitMQ).
+
+**Sửa file** `src/rooms/rooms.service.ts`:
 
 ```edit file=src/rooms/rooms.service.ts
 <<<<<<< SEARCH
@@ -1063,6 +1107,8 @@ Có hai file test:
 - `cursor.spec.ts` — codec thuần (không cần ES): vòng đi-về giữ nguyên giá trị, và các cursor sai hình dạng bị từ chối bằng `InvalidCursorError`.
 - `message-index.spec.ts` — chạy trên **ES thật**, mỗi test bắt đầu bằng `resetIndex` + `ensureIndex`. Các case: `ensureIndex` hai lần không lỗi; cùng `messageId` hai lần chỉ còn một tài liệu; khớp không phân biệt hoa-thường và dấu; **cách ly phòng**; văn bản truy vấn được khớp **nguyên văn** (nhóm ba test: `a OR roomId:B`, `*`, `"unbalanced`); **phân trang đủ mọi hit đúng một lần, kể cả khi hai tin trùng `createdAt` nằm vắt qua ranh giới trang**; có `highlight`; cursor rác → `InvalidCursorError`.
 
+**Tạo file** `search-service/src/search/cursor.spec.ts`:
+
 ```typescript file=search-service/src/search/cursor.spec.ts
 import { decodeCursor, encodeCursor, InvalidCursorError } from './cursor';
 
@@ -1085,6 +1131,8 @@ describe('cursor codec', () => {
   });
 });
 ```
+**Tạo file** `search-service/src/search/message-index.spec.ts`:
+
 ```typescript file=search-service/src/search/message-index.spec.ts
 import { Client } from '@elastic/elasticsearch';
 import { esClient, refresh, resetIndex } from '../../test/es';
@@ -1230,6 +1278,8 @@ npx jest src/search/cursor src/search/message-index
 3. *Vì sao chọn cách này:* base64url (không có `+ / =`) an toàn đặt trong URL; **không ký/mã hoá** cursor vì nó chỉ chứa điểm số, thời điểm và id của một tin trong phòng người gọi đã được quyền xem (guard chạy trước) — kẻ giả mạo cursor chỉ nhận lại tin của chính phòng đó (`roomId` luôn nằm trong `filter`).
 4. *Hoạt động thế nào:* `decodeCursor` chặn chuỗi có ký tự ngoài `[A-Za-z0-9_-]`, parse JSON, kiểm là mảng đúng 3 phần tử với kiểu đúng; sai ở đâu cũng ném `InvalidCursorError` (API đổi thành **400**).
 
+**Tạo file** `search-service/src/search/cursor.ts`:
+
 ```typescript file=search-service/src/search/cursor.ts
 export class InvalidCursorError extends Error {
   constructor() {
@@ -1265,6 +1315,8 @@ export function decodeCursor(raw: string): unknown[] {
 ```
 
 `message-index.ts` hiện thực đúng các bảng ở 4.1 và 4.2. Để ý `highlight: { fields: { content: {} } }` — đoạn này **chưa an toàn** (xem Task 15, lỗi XSS); ta cố ý để nguyên ở trạng thái đúng với lịch sử để bạn thấy lỗi xuất hiện thế nào.
+
+**Tạo file** `search-service/src/search/message-index.ts`:
 
 ```typescript file=search-service/src/search/message-index.ts
 import { Client } from '@elastic/elasticsearch';
@@ -1391,6 +1443,8 @@ Ba cursor mới, tất cả đều *là mảng đúng 3 phần tử, hai phần 
 | `[1, 1.5, "x"]` | epoch ms không thể có phần thập phân |
 | `[1e999, 1, "x"]` | `JSON.parse` cho `Infinity` — không phải số hữu hạn |
 
+**Sửa file** `search-service/src/search/cursor.spec.ts`:
+
 ```edit file=search-service/src/search/cursor.spec.ts
 <<<<<<< SEARCH
     ['non-array', b64('{"a":1}')],
@@ -1420,6 +1474,8 @@ npx jest src/search/cursor
 
 ### Bước 2 — Sửa (GREEN)
 
+**Sửa file** `search-service/src/search/cursor.ts`:
+
 ```edit file=search-service/src/search/cursor.ts
 <<<<<<< SEARCH
   if (
@@ -1443,6 +1499,8 @@ npx jest src/search/cursor
 ```
 
 Đồng thời `message-index.ts` bọc lệnh `search` trong `try/catch`: nếu *có cursor* mà ES trả **400** (cursor vượt được codec nhưng ES vẫn từ chối làm `search_after`), đổi thành `InvalidCursorError` để API trả 400 thay vì 503. Đây là **lớp phòng thủ thứ hai**: codec không thể biết mọi điều ES chấp nhận.
+
+**Sửa file** `search-service/src/search/message-index.ts`:
 
 ```edit file=search-service/src/search/message-index.ts
 <<<<<<< SEARCH
@@ -1570,6 +1628,8 @@ git add -A && git commit -qm "fix(search-service): harden cursor validation and 
 - `topology.spec.ts` (RabbitMQ thật): khai báo đủ ba queue và gọi hai lần không lỗi (idempotent); và **chỉ** `message.created` đi vào `search.work` (`message.read`, `message.deleted` thì không).
 - `classify-error.spec.ts`: 400/404/409 → poison; 429/500/503 → retry; lỗi kết nối, lỗi thường, chuỗi → retry.
 
+**Tạo file** `search-service/src/events/event.schema.spec.ts`:
+
 ```typescript file=search-service/src/events/event.schema.spec.ts
 import { parseEvent } from './event.schema';
 
@@ -1626,6 +1686,8 @@ describe('parseEvent', () => {
   });
 });
 ```
+**Tạo file** `search-service/test/broker.ts`:
+
 ```typescript file=search-service/test/broker.ts
 import * as amqp from 'amqplib';
 
@@ -1648,6 +1710,8 @@ export async function resetBroker(url: string): Promise<void> {
   }
 }
 ```
+**Tạo file** `search-service/src/broker/topology.spec.ts`:
+
 ```typescript file=search-service/src/broker/topology.spec.ts
 import { assertTopology, DLQ, EXCHANGE, RETRY_QUEUE, WORK_QUEUE } from './topology';
 import { resetBroker, withChannel } from '../../test/broker';
@@ -1681,6 +1745,8 @@ describe('search topology', () => {
   });
 });
 ```
+**Tạo file** `search-service/src/consumer/classify-error.spec.ts`:
+
 ```typescript file=search-service/src/consumer/classify-error.spec.ts
 import { errors } from '@elastic/elasticsearch';
 import { classifyError } from './classify-error';
@@ -1712,6 +1778,8 @@ npx jest src/events src/broker src/consumer/classify-error
 ### Bước 2 — Viết code (GREEN)
 
 `event.schema.ts` đi theo kiểu "kiểm từng lớp rồi trả kết quả có thẻ" (`ok: true/false`) thay vì ném lỗi: consumer cần *lý do* để ghi vào header `x-reason` của DLQ, và việc phân loại là luồng bình thường chứ không phải ngoại lệ.
+
+**Tạo file** `search-service/src/events/event.schema.ts`:
 
 ```typescript file=search-service/src/events/event.schema.ts
 export interface MessageCreatedEvent {
@@ -1785,6 +1853,8 @@ export function parseEvent(content: Buffer): ParseResult {
 
 `topology.ts` khai báo idempotent (khai báo lại cùng thuộc tính thì RabbitMQ chấp nhận; **khác** thuộc tính thì từ chối bằng `PRECONDITION_FAILED` — vì vậy các tham số TTL/DLX phải giống nhau mọi lần):
 
+**Tạo file** `search-service/src/broker/topology.ts`:
+
 ```typescript file=search-service/src/broker/topology.ts
 import { Channel } from 'amqplib';
 
@@ -1816,6 +1886,8 @@ export async function assertTopology(ch: Channel, retryTtlMs: number): Promise<v
 ```
 
 `classify-error.ts`:
+
+**Tạo file** `search-service/src/consumer/classify-error.ts`:
 
 ```typescript file=search-service/src/consumer/classify-error.ts
 import { errors } from '@elastic/elasticsearch';
@@ -1883,6 +1955,8 @@ Test chạy trên **RabbitMQ và ES thật** qua `createHarness()` — nó dựn
 `search.consumer.spec.ts` kiểm: một `message.created` được publish thì **tìm được**; tin của phòng **không có người nhận** vẫn được index; **cùng một event giao hai lần chỉ còn một tài liệu**; event sai schema vào DLQ không retry; event mà ES từ chối bằng 4xx vào DLQ ngay; ES không với tới thì retry rồi vào DLQ sau `maxAttempts`; index được tạo với mapping tường minh trước khi consume.
 
 `search.lifecycle.spec.ts` kiểm: khởi động **khi broker chưa chạy** rồi tự kết nối và bắt đầu consume khi broker xuất hiện; tắt sạch khi đang nhàn rỗi.
+
+**Tạo file** `search-service/test/harness.ts`:
 
 ```typescript file=search-service/test/harness.ts
 import * as amqp from 'amqplib';
@@ -2023,6 +2097,8 @@ async function harnessPublish(url: string, routingKey: string, content: Buffer):
   });
 }
 ```
+**Tạo file** `search-service/src/consumer/search.consumer.spec.ts`:
+
 ```typescript file=search-service/src/consumer/search.consumer.spec.ts
 import { MessageIndex } from '../search/message-index';
 import { createdEvent, createHarness, Harness, waitFor } from '../../test/harness';
@@ -2123,6 +2199,8 @@ describe('SearchConsumer (real RabbitMQ + Elasticsearch)', () => {
   });
 });
 ```
+**Tạo file** `search-service/src/consumer/search.lifecycle.spec.ts`:
+
 ```typescript file=search-service/src/consumer/search.lifecycle.spec.ts
 import * as amqp from 'amqplib';
 import { Test } from '@nestjs/testing';
@@ -2206,6 +2284,8 @@ npx jest src/consumer/search
 ### Bước 2 — Viết code (GREEN)
 
 **`BrokerService`** — sở hữu kết nối AMQP và một **confirm channel**, tự kết nối lại. Điểm mấu chốt: mỗi lần (kết nối lại) nó *khai báo lại topology* rồi chạy lại mọi `ReadyHandler` đã đăng ký; lần kết nối **đầu tiên** được `await` nhưng lỗi chỉ lên lịch thử lại chứ không ném — vì vậy service khởi động được ngay cả khi RabbitMQ chưa chạy (lifecycle test kiểm đúng điều này). Một channel bị đóng (ví dụ `PRECONDITION_FAILED`) không cứu được nên **dựng lại cả kết nối**.
+
+**Tạo file** `search-service/src/broker/broker.service.ts`:
 
 ```typescript file=search-service/src/broker/broker.service.ts
 import { Inject, Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
@@ -2317,6 +2397,8 @@ export class BrokerService implements OnModuleInit, OnApplicationShutdown {
 
 **`es-client.ts`** — một provider đóng client ES khi tắt app để Jest/Node không treo vì socket còn mở:
 
+**Tạo file** `search-service/src/search/es-client.ts`:
+
 ```typescript file=search-service/src/search/es-client.ts
 import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
 import { Client } from '@elastic/elasticsearch';
@@ -2334,6 +2416,8 @@ export class EsClientCloser implements OnApplicationShutdown {
 ```
 
 **`SearchConsumer`** — hiện thực các bảng ở 7.1 và 7.2. Đọc kỹ hàm `handle`: chỉ gọi `channel.ack(msg)` **sau khi** đã xử lý xong *hoặc* đã chép message sang queue đích và được broker xác nhận. Mọi lỗi "không chuyển tiếp nổi" rơi vào `catch` ngoài cùng và dẫn tới `nack(requeue)` — message không bao giờ bị bỏ rơi.
+
+**Tạo file** `search-service/src/consumer/search.consumer.ts`:
 
 ```typescript file=search-service/src/consumer/search.consumer.ts
 import { BeforeApplicationShutdown, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
@@ -2473,6 +2557,8 @@ export class SearchConsumer implements OnModuleInit, BeforeApplicationShutdown {
 
 **`AppModule`** ghép tất cả. Client ES được tạo với `maxRetries: 0`: *không retry ở tầng client* vì chúng ta đã có một cơ chế retry duy nhất, có giới hạn và quan sát được (queue `search.retry`); client tự retry sẽ che giấu sự cố và kéo dài request.
 
+**Sửa file** `search-service/src/app.module.ts`:
+
 ```edit file=search-service/src/app.module.ts
 <<<<<<< SEARCH
 import { Module } from '@nestjs/common';
@@ -2554,6 +2640,8 @@ Hai thay đổi test:
 
 Harness cũng bỏ hàm `drained()` (dùng bởi test idempotency bản nháp — không còn ai gọi).
 
+**Sửa file** `search-service/src/consumer/search.lifecycle.spec.ts`:
+
 ```edit file=search-service/src/consumer/search.lifecycle.spec.ts
 <<<<<<< SEARCH
 import * as amqp from 'amqplib';
@@ -2619,6 +2707,8 @@ import { esClient, refresh, resetIndex } from '../../test/es';
 });
 >>>>>>> REPLACE
 ```
+**Sửa file** `search-service/test/harness.ts`:
+
 ```edit file=search-service/test/harness.ts
 <<<<<<< SEARCH
 import { Test, TestingModule } from '@nestjs/testing';
@@ -2696,6 +2786,8 @@ npx jest src/consumer/search.lifecycle
 Đỏ: `Property 'isConsuming' does not exist on type 'SearchConsumer'`.
 
 ### Bước 2 — Sửa (GREEN)
+
+**Sửa file** `search-service/src/consumer/search.consumer.ts`:
 
 ```edit file=search-service/src/consumer/search.consumer.ts
 <<<<<<< SEARCH
@@ -2823,6 +2915,8 @@ Các case và lý do:
 
 Server giả trước (nó là hạ tầng test, chưa có logic sản phẩm nào):
 
+**Tạo file** `search-service/test/chat-stub.ts`:
+
 ```typescript file=search-service/test/chat-stub.ts
 import { createServer, IncomingMessage, ServerResponse } from 'http';
 import { AddressInfo } from 'net';
@@ -2909,6 +3003,8 @@ export async function startChatStub(): Promise<ChatStub> {
 
 Rồi spec:
 
+**Tạo file** `search-service/src/chat/internal-chat.client.spec.ts`:
+
 ```typescript file=search-service/src/chat/internal-chat.client.spec.ts
 import { ChatStub, startChatStub } from '../../test/chat-stub';
 import { ChatUnavailableError, InternalChatClient } from './internal-chat.client';
@@ -2985,6 +3081,8 @@ npx jest src/chat/internal-chat.client
 Đỏ vì `internal-chat.client.ts` chưa tồn tại.
 
 ### Bước 2 — Viết code (GREEN)
+
+**Tạo file** `search-service/src/chat/internal-chat.client.ts`:
 
 ```typescript file=search-service/src/chat/internal-chat.client.ts
 export class ChatUnavailableError extends Error {
@@ -3108,6 +3206,8 @@ npm install --save-exact class-validator@0.14.4 class-transformer@0.5.1
 ### Bước 1 — Viết test trước (RED)
 
 `test/jwt.ts` là hạ tầng test: sinh một cặp khoá RSA, **dựng một server JWKS thật** (cổng ngẫu nhiên) phát khoá công khai, và ký token (đúng như auth-service), kèm hai hàm làm giả (`signHs256WithPublicKey`, `unsignedToken`). Server JWKS giả ở tầng mạng — phụ thuộc bên ngoài, hợp lệ như `chat-stub`.
+
+**Tạo file** `search-service/test/jwt.ts`:
 
 ```typescript file=search-service/test/jwt.ts
 import { JwtService } from '@nestjs/jwt';
@@ -3264,6 +3364,8 @@ export async function releaseJwksServer(): Promise<void> {
 ```
 
 Spec gọi **app Nest thật** nghe cổng ngẫu nhiên (`app.listen(0)`), **ES thật**, JWKS giả và chat-stub; các nhóm test: xác thực (401), membership (403/503, và `roomId` kiểu `a/b` không lọt sang đường dẫn khác), tìm kiếm (200, trim, 400 cho đầu vào sai, các `q` giống toán tử không bao giờ trả tin phòng khác, phân trang qua `nextCursor` đủ 60 tin đúng một lần, 503 khi ES hỏng):
+
+**Tạo file** `search-service/src/search/search.controller.spec.ts`:
 
 ```typescript file=search-service/src/search/search.controller.spec.ts
 import { Client } from '@elastic/elasticsearch';
@@ -3475,6 +3577,8 @@ npx jest src/search/search.controller
 
 Phần xác thực:
 
+**Tạo file** `search-service/src/auth/jwks.service.ts`:
+
 ```typescript file=search-service/src/auth/jwks.service.ts
 import { Inject, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { createPublicKey } from 'crypto';
@@ -3562,6 +3666,8 @@ export class JwksService {
   }
 }
 ```
+**Tạo file** `search-service/src/auth/jwt.strategy.ts`:
+
 ```typescript file=search-service/src/auth/jwt.strategy.ts
 import { Inject, Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
@@ -3611,6 +3717,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 }
 ```
+**Tạo file** `search-service/src/auth/jwt-auth.guard.ts`:
+
 ```typescript file=search-service/src/auth/jwt-auth.guard.ts
 import { Injectable } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
@@ -3618,6 +3726,8 @@ import { AuthGuard } from '@nestjs/passport';
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {}
 ```
+**Tạo file** `search-service/src/auth/auth.module.ts`:
+
 ```typescript file=search-service/src/auth/auth.module.ts
 import { Module } from '@nestjs/common';
 import { PassportModule } from '@nestjs/passport';
@@ -3651,6 +3761,8 @@ export class AuthModule {}
 ```
 
 Phân quyền theo phòng — **fail closed**: không xác minh được thì **503**, tuyệt đối không cho đi tiếp:
+
+**Tạo file** `search-service/src/chat/membership.guard.ts`:
 
 ```typescript file=search-service/src/chat/membership.guard.ts
 import {
@@ -3687,6 +3799,8 @@ export class MembershipGuard implements CanActivate {
 
 DTO và controller. Các quyết định đáng nhớ: `q` được `trim` **trước** khi kiểm độ dài (`"   "` thành `""` → 400); `limit` chỉ chuyển thành số khi toàn chữ số (`2.5`, `abc` giữ nguyên là chuỗi nên `@IsInt` từ chối → 400); `limit > 50` là **400** chứ không lặng lẽ cắt về 50 (lỗi rõ hơn kết quả bị cắt không báo); `InvalidCursorError` → 400; mọi lỗi khác của ES → 503 (không bao giờ 500).
 
+**Tạo file** `search-service/src/search/search.dto.ts`:
+
 ```typescript file=search-service/src/search/search.dto.ts
 import { Transform } from 'class-transformer';
 import { IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator';
@@ -3709,6 +3823,8 @@ export class SearchQueryDto {
   cursor?: string;
 }
 ```
+**Tạo file** `search-service/src/search/search.controller.ts`:
+
 ```typescript file=search-service/src/search/search.controller.ts
 import {
   BadRequestException,
@@ -3749,6 +3865,8 @@ export class SearchController {
 ```
 
 Cuối cùng ráp vào `AppModule` (controller, `AuthModule`, `InternalChatClient` dựng từ cấu hình, `MembershipGuard`):
+
+**Sửa file** `search-service/src/app.module.ts`:
 
 ```edit file=search-service/src/app.module.ts
 <<<<<<< SEARCH
@@ -3823,6 +3941,8 @@ git add -A && git commit -qm "feat(search-service): add JWT + membership guarded
 ### Bước 1 — Test trước (RED)
 
 Server giả được dạy thêm chế độ `raw` (`setRaw(status, body)`: trả đúng trạng thái và nội dung được chỉ định) để tạo ra những body lạ:
+
+**Sửa file** `search-service/test/chat-stub.ts`:
 
 ```edit file=search-service/test/chat-stub.ts
 <<<<<<< SEARCH
@@ -3915,6 +4035,8 @@ export interface ChatStub {
     lastSecret: () => lastSecret,
 >>>>>>> REPLACE
 ```
+**Sửa file** `search-service/src/chat/internal-chat.client.spec.ts`:
+
 ```edit file=search-service/src/chat/internal-chat.client.spec.ts
 <<<<<<< SEARCH
     expect(stub.hits()).toBe(before + 1);
@@ -3944,6 +4066,8 @@ export interface ChatStub {
     await expect(dead.checkMembership('r1', 'u1')).rejects.toBeInstanceOf(ChatUnavailableError);
 >>>>>>> REPLACE
 ```
+**Sửa file** `search-service/src/search/search.controller.spec.ts`:
+
 ```edit file=search-service/src/search/search.controller.spec.ts
 <<<<<<< SEARCH
 import { Client } from '@elastic/elasticsearch';
@@ -4029,6 +4153,8 @@ Các test về body lạ (`it.each` sáu kiểu body, và test `503 and no searc
 
 Hai guard/controller bắt lỗi rồi ném 503 nhưng **không ghi gì**: `MembershipGuard` log `warn` kèm `room=… user=…` và lý do; `SearchController` phân biệt `ElasticsearchClientError` (ES không với tới/timeout/5xx — dự kiến được → `warn`) với lỗi khác (bất thường → `error`).
 
+**Sửa file** `search-service/src/chat/membership.guard.ts`:
+
 ```edit file=search-service/src/chat/membership.guard.ts
 <<<<<<< SEARCH
   ExecutionContext,
@@ -4077,6 +4203,8 @@ export class MembershipGuard implements CanActivate {
       throw err;
 >>>>>>> REPLACE
 ```
+**Sửa file** `search-service/src/search/search.controller.ts`:
+
 ```edit file=search-service/src/search/search.controller.ts
 <<<<<<< SEARCH
   BadRequestException,
@@ -4193,6 +4321,8 @@ Test dùng backend giả HTTP thật (đã có từ Phase 5): thêm một `searc
 | `GET /rooms/r1/search?q=hello&limit=5` đến search-service | URL **đúng nguyên văn** (kể cả query), có `Authorization` và correlation id |
 | `GET /rooms/r1/messages` vẫn đến chat-service | không phá route cũ; search-service **không** nhận gì |
 | `POST /rooms/r1/search` đến chat-service | chỉ `GET` được chuyển; các phương thức khác vẫn theo nhánh `rooms/*` |
+
+**Sửa file** `gateway/src/proxy/proxy.controller.spec.ts`:
 
 ```edit file=gateway/src/proxy/proxy.controller.spec.ts
 <<<<<<< SEARCH
@@ -4332,6 +4462,8 @@ npx jest src/proxy/proxy.controller
 
 ### Bước 2 — Viết code (GREEN)
 
+**Sửa file** `gateway/src/proxy/proxy.controller.ts`:
+
 ```edit file=gateway/src/proxy/proxy.controller.ts
 <<<<<<< SEARCH
 import { All, Controller, Req, Res } from '@nestjs/common';
@@ -4433,6 +4565,8 @@ Trang cũ nằm ở khoá `v5` mà **không ai đọc nữa** (mọi reader gi�
 ### Bước 1 — Viết test trước (RED)
 
 `message-page-cache.spec.ts` (Redis thật; mỗi test dùng `roomId` ngẫu nhiên và dọn Redis giữa các test): miss khi rỗng; lưu rồi đọc lại; hai `limit` là hai khoá; khoá dữ liệu có TTL ≤ 60 giây; `invalidate` tăng version và đặt TTL ≤ 1 ngày; **không phục vụ trang lưu trước một lần invalidate (race ở trên)**; invalidate phòng này không ảnh hưởng phòng khác; khi Redis hỏng thì không ném.
+
+**Tạo file** `src/rooms/message-page-cache.spec.ts`:
 
 ```typescript file=src/rooms/message-page-cache.spec.ts
 import { randomUUID } from 'crypto';
@@ -4561,6 +4695,8 @@ describe('MessagePageCache', () => {
 ```
 
 Bổ sung vào `rooms.service.spec.ts` một nhóm `first-page cache` (có sẵn Postgres + Redis thật): lặp lại cho body **y hệt** và không truy vấn DB lần hai; tin mới gửi hiện ở cuối trang kế tiếp; non-member vẫn bị từ chối khi cache ấm; có `cursor` hoặc `limit > 50` thì **không** cache; `limit` mặc định dùng chung khoá với `limit=20`; Redis hỏng (cả `get/incr/set/expire` đều lỗi) mà `getMessages` và `sendMessage` vẫn chạy được.
+
+**Sửa file** `src/rooms/rooms.service.spec.ts`:
 
 ```edit file=src/rooms/rooms.service.spec.ts
 <<<<<<< SEARCH
@@ -4838,6 +4974,8 @@ Lớp cache. Bốn câu hỏi cho các điểm chính:
 3. **`JSON.parse` lên giá trị đọc từ cache.** Dữ liệu trong khoá do chính ta ghi nên được tin; nhưng nếu hỏng thì `JSON.parse` ném lỗi → bị `try/catch` bắt → miss.
 4. **Không có phương thức nào ném lỗi.** Mọi lỗi → `logger.warn` rồi đi tiếp. Đó là hợp đồng của lớp này.
 
+**Tạo file** `src/rooms/message-page-cache.ts`:
+
 ```typescript file=src/rooms/message-page-cache.ts
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Message } from '@prisma/client';
@@ -4906,6 +5044,8 @@ export class MessagePageCache {
 ```
 
 `RoomsService` dùng nó. Thứ tự trong `sendMessage` quan trọng: **ghi DB → `invalidate` → đẩy realtime → publish `message.created`**; `invalidate` nằm *sau* khi tin đã ở DB (để reader nào đọc sau khi version tăng chắc chắn thấy tin) và *trước* khi trả về (để người gửi luôn thấy tin của mình ở lần tải trang kế tiếp).
+
+**Sửa file** `src/rooms/rooms.service.ts`:
 
 ```edit file=src/rooms/rooms.service.ts
 <<<<<<< SEARCH
@@ -4996,6 +5136,8 @@ import { buildMessageCreatedEvent, buildMessageReadEvent } from '../messaging/ev
 
 Đăng ký provider (`RoomsModule`) và khai báo thêm `MessagePageCache` ở hai spec dựng module thủ công — chúng tạo `RoomsService` nên cần đủ dependency:
 
+**Sửa file** `src/rooms/rooms.module.ts`:
+
 ```edit file=src/rooms/rooms.module.ts
 <<<<<<< SEARCH
 import { AuthModule } from '../auth/auth.module';
@@ -5031,6 +5173,8 @@ export class RoomsModule {}
 export class RoomsModule {}
 >>>>>>> REPLACE
 ```
+**Sửa file** `src/rooms/internal.controller.spec.ts`:
+
 ```edit file=src/rooms/internal.controller.spec.ts
 <<<<<<< SEARCH
 import { INestApplication } from '@nestjs/common';
@@ -5065,6 +5209,8 @@ import { InternalController } from './internal.controller';
         { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
 >>>>>>> REPLACE
 ```
+**Sửa file** `src/realtime/presence.controller.spec.ts`:
+
 ```edit file=src/realtime/presence.controller.spec.ts
 <<<<<<< SEARCH
 import { PresenceController } from './presence.controller';
@@ -5154,6 +5300,8 @@ Ba nhóm test mới:
 - **Từng lệnh hỏng riêng lẻ** (`get`, `set`, `incr`, `expire` — dùng Redis thật và chỉ làm *một* lệnh ném lỗi): không ném ra ngoài, và trạng thái đúng như mong đợi (ví dụ `expire` lỗi thì version **đã** tăng nên trang cũ vẫn không được phục vụ). Một test chỉ kiểm "Redis chết hẳn" có thể xanh trong khi chỉ riêng `expire` lỗi vẫn làm hỏng request.
 - **Redis treo** (`get`/`incr` không bao giờ trả lời): `lookup` và `invalidate` phải xong trong < 1 giây. Dùng đối tượng giả `{ get: never }` — đây là *tiêm lỗi có chủ đích*: Redis thật không thể được ép "im lặng" đúng một lệnh.
 - **`redis.publish` hỏng**: `sendMessage` vẫn trả tin đã lưu và tin có trong DB.
+
+**Sửa file** `src/rooms/message-page-cache.spec.ts`:
 
 ```edit file=src/rooms/message-page-cache.spec.ts
 <<<<<<< SEARCH
@@ -5266,6 +5414,8 @@ function pageOf(content: string): MessagePage {
 });
 >>>>>>> REPLACE
 ```
+**Sửa file** `src/rooms/rooms.service.spec.ts`:
+
 ```edit file=src/rooms/rooms.service.spec.ts
 <<<<<<< SEARCH
         expect(dataKeys).toEqual([`chat:msgs:${room.id}:v0:first:20`]);
@@ -5369,6 +5519,8 @@ Bốn câu hỏi cho `withTimeout`:
 4. **Hoạt động:** `Promise.race([lệnh, timeout])`, và `clearTimeout` trong `finally` để không để timer sống rò sau khi lệnh xong. **Lưu ý trung thực:** `Promise.race` *không huỷ* lệnh đang bay; nó chỉ ngừng chờ. Kết quả muộn của lệnh bị bỏ.
 
 Ngoài ra `invalidate` có comment về chặn trên của sai lệch: nếu `INCR` lỗi thì trang cũ tồn tại tối đa 60 giây (TTL khoá dữ liệu); ta chấp nhận, **không** retry.
+
+**Sửa file** `src/rooms/message-page-cache.ts`:
 
 ```edit file=src/rooms/message-page-cache.ts
 <<<<<<< SEARCH
@@ -5483,6 +5635,8 @@ const VERSION_TTL_SECONDS = 24 * 60 * 60;
     }
 >>>>>>> REPLACE
 ```
+**Sửa file** `src/rooms/rooms.service.ts`:
+
 ```edit file=src/rooms/rooms.service.ts
 <<<<<<< SEARCH
       data: { roomId, senderId: userId, content: dto.content },
@@ -5555,6 +5709,8 @@ Hai test mới:
 1. `message-index.spec.ts` — tin `'<b>hi</b> hello'`; tìm `hello`; **mong đợi** `highlight` chứa `&lt;b&gt;` và `<em>hello</em>` và **không** chứa `<b>` (HTML của người dùng bị vô hiệu, chỉ thẻ `<em>` do ES thêm là sống).
 2. `search.consumer.spec.ts` — tin 4000 code point gồm `zebrafinch` và 3989 emoji `😀` đi qua RabbitMQ thật vào ES thật, rồi tìm được `zebrafinch`. Đây là test **khoá hành vi** (xanh ngay): chat-service cắt nội dung bằng `Array.from(...)` ở 4000 *code point*, mỗi emoji chiếm 2 đơn vị UTF-16, nên chuỗi dài tới ~8000 đơn vị — ta ghim rằng đường index không bị giới hạn nào cắt hay làm hỏng.
 
+**Sửa file** `search-service/src/search/message-index.spec.ts`:
+
 ```edit file=search-service/src/search/message-index.spec.ts
 <<<<<<< SEARCH
     }
@@ -5581,6 +5737,8 @@ Hai test mới:
     const r = await index.search({ roomId: 'A', q: 'xin chào', limit: 10 });
 >>>>>>> REPLACE
 ```
+**Sửa file** `search-service/src/consumer/search.consumer.spec.ts`:
+
 ```edit file=search-service/src/consumer/search.consumer.spec.ts
 <<<<<<< SEARCH
     expect((await search('budget'))[0]).toMatchObject({ messageId: 'm1', roomId: 'room-1', senderId: 'sender-1' });
@@ -5624,6 +5782,8 @@ Ba chỗ code và hai chỗ comment:
 - `app.module.ts`: client ES có `requestTimeout: 5000` (hằng `ES_REQUEST_TIMEOUT_MS`).
 - `message-page-cache.ts`, `rooms.service.ts`: chỉ **comment** — ghi rõ điều có thật nhưng dễ bị hiểu nhầm (xem hộp ⚠ thứ ba).
 
+**Sửa file** `search-service/src/search/message-index.ts`:
+
 ```edit file=search-service/src/search/message-index.ts
 <<<<<<< SEARCH
           { messageId: 'desc' },
@@ -5644,6 +5804,8 @@ Ba chỗ code và hai chỗ comment:
       // Defensive: a cursor the codec accepts but Elasticsearch refuses as search_after.
 >>>>>>> REPLACE
 ```
+**Sửa file** `search-service/src/app.module.ts`:
+
 ```edit file=search-service/src/app.module.ts
 <<<<<<< SEARCH
 import { MembershipGuard } from './chat/membership.guard';
@@ -5681,6 +5843,8 @@ const ES_REQUEST_TIMEOUT_MS = 5000;
       provide: MessageIndex,
 >>>>>>> REPLACE
 ```
+**Sửa file** `src/rooms/message-page-cache.ts`:
+
 ```edit file=src/rooms/message-page-cache.ts
 <<<<<<< SEARCH
     const key = this.versionKey(roomId);
@@ -5702,6 +5866,8 @@ const ES_REQUEST_TIMEOUT_MS = 5000;
       this.logger.warn(`cache invalidate failed for room ${roomId}: ${(err as Error).message}`);
 >>>>>>> REPLACE
 ```
+**Sửa file** `src/rooms/rooms.service.ts`:
+
 ```edit file=src/rooms/rooms.service.ts
 <<<<<<< SEARCH
       return this.queryMessages(roomId, cursor, limit);
@@ -5814,6 +5980,8 @@ echo "ports 3000/3010/3020/3040 are free"
 ```
 
 ### Bước 2 — Viết script
+
+**Tạo file** `scripts/smoke-phase8.sh`:
 
 ```bash file=scripts/smoke-phase8.sh exec
 #!/usr/bin/env bash

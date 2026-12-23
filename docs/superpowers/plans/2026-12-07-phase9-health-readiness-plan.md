@@ -199,21 +199,29 @@ curl -fs http://localhost:9200/_cluster/health
 
 `.env.test` bị `.gitignore` bỏ qua nên **không có** trong repo; bạn tự tạo năm file. Mỗi dòng là một dependency mà test của project đó dùng:
 
+**Tạo file** `.env.test`:
+
 ```bash file=.env.test
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/chat_test"
 REDIS_URL="redis://localhost:6379/1"
 AMQP_URL="amqp://chat:chat@localhost:5672/chat_test"
 ```
 
+**Tạo file** `auth-service/.env.test`:
+
 ```bash file=auth-service/.env.test
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/auth_test"
 ```
+
+**Tạo file** `analytics-service/.env.test`:
 
 ```bash file=analytics-service/.env.test
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/analytics_test"
 AMQP_URL="amqp://chat:chat@localhost:5672/chat_test"
 INTERNAL_SECRET="test-internal-secret"
 ```
+
+**Tạo file** `search-service/.env.test`:
 
 ```bash file=search-service/.env.test
 AMQP_URL="amqp://chat:chat@localhost:5672/chat_test"
@@ -223,6 +231,8 @@ INTERNAL_SECRET="test-internal-secret"
 CHAT_SERVICE_URL="http://localhost:3000"
 AUTH_JWKS_URL="http://localhost:3010/.well-known/jwks.json"
 ```
+
+**Tạo file** `notification-service/.env.test`:
 
 ```bash file=notification-service/.env.test
 AMQP_URL="amqp://chat:chat@localhost:5672/chat_test"
@@ -295,6 +305,8 @@ Mỗi service thêm một test vào file `*.lifecycle.spec.ts` có sẵn. Test d
 
 Analytics:
 
+**Sửa file** `analytics-service/src/consumer/analytics.lifecycle.spec.ts`:
+
 ```edit file=analytics-service/src/consumer/analytics.lifecycle.spec.ts
 <<<<<<< SEARCH
 import { PrismaService } from '../prisma/prisma.service';
@@ -348,6 +360,8 @@ describe('analytics-service lifecycle', () => {
 
 Search:
 
+**Sửa file** `search-service/src/consumer/search.lifecycle.spec.ts`:
+
 ```edit file=search-service/src/consumer/search.lifecycle.spec.ts
 <<<<<<< SEARCH
 import { MessageIndex } from '../search/message-index';
@@ -399,6 +413,8 @@ describe('search-service lifecycle', () => {
 ```
 
 Notification:
+
+**Sửa file** `notification-service/src/consumer/notification.lifecycle.spec.ts`:
 
 ```edit file=notification-service/src/consumer/notification.lifecycle.spec.ts
 <<<<<<< SEARCH
@@ -469,6 +485,8 @@ Search-service **đã có** `isConsuming()` nên biên dịch được; test đ�
 
 **2a. `BrokerService.currentChannel()`** (cả ba service). Chỉ lộ ra channel đang giữ:
 
+**Sửa file** `analytics-service/src/broker/broker.service.ts`:
+
 ```edit file=analytics-service/src/broker/broker.service.ts
 <<<<<<< SEARCH
     return this.channel !== undefined;
@@ -492,6 +510,8 @@ Search-service **đã có** `isConsuming()` nên biên dịch được; test đ�
 >>>>>>> REPLACE
 ```
 
+**Sửa file** `search-service/src/broker/broker.service.ts`:
+
 ```edit file=search-service/src/broker/broker.service.ts
 <<<<<<< SEARCH
     return this.channel !== undefined;
@@ -514,6 +534,8 @@ Search-service **đã có** `isConsuming()` nên biên dịch được; test đ�
     await this.connect();
 >>>>>>> REPLACE
 ```
+
+**Sửa file** `notification-service/src/broker/broker.service.ts`:
 
 ```edit file=notification-service/src/broker/broker.service.ts
 <<<<<<< SEARCH
@@ -539,6 +561,8 @@ Search-service **đã có** `isConsuming()` nên biên dịch được; test đ�
 ```
 
 **2b. `isConsuming()` ở ba consumer.**
+
+**Sửa file** `analytics-service/src/consumer/analytics.consumer.ts`:
 
 ```edit file=analytics-service/src/consumer/analytics.consumer.ts
 <<<<<<< SEARCH
@@ -566,6 +590,8 @@ Search-service **đã có** `isConsuming()` nên biên dịch được; test đ�
 >>>>>>> REPLACE
 ```
 
+**Sửa file** `search-service/src/consumer/search.consumer.ts`:
+
 ```edit file=search-service/src/consumer/search.consumer.ts
 <<<<<<< SEARCH
     });
@@ -592,6 +618,8 @@ Search-service **đã có** `isConsuming()` nên biên dịch được; test đ�
   async beforeApplicationShutdown(): Promise<void> {
 >>>>>>> REPLACE
 ```
+
+**Sửa file** `notification-service/src/consumer/notification.consumer.ts`:
 
 ```edit file=notification-service/src/consumer/notification.consumer.ts
 <<<<<<< SEARCH
@@ -689,6 +717,8 @@ Spec dùng **lỗi thật**, không mock. Mỗi test dựng cả `AppModule` cha
 | `runChecks` (đơn vị) | rỗng = ok; ném = down; `onFailure` ném vẫn không sao; check không bao giờ settle = down sau timeout; chạy song song; không rò timer |
 
 Các helper (`closedPort`, `hangingServer`, `getJson`…) nằm ngay trong spec và **được copy theo từng service** (nếp của repo: service độc lập, không package test chung).
+
+**Tạo file** `src/health/health.spec.ts`:
 
 ```typescript file=src/health/health.spec.ts
 import { INestApplication, Logger } from '@nestjs/common';
@@ -1035,6 +1065,8 @@ npx jest src/health
 
 **2a. `health.ts` — phần lõi, không phụ thuộc Nest.**
 
+**Tạo file** `src/health/health.ts`:
+
 ```typescript file=src/health/health.ts
 /**
  * Generic readiness primitives. Self-contained on purpose (Node only) so the same file
@@ -1128,6 +1160,8 @@ Bốn câu hỏi cho các đoạn quan trọng:
 
 **2b. `health.controller.ts` — generic, giống hệt ở 6 service.**
 
+**Tạo file** `src/health/health.controller.ts`:
+
 ```typescript file=src/health/health.controller.ts
 import {
   Controller,
@@ -1188,6 +1222,8 @@ export class HealthController {
 | `redis` | `redis.ping()`, phải bằng `'PONG'` | Client `REDIS` dùng chung |
 | `rabbitmq` | `publisher.isConnected()` (= `channel !== undefined`) | Không gửi gì lên broker; `onClosed` của publisher đặt `channel = undefined` khi kết nối rớt |
 
+**Tạo file** `src/health/health.module.ts`:
+
 ```typescript file=src/health/health.module.ts
 import { Module } from '@nestjs/common';
 import Redis from 'ioredis';
@@ -1235,6 +1271,8 @@ export class HealthModule {}
 `PrismaService`, `REDIS`, `EventPublisher` đến từ các module `@Global()` của Phase 1–3 nên `HealthModule` không cần `imports`.
 
 **2d. Đăng ký vào `AppModule`.**
+
+**Sửa file** `src/app.module.ts`:
 
 ```edit file=src/app.module.ts
 <<<<<<< SEARCH
@@ -1314,6 +1352,8 @@ git add -A && git commit -qm "feat(chat-service): add live and ready health endp
 ### Bước 1 — Viết test trước (RED)
 
 **auth-service.** Một check `postgres` (`SELECT 1`). Test: khoẻ → 200; Prisma trỏ vào cổng đóng → 503; `live` vẫn 200 khi Postgres hỏng.
+
+**Tạo file** `auth-service/src/health/health.spec.ts`:
 
 ```typescript file=auth-service/src/health/health.spec.ts
 import { INestApplication, Logger } from '@nestjs/common';
@@ -1437,6 +1477,8 @@ describe('health endpoints (auth-service)', () => {
 
 - **Relay TCP** (`redisProxy()`): một proxy nhỏ đặt **giữa** gateway và Redis thật. Gateway cần Redis ngay lúc boot (`MessageSubscriberService` subscribe khi khởi động), nên không thể "khởi động không Redis". Cách làm: boot khoẻ qua relay, **sau đó** `kill()` (đóng mọi kết nối = Redis biến mất) hoặc `freeze()` (giữ kết nối nhưng ngừng chuyển dữ liệu = Redis **treo**).
 - `GET /health/ready on the gateway is answered by the gateway, not proxied`: đặt một upstream giả đếm request; gateway **không được** chuyển tiếp `/health/*` sang đó.
+
+**Tạo file** `gateway/src/health/health.spec.ts`:
 
 ```typescript file=gateway/src/health/health.spec.ts
 import { INestApplication, Logger } from '@nestjs/common';
@@ -1736,6 +1778,8 @@ npx jest src/health --forceExit
 
 `health.ts` và `health.controller.ts` là **bản sao nguyên văn** của Task 2 (đúng ý định "giống từng byte ở mọi service"):
 
+**Tạo file** `auth-service/src/health/health.ts`:
+
 ```typescript file=auth-service/src/health/health.ts
 /**
  * Generic readiness primitives. Self-contained on purpose (Node only) so the same file
@@ -1817,6 +1861,8 @@ export async function runChecks(
 }
 ```
 
+**Tạo file** `auth-service/src/health/health.controller.ts`:
+
 ```typescript file=auth-service/src/health/health.controller.ts
 import {
   Controller,
@@ -1863,6 +1909,8 @@ export class HealthController {
 
 `health.module.ts` của auth-service chỉ có một check:
 
+**Tạo file** `auth-service/src/health/health.module.ts`:
+
 ```typescript file=auth-service/src/health/health.module.ts
 import { Module } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
@@ -1891,6 +1939,8 @@ import { HealthController } from './health.controller';
 export class HealthModule {}
 ```
 
+**Sửa file** `auth-service/src/app.module.ts`:
+
 ```edit file=auth-service/src/app.module.ts
 <<<<<<< SEARCH
 import { ConfigModule } from '@nestjs/config';
@@ -1915,6 +1965,8 @@ export class AppModule {}
 ```
 
 Gateway:
+
+**Tạo file** `gateway/src/health/health.ts`:
 
 ```typescript file=gateway/src/health/health.ts
 /**
@@ -1997,6 +2049,8 @@ export async function runChecks(
 }
 ```
 
+**Tạo file** `gateway/src/health/health.controller.ts`:
+
 ```typescript file=gateway/src/health/health.controller.ts
 import {
   Controller,
@@ -2041,6 +2095,8 @@ export class HealthController {
 }
 ```
 
+**Tạo file** `gateway/src/health/health.module.ts`:
+
 ```typescript file=gateway/src/health/health.module.ts
 import { Module } from '@nestjs/common';
 import Redis from 'ioredis';
@@ -2070,6 +2126,8 @@ import { HealthController } from './health.controller';
 })
 export class HealthModule {}
 ```
+
+**Sửa file** `gateway/src/app.module.ts`:
 
 ```edit file=gateway/src/app.module.ts
 <<<<<<< SEARCH
@@ -2170,6 +2228,8 @@ Mỗi spec dựng `AppModule` thật (Postgres/ES + RabbitMQ thật) và có th�
 - mọi dependency hỏng: `/live` vẫn 200, body không chứa host/cổng/lỗi.
 
 Elasticsearch có `requestTimeout` 5000 ms trong client; timeout health (2000 ms) **ngắn hơn**, nên chính `runOne` giới hạn check — comment trong `health.module.ts` của search nói điều này.
+
+**Tạo file** `analytics-service/src/health/health.spec.ts`:
 
 ```typescript file=analytics-service/src/health/health.spec.ts
 import { INestApplication, Logger } from '@nestjs/common';
@@ -2391,6 +2451,8 @@ describe('health endpoints (analytics-service)', () => {
   });
 });
 ```
+
+**Tạo file** `search-service/src/health/health.spec.ts`:
 
 ```typescript file=search-service/src/health/health.spec.ts
 import { INestApplication, Logger } from '@nestjs/common';
@@ -2614,6 +2676,8 @@ npx jest src/health --forceExit
 
 **2a. Gom provider vào `ConsumerModule`.**
 
+**Tạo file** `analytics-service/src/consumer/consumer.module.ts`:
+
 ```typescript file=analytics-service/src/consumer/consumer.module.ts
 import { Module } from '@nestjs/common';
 import { AnalyticsRepository } from '../analytics/analytics.repository';
@@ -2629,6 +2693,8 @@ export class ConsumerModule {}
 ```
 
 Với search-service, `ConsumerModule` còn chứa luôn client Elasticsearch (`ES_CLIENT`) và `MessageIndex`, vì `HealthModule` cần `ES_CLIENT` để `ping()` và cần cùng instance `SearchConsumer`:
+
+**Tạo file** `search-service/src/consumer/consumer.module.ts`:
 
 ```typescript file=search-service/src/consumer/consumer.module.ts
 import { Module } from '@nestjs/common';
@@ -2677,6 +2743,8 @@ Bốn câu hỏi cho `ConsumerModule`:
 
 **2b. Đăng ký vào `AppModule`.** Các provider cũ rời khỏi `AppModule`, chỉ còn những thứ riêng của nó (guard, `InternalChatClient`, …):
 
+**Sửa file** `analytics-service/src/app.module.ts`:
+
 ```edit file=analytics-service/src/app.module.ts
 <<<<<<< SEARCH
 import { Module } from '@nestjs/common';
@@ -2711,6 +2779,8 @@ import { InternalSecretGuard } from './stats/internal-secret.guard';
 export class AppModule {}
 >>>>>>> REPLACE
 ```
+
+**Sửa file** `search-service/src/app.module.ts`:
 
 ```edit file=search-service/src/app.module.ts
 <<<<<<< SEARCH
@@ -2785,6 +2855,8 @@ export class AppModule {}
 ```
 
 **2c. Các file health.** Hai file generic (bản sao nguyên văn của Task 2) và module riêng:
+
+**Tạo file** `analytics-service/src/health/health.ts`:
 
 ```typescript file=analytics-service/src/health/health.ts
 /**
@@ -2867,6 +2939,8 @@ export async function runChecks(
 }
 ```
 
+**Tạo file** `analytics-service/src/health/health.controller.ts`:
+
 ```typescript file=analytics-service/src/health/health.controller.ts
 import {
   Controller,
@@ -2911,6 +2985,8 @@ export class HealthController {
 }
 ```
 
+**Tạo file** `analytics-service/src/health/health.module.ts`:
+
 ```typescript file=analytics-service/src/health/health.module.ts
 import { Module } from '@nestjs/common';
 import { AnalyticsConsumer } from '../consumer/analytics.consumer';
@@ -2947,6 +3023,8 @@ import { HealthController } from './health.controller';
 })
 export class HealthModule {}
 ```
+
+**Tạo file** `search-service/src/health/health.ts`:
 
 ```typescript file=search-service/src/health/health.ts
 /**
@@ -3029,6 +3107,8 @@ export async function runChecks(
 }
 ```
 
+**Tạo file** `search-service/src/health/health.controller.ts`:
+
 ```typescript file=search-service/src/health/health.controller.ts
 import {
   Controller,
@@ -3072,6 +3152,8 @@ export class HealthController {
   }
 }
 ```
+
+**Tạo file** `search-service/src/health/health.module.ts`:
 
 ```typescript file=search-service/src/health/health.module.ts
 import { Module } from '@nestjs/common';
@@ -3163,6 +3245,8 @@ git add -A && git commit -qm "feat(analytics-service,search-service): add live a
 
 **1a. Cấu hình `HEALTH_PORT`.** `config.spec.ts` thêm: mặc định `healthPort: 3050`, `HEALTH_PORT=4050` → 4050, và `0`, `-1`, `1.5`, `abc` bị từ chối với thông báo nhắc tên biến.
 
+**Sửa file** `notification-service/src/config.spec.ts`:
+
 ```edit file=notification-service/src/config.spec.ts
 <<<<<<< SEARCH
       processingTtlMs: 60000,
@@ -3234,6 +3318,8 @@ npx jest src/config.spec
 
 - `the only HTTP surface is /health`: `GET /` và `GET /rooms` phải `404` — service **không có API nghiệp vụ**.
 - `graceful shutdown with the HTTP listener still finishes the in-flight message`: thêm HTTP **không được** làm hỏng chuỗi shutdown đã có từ Phase 6 (chờ handler dở, ack, rồi mới đóng).
+
+**Tạo file** `notification-service/src/health/health.spec.ts`:
 
 ```typescript file=notification-service/src/health/health.spec.ts
 import { INestApplication, Logger } from '@nestjs/common';
@@ -3602,6 +3688,8 @@ npx jest src/health --forceExit
 
 **2a. Cài `@nestjs/platform-express`.** `NestFactory.create` cần một *HTTP adapter*; Nest mặc định dùng Express qua gói này. Các service khác đã có nó, notification-service thì chưa vì từ Phase 6 nó chỉ là một worker. `package.json` bên dưới có **mọi phiên bản ghim chính xác** theo lockfile:
 
+**Ghi đè file** `notification-service/package.json`:
+
 ```json file=notification-service/package.json
 {
   "name": "realtime-chat-notification-service",
@@ -3645,6 +3733,8 @@ npm ls @nestjs/platform-express
 
 **2b. Cấu hình `healthPort`.**
 
+**Sửa file** `notification-service/src/config.ts`:
+
 ```edit file=notification-service/src/config.ts
 <<<<<<< SEARCH
   /** How long `done`/`rejected` idempotency marks are kept (s). */
@@ -3685,6 +3775,8 @@ npx jest src/config.spec
 
 **2c. `ConsumerModule` và `AppModule`.** Cùng lý do như Task 4: `HealthModule` phải inject đúng **một** `NotificationConsumer`. Module này gom `BrokerService`, `IdempotencyService`, `WebhookClient`, `NotificationConsumer`:
 
+**Tạo file** `notification-service/src/consumer/consumer.module.ts`:
+
 ```typescript file=notification-service/src/consumer/consumer.module.ts
 import { Module } from '@nestjs/common';
 import { BrokerService } from '../broker/broker.service';
@@ -3701,6 +3793,8 @@ export class ConsumerModule {}
 ```
 
 `AppModule` không còn `providers` và **không khai báo controller nghiệp vụ nào**; bề mặt HTTP duy nhất là `/health/*` (test `the only HTTP surface is /health` khoá điều này):
+
+**Sửa file** `notification-service/src/app.module.ts`:
 
 ```edit file=notification-service/src/app.module.ts
 <<<<<<< SEARCH
@@ -3733,6 +3827,8 @@ export class AppModule {}
 ```
 
 **2d. Các file health.**
+
+**Tạo file** `notification-service/src/health/health.ts`:
 
 ```typescript file=notification-service/src/health/health.ts
 /**
@@ -3815,6 +3911,8 @@ export async function runChecks(
 }
 ```
 
+**Tạo file** `notification-service/src/health/health.controller.ts`:
+
 ```typescript file=notification-service/src/health/health.controller.ts
 import {
   Controller,
@@ -3859,6 +3957,8 @@ export class HealthController {
 }
 ```
 
+**Tạo file** `notification-service/src/health/health.module.ts`:
+
 ```typescript file=notification-service/src/health/health.module.ts
 import { Module } from '@nestjs/common';
 import Redis from 'ioredis';
@@ -3901,6 +4001,8 @@ export class HealthModule {}
 Check `redis` (`PING`) vì Redis là **kho idempotency** của Phase 6: thiếu nó thì service không xử lý được message; check `rabbitmq` là `consumer.isConsuming()`.
 
 **2e. `main.ts` — từ "application context" sang "HTTP app".**
+
+**Sửa file** `notification-service/src/main.ts`:
 
 ```edit file=notification-service/src/main.ts
 <<<<<<< SEARCH
@@ -4000,6 +4102,8 @@ Hệ quả thực tế: SIGTERM không bao giờ xong; orchestrator phải SIGKI
 
 **1a. Helper lỗi mạng thật.** `closedPort()` mở server cổng 0, lấy số cổng, đóng lại ⇒ một cổng chắc chắn không ai nghe. `hangingServer()` nhận kết nối và **không bao giờ trả lời** (Redis treo). `tcpRelay()` là một proxy TCP đặt trước Redis thật: ta khởi động app **khoẻ** qua relay rồi `kill()` (đóng mọi kết nối và ngừng nghe = Redis biến mất) hoặc `freeze()` (nuốt dữ liệu hai chiều nhưng giữ kết nối = Redis treo). Vì sao không mock? Lỗi này nằm ở **hành vi của ioredis với socket thật** (offline queue, trạng thái `reconnecting`); mock client không bao giờ tái hiện được.
 
+**Tạo file** `test/tcp-faults.ts`:
+
 ```typescript file=test/tcp-faults.ts
 import { AddressInfo, createConnection, createServer, Server, Socket } from 'net';
 
@@ -4068,6 +4172,8 @@ export async function tcpRelay(targetHost: string, targetPort: number): Promise<
   };
 }
 ```
+
+**Tạo file** `notification-service/test/tcp-faults.ts`:
 
 ```typescript file=notification-service/test/tcp-faults.ts
 import { AddressInfo, createConnection, createServer, Server, Socket } from 'net';
@@ -4139,6 +4245,8 @@ export async function tcpRelay(targetHost: string, targetPort: number): Promise<
 ```
 
 **1b. Spec: shutdown phải có giới hạn.** Bốn ca: Redis không với tới được ngay từ đầu (cổng đóng); Redis mất sau khi boot (relay bị giết); Redis treo ngay từ đầu; Redis treo sau khi boot (relay bị đóng băng). Mỗi ca khẳng định `moduleRef.close()` xong trong < 3000 ms, client về `status === 'end'`, và **không còn cố reconnect** nền (`expectNoReconnect`).
+
+**Sửa file** `src/redis/redis.module.spec.ts`:
 
 ```edit file=src/redis/redis.module.spec.ts
 <<<<<<< SEARCH
@@ -4263,6 +4371,8 @@ describe('RedisModule', () => {
 });
 >>>>>>> REPLACE
 ```
+
+**Tạo file** `notification-service/src/redis/redis.module.spec.ts`:
 
 ```typescript file=notification-service/src/redis/redis.module.spec.ts
 import { Test } from '@nestjs/testing';
@@ -4391,6 +4501,8 @@ npx jest src/redis --forceExit
 
 ### Bước 2 — Viết `closeRedis` (GREEN)
 
+**Tạo file** `src/redis/close-redis.ts`:
+
 ```typescript file=src/redis/close-redis.ts
 import Redis from 'ioredis';
 
@@ -4428,6 +4540,8 @@ export async function closeRedis(client: Redis, timeoutMs = REDIS_QUIT_TIMEOUT_M
   if (!closed) client.disconnect();
 }
 ```
+
+**Tạo file** `notification-service/src/redis/close-redis.ts`:
 
 ```typescript file=notification-service/src/redis/close-redis.ts
 import Redis from 'ioredis';
@@ -4478,6 +4592,8 @@ export async function closeRedis(client: Redis, timeoutMs = REDIS_QUIT_TIMEOUT_M
 
 Cả hai `RedisModule` giờ chỉ gọi `closeRedis`:
 
+**Sửa file** `src/redis/redis.module.ts`:
+
 ```edit file=src/redis/redis.module.ts
 <<<<<<< SEARCH
 import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
@@ -4513,6 +4629,8 @@ import { REDIS } from './redis.constants';
 }
 >>>>>>> REPLACE
 ```
+
+**Sửa file** `notification-service/src/redis/redis.module.ts`:
 
 ```edit file=notification-service/src/redis/redis.module.ts
 <<<<<<< SEARCH
@@ -4612,6 +4730,8 @@ Vì sao **bỏ `UNSUBSCRIBE`** ở subscriber: trên một Redis *treo*, `UNSUBS
 
 **1a. Helper** `gateway/test/tcp-faults.ts` — bản sao của helper ở Task 6 (nếp "copy theo từng package"):
 
+**Tạo file** `gateway/test/tcp-faults.ts`:
+
 ```typescript file=gateway/test/tcp-faults.ts
 import { AddressInfo, createConnection, createServer, Server, Socket } from 'net';
 
@@ -4682,6 +4802,8 @@ export async function tcpRelay(targetHost: string, targetPort: number): Promise<
 ```
 
 **1b. `redis.module.spec.ts`** — cùng bốn ca bounded-shutdown như chat-service, cho client chung của gateway:
+
+**Sửa file** `gateway/src/redis/redis.module.spec.ts`:
 
 ```edit file=gateway/src/redis/redis.module.spec.ts
 <<<<<<< SEARCH
@@ -4809,6 +4931,8 @@ describe('RedisModule', () => {
 
 **1c. `redis-shutdown.spec.ts`** — spec quan trọng nhất của gateway: dựng **cả gateway** giống `main.ts` (Socket.IO Redis adapter với `pub/sub` riêng, subscriber, client chung) **sau một relay TCP**, để Redis hỏng *sau khi* boot. Khẳng định: Redis khoẻ → đóng < 1 s; relay bị giết → < 3 s; relay bị đóng băng → < 7 s (mỗi bước đóng bị chặn ở 2000 ms, có ba bước tuần tự ⇒ trần 6 s + dư).
 
+**Tạo file** `gateway/src/redis/redis-shutdown.spec.ts`:
+
 ```typescript file=gateway/src/redis/redis-shutdown.spec.ts
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -4883,6 +5007,8 @@ npx jest src/redis --forceExit
 
 **2a. `closeRedis` cho gateway** (bản sao nguyên văn):
 
+**Tạo file** `gateway/src/redis/close-redis.ts`:
+
 ```typescript file=gateway/src/redis/close-redis.ts
 import Redis from 'ioredis';
 
@@ -4923,6 +5049,8 @@ export async function closeRedis(client: Redis, timeoutMs = REDIS_QUIT_TIMEOUT_M
 
 **2b. Client chung.**
 
+**Sửa file** `gateway/src/redis/redis.module.ts`:
+
 ```edit file=gateway/src/redis/redis.module.ts
 <<<<<<< SEARCH
 import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
@@ -4959,6 +5087,8 @@ import { REDIS } from './redis.constants';
 ```
 
 **2c. Subscriber** — chỉ `closeRedis`, không `unsubscribe`:
+
+**Sửa file** `gateway/src/realtime/message-subscriber.service.ts`:
 
 ```edit file=gateway/src/realtime/message-subscriber.service.ts
 <<<<<<< SEARCH
@@ -4998,6 +5128,8 @@ const CHANNEL = 'chat:message:new';
 ```
 
 **2d. Adapter Socket.IO — và một chi tiết tinh vi.**
+
+**Sửa file** `gateway/src/redis/redis-io.adapter.ts`:
 
 ```edit file=gateway/src/redis/redis-io.adapter.ts
 <<<<<<< SEARCH
@@ -5121,6 +5253,8 @@ SIGTERM
 
 Ca mới trong `redis-shutdown.spec.ts` (Redis **thật** sau relay): cấp ticket, mở socket thật tới gateway, chờ `presence.isOnline(userId)` thành `true` (để chắc chắn socket đã đăng ký presence), **rồi** `relay.freeze()` (Redis treo) và khẳng định đóng trong < 7000 ms.
 
+**Sửa file** `gateway/src/redis/redis-shutdown.spec.ts`:
+
 ```edit file=gateway/src/redis/redis-shutdown.spec.ts
 <<<<<<< SEARCH
 import { REDIS } from './redis.constants';
@@ -5191,6 +5325,8 @@ npx jest src/redis/redis-shutdown -t "presence cleanup" --forceExit
 **Vì sao đỏ.** `onModuleDestroy` chờ `handleDisconnect` của socket đang kết nối; mỗi `handleDisconnect` ghi presence vào Redis đang đóng băng ⇒ không bao giờ xong ⇒ test hết 20 giây.
 
 ### Bước 2 — Sửa (GREEN)
+
+**Sửa file** `gateway/src/realtime/events.gateway.ts`:
 
 ```edit file=gateway/src/realtime/events.gateway.ts
 <<<<<<< SEARCH
@@ -5308,6 +5444,8 @@ echo "audit ok: all six main.ts call enableShutdownHooks(); no ShutdownService"
 
 Analytics (gate đặt trong `recordMessageCreated` của repository, DB Postgres thật):
 
+**Sửa file** `analytics-service/src/consumer/analytics.lifecycle.spec.ts`:
+
 ```edit file=analytics-service/src/consumer/analytics.lifecycle.spec.ts
 <<<<<<< SEARCH
 import { cleanDatabase } from '../../test/db-cleanup';
@@ -5372,6 +5510,8 @@ describe('analytics-service lifecycle', () => {
 ```
 
 Search (gate đặt trong `indexMessage` của `MessageIndex` của chính app, Elasticsearch thật):
+
+**Sửa file** `search-service/src/consumer/search.lifecycle.spec.ts`:
 
 ```edit file=search-service/src/consumer/search.lifecycle.spec.ts
 <<<<<<< SEARCH
@@ -5454,6 +5594,8 @@ npx jest src/consumer/search.lifecycle
 
 Tạm bỏ đúng dòng khiến shutdown **chờ handler dở** trong `beforeApplicationShutdown` của analytics, rồi chạy lại test: nó **phải đỏ**.
 
+**Sửa file** `analytics-service/src/consumer/analytics.consumer.ts`:
+
 ```edit file=analytics-service/src/consumer/analytics.consumer.ts
 <<<<<<< SEARCH
     await Promise.allSettled([...this.inflight]);
@@ -5520,6 +5662,8 @@ git add -A && git commit -qm "test: pin graceful shutdown of the analytics and s
 
 **1a. Công cụ quan sát đúng điều kiện ioredis dùng.** ioredis in dòng cảnh báo **đúng khi** một `'error'` được phát ra mà client không có listener `'error'` nào (`silentEmit('error')`). Ta không thể dùng spy `console.error` vì trong sandbox của Jest lỗi socket đến từ một *realm* khác của Node nên điều kiện `error instanceof Error` của ioredis là `false` và nó không in gì — spy sẽ luôn xanh giả. Vì vậy `watchRedisErrors(client)` **chặn `silentEmit`** và ghi lại lỗi nào có listener xử lý (`handled`), lỗi nào không (`unhandled`):
 
+**Tạo file** `test/redis-errors.ts`:
+
 ```typescript file=test/redis-errors.ts
 import Redis from 'ioredis';
 
@@ -5546,6 +5690,8 @@ export function watchRedisErrors(client: Redis): { handled: string[]; unhandled:
 }
 ```
 
+**Tạo file** `gateway/test/redis-errors.ts`:
+
 ```typescript file=gateway/test/redis-errors.ts
 import Redis from 'ioredis';
 
@@ -5571,6 +5717,8 @@ export function watchRedisErrors(client: Redis): { handled: string[]; unhandled:
   return seen;
 }
 ```
+
+**Tạo file** `notification-service/test/redis-errors.ts`:
 
 ```typescript file=notification-service/test/redis-errors.ts
 import Redis from 'ioredis';
@@ -5600,6 +5748,8 @@ export function watchRedisErrors(client: Redis): { handled: string[]; unhandled:
 
 **1b. Test đơn vị của bộ giới hạn tần suất** (dùng fake timer, không sleep thật):
 
+**Tạo file** `src/redis/redis-error-log.spec.ts`:
+
 ```typescript file=src/redis/redis-error-log.spec.ts
 import { rateLimitedWarn } from './redis-error-log';
 
@@ -5627,6 +5777,8 @@ describe('rateLimitedWarn', () => {
 });
 ```
 
+**Tạo file** `gateway/src/redis/redis-error-log.spec.ts`:
+
 ```typescript file=gateway/src/redis/redis-error-log.spec.ts
 import { rateLimitedWarn } from './redis-error-log';
 
@@ -5653,6 +5805,8 @@ describe('rateLimitedWarn', () => {
   });
 });
 ```
+
+**Tạo file** `notification-service/src/redis/redis-error-log.spec.ts`:
 
 ```typescript file=notification-service/src/redis/redis-error-log.spec.ts
 import { rateLimitedWarn } from './redis-error-log';
@@ -5682,6 +5836,8 @@ describe('rateLimitedWarn', () => {
 ```
 
 **1c. Test tích hợp: client trỏ vào cổng đóng.** Mỗi `redis.module.spec.ts` thêm ca: Redis không với tới được ⇒ chờ ≥ 3 lỗi ⇒ `errors.unhandled` phải rỗng và chỉ có **đúng một** dòng warn `ECONNREFUSED`, một dòng, không stack.
+
+**Sửa file** `src/redis/redis.module.spec.ts`:
 
 ```edit file=src/redis/redis.module.spec.ts
 <<<<<<< SEARCH
@@ -5741,6 +5897,8 @@ describe('RedisModule', () => {
 >>>>>>> REPLACE
 ```
 
+**Sửa file** `gateway/src/redis/redis.module.spec.ts`:
+
 ```edit file=gateway/src/redis/redis.module.spec.ts
 <<<<<<< SEARCH
 import { Test } from '@nestjs/testing';
@@ -5798,6 +5956,8 @@ describe('RedisModule', () => {
       await new Promise((r) => setTimeout(r, 300)); // a few reconnect attempts
 >>>>>>> REPLACE
 ```
+
+**Sửa file** `notification-service/src/redis/redis.module.spec.ts`:
 
 ```edit file=notification-service/src/redis/redis.module.spec.ts
 <<<<<<< SEARCH
@@ -5859,6 +6019,8 @@ function redisModule(redisUrl: string) {
 ```
 
 Riêng gateway thêm hai ca cho kết nối `duplicate()`: bản của **subscriber** và `pub`/`sub` của **adapter** (khẳng định cả việc lệnh `SUBSCRIBE` bị reject — "max retries per request" — được log đúng một lần dù có nhiều lệnh bị reject cùng message):
+
+**Sửa file** `gateway/src/realtime/message-subscriber.service.spec.ts`:
 
 ```edit file=gateway/src/realtime/message-subscriber.service.spec.ts
 <<<<<<< SEARCH
@@ -5926,6 +6088,8 @@ describe('MessageSubscriberService with Redis unreachable', () => {
 });
 >>>>>>> REPLACE
 ```
+
+**Sửa file** `gateway/src/redis/redis-io.adapter.spec.ts`:
 
 ```edit file=gateway/src/redis/redis-io.adapter.spec.ts
 <<<<<<< SEARCH
@@ -6019,6 +6183,8 @@ npx jest src/redis --forceExit
 
 **2a. Bộ giới hạn tần suất và hàm gắn listener** (giống hệt ở ba service):
 
+**Tạo file** `src/redis/redis-error-log.ts`:
+
 ```typescript file=src/redis/redis-error-log.ts
 import Redis from 'ioredis';
 
@@ -6060,6 +6226,8 @@ export function logRedisErrors(
 }
 ```
 
+**Tạo file** `gateway/src/redis/redis-error-log.ts`:
+
 ```typescript file=gateway/src/redis/redis-error-log.ts
 import Redis from 'ioredis';
 
@@ -6100,6 +6268,8 @@ export function logRedisErrors(
   return client;
 }
 ```
+
+**Tạo file** `notification-service/src/redis/redis-error-log.ts`:
 
 ```typescript file=notification-service/src/redis/redis-error-log.ts
 import Redis from 'ioredis';
@@ -6150,6 +6320,8 @@ export function logRedisErrors(
 
 **2b. Gắn vào mọi client.** `RedisModule` của ba service:
 
+**Sửa file** `src/redis/redis.module.ts`:
+
 ```edit file=src/redis/redis.module.ts
 <<<<<<< SEARCH
 import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
@@ -6192,6 +6364,8 @@ import { REDIS } from './redis.constants';
   exports: [REDIS],
 >>>>>>> REPLACE
 ```
+
+**Sửa file** `gateway/src/redis/redis.module.ts`:
 
 ```edit file=gateway/src/redis/redis.module.ts
 <<<<<<< SEARCH
@@ -6236,6 +6410,8 @@ import { REDIS } from './redis.constants';
 >>>>>>> REPLACE
 ```
 
+**Sửa file** `notification-service/src/redis/redis.module.ts`:
+
 ```edit file=notification-service/src/redis/redis.module.ts
 <<<<<<< SEARCH
 import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
@@ -6277,6 +6453,8 @@ export const REDIS = Symbol('REDIS');
 
 Gateway có thêm hai nơi tạo `duplicate()` — vì **`duplicate()` không chép listener**, mỗi bản phải tự gắn:
 
+**Sửa file** `gateway/src/realtime/message-subscriber.service.ts`:
+
 ```edit file=gateway/src/realtime/message-subscriber.service.ts
 <<<<<<< SEARCH
 import Redis from 'ioredis';
@@ -6314,6 +6492,8 @@ const CHANNEL = 'chat:message:new';
   async onModuleInit(): Promise<void> {
 >>>>>>> REPLACE
 ```
+
+**Sửa file** `gateway/src/redis/redis-io.adapter.ts`:
 
 ```edit file=gateway/src/redis/redis-io.adapter.ts
 <<<<<<< SEARCH
@@ -6500,6 +6680,8 @@ exit 1
 
 ### Bước 2 — Sửa (GREEN)
 
+**Sửa file** `analytics-service/src/main.ts`:
+
 ```edit file=analytics-service/src/main.ts
 <<<<<<< SEARCH
   const app = await NestFactory.create(AppModule);
@@ -6567,6 +6749,8 @@ git add -A && git commit -qm "fix(analytics-service): default PORT to 3030"
 > **Smoke test cần Docker** (để dừng/bật container) và Elasticsearch thật, nên nó **không chạy trong bước replay tự động** của plan này (máy replay không có Docker). Bạn chạy nó bằng tay ở cuối task; replay chỉ kiểm cú pháp bash và hai đường từ chối của bước pre-flight.
 
 ### Bước 1 — Script (dạng cuối cùng)
+
+**Tạo file** `scripts/smoke-phase9.sh`:
 
 ```bash file=scripts/smoke-phase9.sh exec
 #!/usr/bin/env bash

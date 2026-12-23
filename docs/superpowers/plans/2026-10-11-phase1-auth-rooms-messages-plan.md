@@ -224,6 +224,8 @@ Không có — đây là phase đầu tiên. `npm install` được chạy ở T
 
 ### Bước 1 — `.gitignore`
 
+**Tạo file** `.gitignore`:
+
 ```text file=.gitignore
 .claude/worktrees/
 node_modules/
@@ -238,6 +240,8 @@ dist/
 - Dòng `.claude/worktrees/` là metadata thư mục worktree của công cụ Claude Code; nó được thêm vào `.gitignore` ở commit cuối phase (`a660c60`, "ignore worktree metadata"). Nó vô hại nếu bạn không dùng công cụ đó, nhưng giữ lại để cây file khớp đúng commit cuối phase.
 
 ### Bước 2 — `package.json` với phiên bản **ghim chính xác**
+
+**Tạo file** `package.json`:
 
 ```json file=package.json
 {
@@ -301,6 +305,8 @@ dist/
 
 ### Bước 3 — Cấu hình TypeScript và Nest CLI
 
+**Tạo file** `tsconfig.json`:
+
 ```json file=tsconfig.json
 {
   "compilerOptions": {
@@ -329,6 +335,8 @@ dist/
 - `strictNullChecks` + `noImplicitAny` bật để bắt lỗi `null`/`any` sớm, nhưng **không** bật toàn bộ `strict` (giữ lại sự thoải mái cho phase học).
 - `incremental: true` sinh file `*.tsbuildinfo` (đã được bỏ qua khi so sánh).
 
+**Tạo file** `tsconfig.build.json`:
+
 ```json file=tsconfig.build.json
 {
   "extends": "./tsconfig.json",
@@ -337,6 +345,8 @@ dist/
 ```
 
 `tsconfig.build.json` dùng cho `nest build`: **loại** `*spec.ts` và thư mục `test/` ra khỏi bản chạy thật (test không thuộc sản phẩm), trong khi `tsconfig.json` gốc vẫn kiểm cả test khi `tsc --noEmit`.
+
+**Tạo file** `nest-cli.json`:
 
 ```json file=nest-cli.json
 {
@@ -348,6 +358,8 @@ dist/
 
 ### Bước 4 — App rỗng và điểm khởi động
 
+**Tạo file** `src/app.module.ts`:
+
 ```typescript file=src/app.module.ts
 import { Module } from '@nestjs/common';
 
@@ -356,6 +368,8 @@ import { Module } from '@nestjs/common';
 })
 export class AppModule {}
 ```
+
+**Tạo file** `src/main.ts`:
 
 ```typescript file=src/main.ts
 import { NestFactory } from '@nestjs/core';
@@ -398,6 +412,8 @@ git add -A && git commit -qm "chore: scaffold NestJS project"
 **Hợp đồng tạo ra:** biến môi trường `DATABASE_URL` (Prisma đọc), 5 model `User`, `RefreshToken`, `Room`, `RoomMember`, `Message`; Prisma Client đã sinh trong `node_modules/@prisma/client`.
 
 ### Bước 1 — `docker-compose.yml` (đường Docker)
+
+**Tạo file** `docker-compose.yml`:
 
 ```yaml file=docker-compose.yml
 version: "3.8"
@@ -447,11 +463,15 @@ Trên đường native (Task này), file này chỉ nằm đó — ta dùng hai 
 
 `.env` và `.env.test` bị git bỏ qua, nên giá trị phải nằm trong plan để bạn tạo lại.
 
+**Tạo file** `.env`:
+
 ```text file=.env
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/chat_dev"
 JWT_SECRET="dev-secret-change-me"
 PORT=3000
 ```
+
+**Tạo file** `.env.test`:
 
 ```text file=.env.test
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/chat_test"
@@ -463,6 +483,8 @@ JWT_SECRET="test-secret"
 `JWT_SECRET` ở `.env.test` được `test/jest.env.ts` nạp (Task 3) để test ký/kiểm JWT mà không cần `.env` dev.
 
 ### Bước 3 — Prisma schema
+
+**Tạo file** `prisma/schema.prisma`:
 
 ```prisma file=prisma/schema.prisma
 generator client {
@@ -547,6 +569,8 @@ model Message {
 ### Bước 4 — Migration viết thẳng thành file
 
 Bình thường bạn chạy `npx prisma migrate dev --name init` và Prisma **sinh** thư mục `prisma/migrations/<giờ>_init/`. Tên thư mục chứa giờ nên mỗi người một khác; để plan tái lập được, ta **viết sẵn file với tên cố định** và chỉ chạy `migrate deploy` (áp dụng migration có sẵn, không tạo mới). SQL dưới đây chính là thứ Prisma sinh ra từ schema ở trên.
+
+**Tạo file** `prisma/migrations/20261010174958_init/migration.sql`:
 
 ```sql file=prisma/migrations/20261010174958_init/migration.sql
 -- CreateTable
@@ -677,6 +701,8 @@ git add -A && git commit -qm "feat: add Postgres dev/test containers and Prisma 
 
 ### Bước 1 — Cấu hình Jest và nạp `.env.test`
 
+**Tạo file** `jest.config.js`:
+
 ```javascript file=jest.config.js
 module.exports = {
   preset: 'ts-jest',
@@ -693,6 +719,8 @@ module.exports = {
 - `setupFiles` — chạy **trước** khi bất kỳ file test nào import module. Quan trọng vì `PrismaClient` đọc `DATABASE_URL` ngay khi được tạo.
 - `testTimeout: 15000` — mặc định của Jest là 5 giây; test chạm DB thật + `bcrypt` (cố ý chậm) cần dư dả hơn.
 
+**Tạo file** `test/jest.env.ts`:
+
 ```typescript file=test/jest.env.ts
 import { config } from 'dotenv';
 import { resolve } from 'path';
@@ -701,6 +729,8 @@ config({ path: resolve(__dirname, '../.env.test') });
 ```
 
 Nạp `.env.test` bằng `dotenv` để `DATABASE_URL` trỏ `chat_test` và `JWT_SECRET` có giá trị trong test.
+
+**Tạo file** `test/db-cleanup.ts`:
 
 ```typescript file=test/db-cleanup.ts
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -721,6 +751,8 @@ export async function cleanDatabase(prisma: PrismaService): Promise<void> {
 ### Bước 2 — Test "sanity" tạm thời (RED)
 
 Test này không phải test nghiệp vụ; nó chỉ chứng minh **hạ tầng nối đúng chỗ**. Quan trọng nhất là nó khẳng định database đang kết nối là `chat_test`:
+
+**Tạo file** `src/prisma/prisma.sanity.spec.ts`:
 
 ```typescript file=src/prisma/prisma.sanity.spec.ts
 import { PrismaService } from './prisma.service';
@@ -744,6 +776,8 @@ npx jest src/prisma
 
 ### Bước 3 — Viết `PrismaService`, `PrismaModule` và nối vào `AppModule` (GREEN)
 
+**Tạo file** `src/prisma/prisma.service.ts`:
+
 ```typescript file=src/prisma/prisma.service.ts
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
@@ -765,6 +799,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 3. *Vì sao chọn cách này:* kế thừa (thay vì bọc) để không phải viết lại từng phương thức; vòng đời `onModuleInit`/`onModuleDestroy` mở/đóng kết nối đúng lúc app khởi động/tắt — nhờ vậy Jest không bị treo vì kết nối còn mở.
 4. *Hoạt động thế nào:* Nest gọi `onModuleInit` khi module được khởi tạo (`$connect`), `onModuleDestroy` khi app đóng (`$disconnect`).
 
+**Tạo file** `src/prisma/prisma.module.ts`:
+
 ```typescript file=src/prisma/prisma.module.ts
 import { Global, Module } from '@nestjs/common';
 import { PrismaService } from './prisma.service';
@@ -778,6 +814,8 @@ export class PrismaModule {}
 ```
 
 `@Global()` làm `PrismaService` dùng được ở **mọi module mà không phải `imports: [PrismaModule]`** lại — `AuthModule`, `RoomsModule` chỉ cần tiêm.
+
+**Sửa file** `src/app.module.ts`:
 
 ```edit file=src/app.module.ts
 <<<<<<< SEARCH
@@ -836,6 +874,8 @@ git add -A && git commit -qm "feat: wire PrismaService and Jest to the Postgres 
 
 ### Bước 1 — DTO
 
+**Tạo file** `src/auth/dto/register.dto.ts`:
+
 ```typescript file=src/auth/dto/register.dto.ts
 import { IsEmail, IsString, MinLength } from 'class-validator';
 
@@ -852,6 +892,8 @@ export class RegisterDto {
 }
 ```
 
+**Tạo file** `src/auth/dto/login.dto.ts`:
+
 ```typescript file=src/auth/dto/login.dto.ts
 import { IsEmail, IsString } from 'class-validator';
 
@@ -863,6 +905,8 @@ export class LoginDto {
   password!: string;
 }
 ```
+
+**Tạo file** `src/auth/dto/refresh.dto.ts`:
 
 ```typescript file=src/auth/dto/refresh.dto.ts
 import { IsString } from 'class-validator';
@@ -879,6 +923,8 @@ export class RefreshDto {
 4. *Hoạt động thế nào:* dấu `!` sau tên field (`email!: string`) báo TypeScript "field này chắc chắn có giá trị" vì `ValidationPipe` gán và kiểm tra trước khi service chạy.
 
 ### Bước 2 — `AuthModule` chỉ với `JwtModule`
+
+**Tạo file** `src/auth/auth.module.ts`:
 
 ```typescript file=src/auth/auth.module.ts
 import { Module } from '@nestjs/common';
@@ -906,6 +952,8 @@ export class AuthModule {}
 - Ở commit gốc, `AuthModule` khai báo `providers: [AuthService]` ngay cả khi `AuthService` **chưa tồn tại**, nên dự án không biên dịch được cho đến Task 5. Plan này tránh điều đó: module chỉ có `JwtModule` bây giờ, và Task 5 thêm `AuthService` vào đúng lúc nó ra đời — nhờ vậy **mọi task đều kết thúc ở trạng thái xanh**.
 
 ### Bước 3 — Nối vào `AppModule`
+
+**Sửa file** `src/app.module.ts`:
 
 ```edit file=src/app.module.ts
 <<<<<<< SEARCH
@@ -954,6 +1002,8 @@ git add -A && git commit -qm "feat: add auth DTOs and JwtModule config"
 ### Bước 1 — Viết test trước (RED)
 
 Spec dựng một **module Nest thật** chỉ gồm những gì cần: `ConfigModule`, `JwtModule` (ký bằng `JWT_SECRET` nạp từ `.env.test`), `AuthService` và `PrismaService` thật. Không mock gì cả; `beforeEach` gọi `cleanDatabase` để mỗi case bắt đầu từ DB trống.
+
+**Tạo file** `src/auth/auth.service.spec.ts`:
 
 ```typescript file=src/auth/auth.service.spec.ts
 import { Test } from '@nestjs/testing';
@@ -1035,6 +1085,8 @@ npx jest src/auth
 
 ### Bước 2 — Viết `AuthService.register` và `issueTokens` (GREEN)
 
+**Tạo file** `src/auth/auth.service.ts`:
+
 ```typescript file=src/auth/auth.service.ts
 import { ConflictException, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -1106,6 +1158,8 @@ export class AuthService {
 
 Giờ đăng ký `AuthService` vào module:
 
+**Sửa file** `src/auth/auth.module.ts`:
+
 ```edit file=src/auth/auth.module.ts
 <<<<<<< SEARCH
 import { JwtModule } from '@nestjs/jwt';
@@ -1149,6 +1203,8 @@ git add -A && git commit -qm "feat: add AuthService.register with password hashi
 ### Bước 1 — Test trước (RED)
 
 Ba case: đúng thông tin → có token; email lạ → 401; sai mật khẩu → 401. `beforeEach` bên trong `describe('login')` đăng ký sẵn user `carol` (chạy **sau** `cleanDatabase` của `beforeEach` ngoài).
+
+**Sửa file** `src/auth/auth.service.spec.ts`:
 
 ```edit file=src/auth/auth.service.spec.ts
 <<<<<<< SEARCH
@@ -1220,6 +1276,8 @@ npx jest src/auth
 Đỏ vì `AuthService` chưa có `login` (lỗi biên dịch TypeScript do `ts-jest` báo).
 
 ### Bước 2 — Viết `login` (GREEN)
+
+**Sửa file** `src/auth/auth.service.ts`:
 
 ```edit file=src/auth/auth.service.ts
 <<<<<<< SEARCH
@@ -1302,6 +1360,8 @@ git add -A && git commit -qm "feat: add AuthService.login"
 
 Test thêm `import { createHash } from 'crypto'` để tự tính hash và tra thẳng DB: token cũ phải có `revokedAt` khác null, token mới `revokedAt` là null và **khác** token cũ.
 
+**Sửa file** `src/auth/auth.service.spec.ts`:
+
 ```edit file=src/auth/auth.service.spec.ts
 <<<<<<< SEARCH
 import { AuthService } from './auth.service';
@@ -1362,6 +1422,8 @@ npx jest src/auth
 
 ### Bước 2 — Viết `refresh` bản đầu (GREEN)
 
+**Sửa file** `src/auth/auth.service.ts`:
+
 ```edit file=src/auth/auth.service.ts
 <<<<<<< SEARCH
 
@@ -1412,6 +1474,8 @@ git add -A && git commit -qm "feat: add AuthService.refresh happy-path rotation"
 
 **File:** Sửa `src/auth/auth.service.spec.ts`.
 
+**Sửa file** `src/auth/auth.service.spec.ts`:
+
 ```edit file=src/auth/auth.service.spec.ts
 <<<<<<< SEARCH
       const newRow = await prisma.refreshToken.findUnique({ where: { tokenHash: newHash } });
@@ -1455,6 +1519,8 @@ git add -A && git commit -qm "test: pin AuthService.refresh invalid-token error 
 ### Bước 1 — Test trước (RED)
 
 Test dựng đúng kịch bản tấn công ở mục 1.1: user Erin có **hai phiên** A và B (đăng ký rồi đăng nhập lại). Xoay phiên A một lần ⇒ token A gốc đã bị thu hồi. Dùng lại token A gốc ⇒ phải bị phát hiện. Rồi **điểm mấu chốt**: phiên B — chưa từng bị dùng lại — cũng phải chết.
+
+**Sửa file** `src/auth/auth.service.spec.ts`:
 
 ```edit file=src/auth/auth.service.spec.ts
 <<<<<<< SEARCH
@@ -1505,6 +1571,8 @@ npx jest src/auth
 **Vì sao đỏ.** Code ở Task 7 không hề nhìn `revokedAt` của token tìm được: gặp token đã thu hồi, nó cứ thu hồi lần nữa rồi **phát cặp token mới** — tức dùng lại token cũ lại được thưởng một phiên mới. Jest báo "Received promise resolved instead of rejected" ở khẳng định đầu tiên.
 
 ### Bước 2 — Sửa `refresh` (GREEN)
+
+**Sửa file** `src/auth/auth.service.ts`:
 
 ```edit file=src/auth/auth.service.ts
 <<<<<<< SEARCH
@@ -1575,6 +1643,8 @@ git add -A && git commit -qm "fix: revoke ALL user sessions on refresh-token reu
 
 Test **không chờ 7 ngày thật**: nó tạo thẳng trong DB một `RefreshToken` có `expiresAt` 1 giây trong quá khứ (với `tokenHash` tính từ một chuỗi đã biết), rồi gọi `refresh` bằng chuỗi đó.
 
+**Sửa file** `src/auth/auth.service.spec.ts`:
+
 ```edit file=src/auth/auth.service.spec.ts
 <<<<<<< SEARCH
         'Session revoked — please log in again',
@@ -1621,6 +1691,8 @@ npx jest src/auth
 Đỏ vì code hiện tại bỏ qua `expiresAt` và vui vẻ xoay vòng một token đã hết hạn.
 
 ### Bước 2 — Thêm kiểm tra hết hạn (GREEN)
+
+**Sửa file** `src/auth/auth.service.ts`:
 
 ```edit file=src/auth/auth.service.ts
 <<<<<<< SEARCH
@@ -1680,6 +1752,8 @@ Phân biệt để client hiển thị đúng và để log/giám sát nhận ra
 
 Grace có hai phiên A, B. Đăng xuất A ⇒ A bị thu hồi **và phiên B vẫn `refresh` được** (đăng xuất ở thiết bị này không đá thiết bị khác ra).
 
+**Sửa file** `src/auth/auth.service.spec.ts`:
+
 ```edit file=src/auth/auth.service.spec.ts
 <<<<<<< SEARCH
       );
@@ -1724,6 +1798,8 @@ npx jest src/auth
 ```
 
 ### Bước 2 — Viết `logout` (GREEN)
+
+**Sửa file** `src/auth/auth.service.ts`:
 
 ```edit file=src/auth/auth.service.ts
 <<<<<<< SEARCH
@@ -1777,6 +1853,8 @@ git add -A && git commit -qm "feat: add AuthService.logout"
 
 ### Bước 1 — Strategy và Guard
 
+**Tạo file** `src/auth/jwt.strategy.ts`:
+
 ```typescript file=src/auth/jwt.strategy.ts
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -1804,6 +1882,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 3. *Vì sao chọn cách này:* `validate` **không truy vấn DB** — chỉ trả `{ id: payload.sub }`. Token là stateless nên xác thực nhanh và là nền cho Phase 4 (xác minh JWT mà không gọi lại auth-service). Đánh đổi cố hữu của JWT: access token đã phát hành **không thu hồi được** trong 15 phút còn lại.
 4. *Hoạt động thế nào:* Passport kiểm chữ ký + hạn rồi gọi `validate(payload)`; giá trị trả về được gắn vào `req.user`.
 
+**Tạo file** `src/auth/jwt-auth.guard.ts`:
+
 ```typescript file=src/auth/jwt-auth.guard.ts
 import { Injectable } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
@@ -1815,6 +1895,8 @@ export class JwtAuthGuard extends AuthGuard('jwt') {}
 `AuthGuard('jwt')` bọc strategy tên `jwt` (tên mặc định của `passport-jwt`) thành một guard dùng được trong Nest.
 
 ### Bước 2 — Controller
+
+**Tạo file** `src/auth/auth.controller.ts`:
 
 ```typescript file=src/auth/auth.controller.ts
 import { Body, Controller, Get, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
@@ -1871,6 +1953,8 @@ export class AuthController {
 Controller chỉ nối HTTP với service (mỗi file một trách nhiệm). Ngoại lệ nhỏ: `me` đọc thẳng `PrismaService` thay vì đi qua `AuthService` — chấp nhận được vì chỉ đọc một bản ghi, nhưng nếu `me` phức tạp hơn thì nên chuyển vào service.
 
 ### Bước 3 — Đăng ký vào module
+
+**Sửa file** `src/auth/auth.module.ts`:
 
 ```edit file=src/auth/auth.module.ts
 <<<<<<< SEARCH
@@ -1948,6 +2032,8 @@ git add -A && git commit -qm "feat: add JwtStrategy, JwtAuthGuard, and AuthContr
 
 Spec dựng module Nest chỉ với `RoomsService` + `PrismaService` thật. Helper `createUser(email)` tạo user trực tiếp bằng Prisma (`passwordHash: 'x'` — ta không cần đăng nhập ở đây, chỉ cần một user tồn tại).
 
+**Tạo file** `src/rooms/rooms.service.spec.ts`:
+
 ```typescript file=src/rooms/rooms.service.spec.ts
 import { Test } from '@nestjs/testing';
 import { RoomsService } from './rooms.service';
@@ -2006,6 +2092,8 @@ npx jest src/rooms
 
 ### Bước 2 — Viết DTO và `createRoom` (GREEN)
 
+**Tạo file** `src/rooms/dto/create-room.dto.ts`:
+
 ```typescript file=src/rooms/dto/create-room.dto.ts
 import { IsString, MinLength } from 'class-validator';
 
@@ -2015,6 +2103,8 @@ export class CreateRoomDto {
   name!: string;
 }
 ```
+
+**Tạo file** `src/rooms/rooms.service.ts`:
 
 ```typescript file=src/rooms/rooms.service.ts
 import { Injectable } from '@nestjs/common';
@@ -2066,6 +2156,8 @@ git add -A && git commit -qm "feat: add RoomsService.createRoom"
 ### Bước 1 — Test trước (RED)
 
 Ba case: join thành công; phòng không tồn tại → 404; đã là thành viên → vẫn `resolves` (không ném lỗi).
+
+**Sửa file** `src/rooms/rooms.service.spec.ts`:
 
 ```edit file=src/rooms/rooms.service.spec.ts
 <<<<<<< SEARCH
@@ -2128,6 +2220,8 @@ npx jest src/rooms
 ```
 
 ### Bước 2 — Viết `joinRoom` (GREEN)
+
+**Sửa file** `src/rooms/rooms.service.ts`:
 
 ```edit file=src/rooms/rooms.service.ts
 <<<<<<< SEARCH
@@ -2197,6 +2291,8 @@ git add -A && git commit -qm "feat: add RoomsService.joinRoom"
 
 User có phòng A; người khác có phòng B. `listRooms(user)` phải trả đúng `[A]`, không lộ phòng B.
 
+**Sửa file** `src/rooms/rooms.service.spec.ts`:
+
 ```edit file=src/rooms/rooms.service.spec.ts
 <<<<<<< SEARCH
       await expect(roomsService.joinRoom(owner.id, room.id)).resolves.toBeDefined();
@@ -2231,6 +2327,8 @@ npx jest src/rooms
 ```
 
 ### Bước 2 — Viết `listRooms` (GREEN)
+
+**Sửa file** `src/rooms/rooms.service.ts`:
 
 ```edit file=src/rooms/rooms.service.ts
 <<<<<<< SEARCH
@@ -2281,6 +2379,8 @@ git add -A && git commit -qm "feat: add RoomsService.listRooms"
 ### Bước 1 — Test trước (RED)
 
 Hai case: thành viên gửi được (kiểm `content`, `senderId`, `roomId`); người ngoài → `ForbiddenException`.
+
+**Sửa file** `src/rooms/rooms.service.spec.ts`:
 
 ```edit file=src/rooms/rooms.service.spec.ts
 <<<<<<< SEARCH
@@ -2338,6 +2438,8 @@ npx jest src/rooms
 
 ### Bước 2 — Viết DTO, `assertMember` và `sendMessage` (GREEN)
 
+**Tạo file** `src/rooms/dto/send-message.dto.ts`:
+
 ```typescript file=src/rooms/dto/send-message.dto.ts
 import { IsString, MinLength } from 'class-validator';
 
@@ -2347,6 +2449,8 @@ export class SendMessageDto {
   content!: string;
 }
 ```
+
+**Sửa file** `src/rooms/rooms.service.ts`:
 
 ```edit file=src/rooms/rooms.service.ts
 <<<<<<< SEARCH
@@ -2426,6 +2530,8 @@ git add -A && git commit -qm "feat: add RoomsService.sendMessage with membership
 
 Seed 5 tin (`message-0` … `message-4`, `createdAt` tăng dần mỗi giây). Với `limit = 2`: trang 1 = `[message-3, message-4]` (có `nextCursor`), trang 2 = `[message-1, message-2]`, trang 3 = `[message-0]` với `nextCursor = null`. Thêm test **403 cho người ngoài**.
 
+**Sửa file** `src/rooms/rooms.service.spec.ts`:
+
 ```edit file=src/rooms/rooms.service.spec.ts
 <<<<<<< SEARCH
       ).rejects.toThrow(ForbiddenException);
@@ -2491,6 +2597,8 @@ npx jest src/rooms
 ```
 
 ### Bước 2 — Viết `getMessages` (GREEN)
+
+**Sửa file** `src/rooms/rooms.service.ts`:
 
 ```edit file=src/rooms/rooms.service.ts
 <<<<<<< SEARCH
@@ -2591,6 +2699,8 @@ git add -A && git commit -qm "feat: add RoomsService.getMessages with cursor pag
 **Mục tiêu.** Khoá chặt hai tình huống mà `OFFSET` (và cursor làm ẩu) thất bại. **Vì sao ở lúc này:** logic cursor đã có; đây là **kiểm chứng hồi quy** cho đúng hai lý do ta bỏ `OFFSET`. Task này **không đổi code sản phẩm** — cả hai test pass ngay. Nếu bạn thấy chúng đỏ thì Task 17 viết sai (ví dụ dùng `<=`, hoặc quên phá hoà bằng `id`), và **không được sửa test cho dễ**.
 
 **File:** Sửa `src/rooms/rooms.service.spec.ts`.
+
+**Sửa file** `src/rooms/rooms.service.spec.ts`:
 
 ```edit file=src/rooms/rooms.service.spec.ts
 <<<<<<< SEARCH
@@ -2695,6 +2805,8 @@ git add -A && git commit -qm "test: verify cursor pagination tie-break and concu
 
 **Hợp đồng tạo ra:** năm route dưới `/rooms`, tất cả cần `Authorization: Bearer <accessToken>` (xem sơ đồ mục 2).
 
+**Tạo file** `src/rooms/rooms.controller.ts`:
+
 ```typescript file=src/rooms/rooms.controller.ts
 import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -2748,6 +2860,8 @@ export class RoomsController {
 - `@Req() req: { user: { id: string } }` — `req.user` do `JwtStrategy.validate` gắn (Task 12). `userId` luôn lấy từ token, không từ body/URL.
 - `getMessages` đọc `cursor` và `limit` từ query string; `limit` đi qua `parseInt(limit, 10)`, mặc định 20. *(Giới hạn đã biết: chưa chặn `NaN`/âm/quá lớn — xem phần "Giới hạn đã biết".)*
 
+**Tạo file** `src/rooms/rooms.module.ts`:
+
 ```typescript file=src/rooms/rooms.module.ts
 import { Module } from '@nestjs/common';
 import { PassportModule } from '@nestjs/passport';
@@ -2763,6 +2877,8 @@ export class RoomsModule {}
 ```
 
 `RoomsModule` import `PassportModule` để guard hoạt động trong module này; `PrismaService` có sẵn nhờ `PrismaModule` là `@Global()`.
+
+**Sửa file** `src/app.module.ts`:
 
 ```edit file=src/app.module.ts
 <<<<<<< SEARCH
@@ -2819,6 +2935,8 @@ done
 Bạn sẽ thấy một case đỏ với thông báo kiểu ``Foreign key constraint violated: `Message_roomId_fkey (index)` `` hoặc với `RefreshToken_userId_fkey`; các case khác vẫn xanh, và chạy lại có thể lại xanh.
 
 ### Bước 2 — Sửa (GREEN)
+
+**Sửa file** `jest.config.js`:
 
 ```edit file=jest.config.js
 <<<<<<< SEARCH
