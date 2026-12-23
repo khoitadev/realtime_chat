@@ -7,7 +7,6 @@
       "base": "e890cc9",
       "end": "aff4e97",
       "plan": "docs/superpowers/plans/2026-10-11-phase1-auth-rooms-messages-plan.md",
-      "explain": "docs/superpowers/explain/2026-10-11-phase1-auth-rooms-messages-explain.md",
       "spec": "docs/superpowers/specs/2026-10-11-phase1-auth-rooms-messages-design.md"
     },
     {
@@ -16,7 +15,6 @@
       "base": "aff4e97",
       "end": "9fbe2bc",
       "plan": "docs/superpowers/plans/2026-11-01-phase2-realtime-websocket-plan.md",
-      "explain": "docs/superpowers/explain/2026-11-01-phase2-realtime-websocket-explain.md",
       "spec": "docs/superpowers/specs/2026-11-01-phase2-realtime-websocket-design.md"
     },
     {
@@ -25,7 +23,6 @@
       "base": "9fbe2bc",
       "end": "ebe951a",
       "plan": "docs/superpowers/plans/2026-11-03-phase3-redis-scale-readiness-plan.md",
-      "explain": "docs/superpowers/explain/2026-11-03-phase3-redis-scale-readiness-explain.md",
       "spec": "docs/superpowers/specs/2026-11-03-phase3-redis-scale-readiness-design.md"
     },
     {
@@ -34,7 +31,6 @@
       "base": "ebe951a",
       "end": "335796e",
       "plan": "docs/superpowers/plans/2026-11-05-phase4-auth-service-plan.md",
-      "explain": "docs/superpowers/explain/2026-11-05-phase4-auth-service-explain.md",
       "spec": "docs/superpowers/specs/2026-11-05-phase4-auth-service-design.md"
     },
     {
@@ -43,7 +39,6 @@
       "base": "335796e",
       "end": "c3d3bb5",
       "plan": "docs/superpowers/plans/2026-11-05-phase5-gateway-plan.md",
-      "explain": "docs/superpowers/explain/2026-11-05-phase5-gateway-explain.md",
       "spec": "docs/superpowers/specs/2026-11-05-phase5-gateway-design.md"
     },
     {
@@ -52,7 +47,6 @@
       "base": "c3d3bb5",
       "end": "4fba247",
       "plan": "docs/superpowers/plans/2026-11-08-phase6-rabbitmq-notification-plan.md",
-      "explain": "docs/superpowers/explain/2026-11-08-phase6-rabbitmq-notification-explain.md",
       "spec": "docs/superpowers/specs/2026-11-08-phase6-rabbitmq-notification-design.md"
     },
     {
@@ -61,7 +55,6 @@
       "base": "4fba247",
       "end": "47df049",
       "plan": "docs/superpowers/plans/2026-12-02-phase7-analytics-read-receipts-plan.md",
-      "explain": "docs/superpowers/explain/2026-12-02-phase7-analytics-read-receipts-explain.md",
       "spec": "docs/superpowers/specs/2026-12-02-phase7-analytics-read-receipts-design.md"
     },
     {
@@ -70,7 +63,6 @@
       "base": "47df049",
       "end": "21314c6",
       "plan": "docs/superpowers/plans/2026-12-07-phase8-search-service-cache-aside-plan.md",
-      "explain": "docs/superpowers/explain/2026-12-07-phase8-search-service-cache-aside-explain.md",
       "spec": "docs/superpowers/specs/2026-12-07-phase8-search-service-cache-aside-design.md"
     },
     {
@@ -79,7 +71,6 @@
       "base": "21314c6",
       "end": "bd25d34",
       "plan": "docs/superpowers/plans/2026-12-07-phase9-health-readiness-plan.md",
-      "explain": "docs/superpowers/explain/2026-12-07-phase9-health-readiness-explain.md",
       "spec": "docs/superpowers/specs/2026-12-07-phase9-health-readiness-design.md"
     }
   ]
