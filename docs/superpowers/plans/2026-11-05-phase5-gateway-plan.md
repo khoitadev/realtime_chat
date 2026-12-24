@@ -256,39 +256,29 @@ Hai case: (1) thành viên → `true`, người ngoài → `false`; (2) phòng k
 
 **Sửa file** `src/rooms/rooms.service.spec.ts`:
 
-```edit file=src/rooms/rooms.service.spec.ts
-<<<<<<< SEARCH
-    });
-  });
-
-  describe('member lookups', () => {
-    it('listMemberIds returns the userIds of every member of the room', async () => {
-      const a = await createUser('lm-a@example.com');
-=======
-    });
-  });
-
-  describe('isMember', () => {
-    it('returns true for a member and false for a non-member', async () => {
-      const owner = await createUser('im-owner@example.com');
-      const outsider = await createUser('im-outsider@example.com');
-      const room = await roomsService.createRoom(owner.id, { name: 'IsMember' });
-
-      expect(await roomsService.isMember(owner.id, room.id)).toBe(true);
-      expect(await roomsService.isMember(outsider.id, room.id)).toBe(false);
-    });
-
-    it('returns false for a non-existent room', async () => {
-      const user = await createUser('im-lonely@example.com');
-
-      expect(await roomsService.isMember(user.id, 'does-not-exist')).toBe(false);
-    });
-  });
-
-  describe('member lookups', () => {
-    it('listMemberIds returns the userIds of every member of the room', async () => {
-      const a = await createUser('lm-a@example.com');
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.spec.ts
+@@
+   });
+ 
++  describe('isMember', () => {
++    it('returns true for a member and false for a non-member', async () => {
++      const owner = await createUser('im-owner@example.com');
++      const outsider = await createUser('im-outsider@example.com');
++      const room = await roomsService.createRoom(owner.id, { name: 'IsMember' });
++
++      expect(await roomsService.isMember(owner.id, room.id)).toBe(true);
++      expect(await roomsService.isMember(outsider.id, room.id)).toBe(false);
++    });
++
++    it('returns false for a non-existent room', async () => {
++      const user = await createUser('im-lonely@example.com');
++
++      expect(await roomsService.isMember(user.id, 'does-not-exist')).toBe(false);
++    });
++  });
++
+   describe('member lookups', () => {
+     it('listMemberIds returns the userIds of every member of the room', async () => {
 ```
 
 ```bash run expect=fail match="Property 'isMember' does not exist on type 'RoomsService'"
@@ -301,36 +291,23 @@ npx jest src/rooms/rooms.service
 
 **Sửa file** `src/rooms/rooms.service.ts`:
 
-```edit file=src/rooms/rooms.service.ts
-<<<<<<< SEARCH
-    return rows.map((r) => r.roomId);
-  }
-
-  async assertMember(userId: string, roomId: string): Promise<void> {
-    const membership = await this.prisma.roomMember.findUnique({
-      where: { roomId_userId: { roomId, userId } },
-    });
-    if (!membership) {
-      throw new ForbiddenException('Not a member of this room');
-    }
-  }
-=======
-    return rows.map((r) => r.roomId);
-  }
-
-  async isMember(userId: string, roomId: string): Promise<boolean> {
-    const membership = await this.prisma.roomMember.findUnique({
-      where: { roomId_userId: { roomId, userId } },
-    });
-    return membership !== null;
-  }
-
-  async assertMember(userId: string, roomId: string): Promise<void> {
-    if (!(await this.isMember(userId, roomId))) {
-      throw new ForbiddenException('Not a member of this room');
-    }
-  }
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.ts
+@@
+   }
+ 
++  async isMember(userId: string, roomId: string): Promise<boolean> {
+-  async assertMember(userId: string, roomId: string): Promise<void> {
+     const membership = await this.prisma.roomMember.findUnique({
+       where: { roomId_userId: { roomId, userId } },
+     });
++    return membership !== null;
++  }
++
++  async assertMember(userId: string, roomId: string): Promise<void> {
++    if (!(await this.isMember(userId, roomId))) {
+-    if (!membership) {
+       throw new ForbiddenException('Not a member of this room');
+     }
 ```
 
 1. *Nghĩa là gì:* `isMember` tìm đúng một dòng `RoomMember` theo khoá duy nhất ghép `roomId_userId` rồi trả `membership !== null`. `assertMember` gọi `isMember` và ném 403 nếu `false`.
@@ -612,49 +589,42 @@ Hai test: (1) thiếu header secret nhưng gửi `x-internal-user-id` giả ⇒ 
 
 **Sửa file** `src/auth/jwt-or-internal-auth.guard.spec.ts`:
 
-```edit file=src/auth/jwt-or-internal-auth.guard.spec.ts
-<<<<<<< SEARCH
-
-    await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
-  });
-});
-=======
-
-    await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
-  });
-
-  it('does not bypass auth when x-internal-secret is missing but a crafted x-internal-user-id is sent', async () => {
-    // INTERNAL_SECRET is correctly set in the environment (beforeEach), but the attacker
-    // sends no x-internal-secret header at all while supplying a crafted user id. This must
-    // fall through to the JWT guard, not short-circuit via `undefined === undefined`.
-    const jwtGuard = {
-      canActivate: jest.fn().mockRejectedValue(new UnauthorizedException()),
-    } as unknown as JwtAuthGuard;
-    const guard = new JwtOrInternalAuthGuard(jwtGuard);
-    const context = contextWith({ 'x-internal-user-id': 'attacker-controlled-id' });
-
-    await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
-    expect(jwtGuard.canActivate).toHaveBeenCalledWith(context);
-    expect(context.switchToHttp().getRequest().user).toBeUndefined();
-  });
-
-  it('does not bypass auth when INTERNAL_SECRET is unset and a crafted x-internal-user-id is sent', async () => {
-    // Simulates a misconfigured deployment where INTERNAL_SECRET was never set. Without the
-    // `!secret` guard, `secret` (undefined) === process.env.INTERNAL_SECRET (undefined) would
-    // be true, granting access as an arbitrary attacker-chosen user with no secret at all.
-    delete process.env.INTERNAL_SECRET;
-    const jwtGuard = {
-      canActivate: jest.fn().mockRejectedValue(new UnauthorizedException()),
-    } as unknown as JwtAuthGuard;
-    const guard = new JwtOrInternalAuthGuard(jwtGuard);
-    const context = contextWith({ 'x-internal-user-id': 'attacker-controlled-id' });
-
-    await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
-    expect(jwtGuard.canActivate).toHaveBeenCalledWith(context);
-    expect(context.switchToHttp().getRequest().user).toBeUndefined();
-  });
-});
->>>>>>> REPLACE
+```diff file=src/auth/jwt-or-internal-auth.guard.spec.ts
+@@
+     await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
+   });
++
++  it('does not bypass auth when x-internal-secret is missing but a crafted x-internal-user-id is sent', async () => {
++    // INTERNAL_SECRET is correctly set in the environment (beforeEach), but the attacker
++    // sends no x-internal-secret header at all while supplying a crafted user id. This must
++    // fall through to the JWT guard, not short-circuit via `undefined === undefined`.
++    const jwtGuard = {
++      canActivate: jest.fn().mockRejectedValue(new UnauthorizedException()),
++    } as unknown as JwtAuthGuard;
++    const guard = new JwtOrInternalAuthGuard(jwtGuard);
++    const context = contextWith({ 'x-internal-user-id': 'attacker-controlled-id' });
++
++    await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
++    expect(jwtGuard.canActivate).toHaveBeenCalledWith(context);
++    expect(context.switchToHttp().getRequest().user).toBeUndefined();
++  });
++
++  it('does not bypass auth when INTERNAL_SECRET is unset and a crafted x-internal-user-id is sent', async () => {
++    // Simulates a misconfigured deployment where INTERNAL_SECRET was never set. Without the
++    // `!secret` guard, `secret` (undefined) === process.env.INTERNAL_SECRET (undefined) would
++    // be true, granting access as an arbitrary attacker-chosen user with no secret at all.
++    delete process.env.INTERNAL_SECRET;
++    const jwtGuard = {
++      canActivate: jest.fn().mockRejectedValue(new UnauthorizedException()),
++    } as unknown as JwtAuthGuard;
++    const guard = new JwtOrInternalAuthGuard(jwtGuard);
++    const context = contextWith({ 'x-internal-user-id': 'attacker-controlled-id' });
++
++    await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
++    expect(jwtGuard.canActivate).toHaveBeenCalledWith(context);
++    expect(context.switchToHttp().getRequest().user).toBeUndefined();
++  });
+ });
 ```
 
 ```bash run expect=fail match="Received promise resolved instead of rejected"
@@ -667,24 +637,14 @@ npx jest src/auth/jwt-or-internal
 
 **Sửa file** `src/auth/jwt-or-internal-auth.guard.ts`:
 
-```edit file=src/auth/jwt-or-internal-auth.guard.ts
-<<<<<<< SEARCH
-    const req = context.switchToHttp().getRequest();
-    const secret = req.headers['x-internal-secret'];
-
-    if (secret === process.env.INTERNAL_SECRET) {
-      const userId = req.headers['x-internal-user-id'];
-      if (!userId || typeof userId !== 'string') {
-        throw new UnauthorizedException('Missing X-Internal-User-Id');
-=======
-    const req = context.switchToHttp().getRequest();
-    const secret = req.headers['x-internal-secret'];
-
-    if (secret && secret === process.env.INTERNAL_SECRET) {
-      const userId = req.headers['x-internal-user-id'];
-      if (!userId || typeof userId !== 'string') {
-        throw new UnauthorizedException('Missing X-Internal-User-Id');
->>>>>>> REPLACE
+```diff file=src/auth/jwt-or-internal-auth.guard.ts
+@@
+     const secret = req.headers['x-internal-secret'];
+ 
++    if (secret && secret === process.env.INTERNAL_SECRET) {
+-    if (secret === process.env.INTERNAL_SECRET) {
+       const userId = req.headers['x-internal-user-id'];
+       if (!userId || typeof userId !== 'string') {
 ```
 
 1. *Nghĩa là gì:* chỉ coi là "nội bộ" khi `secret` **truthy** (có và không rỗng) **và** bằng biến môi trường.
@@ -844,31 +804,18 @@ export class InternalController {
 
 **Sửa file** `src/rooms/rooms.module.ts`:
 
-```edit file=src/rooms/rooms.module.ts
-<<<<<<< SEARCH
-import { PassportModule } from '@nestjs/passport';
-import { RoomsService } from './rooms.service';
-import { RoomsController } from './rooms.controller';
-
-@Module({
-  imports: [PassportModule],
-  controllers: [RoomsController],
-  providers: [RoomsService],
-  exports: [RoomsService],
-})
-=======
-import { PassportModule } from '@nestjs/passport';
-import { RoomsService } from './rooms.service';
-import { RoomsController } from './rooms.controller';
-import { InternalController } from './internal.controller';
-
-@Module({
-  imports: [PassportModule],
-  controllers: [RoomsController, InternalController],
-  providers: [RoomsService],
-  exports: [RoomsService],
-})
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.module.ts
+@@
+ import { RoomsService } from './rooms.service';
+ import { RoomsController } from './rooms.controller';
++import { InternalController } from './internal.controller';
+ 
+ @Module({
+   imports: [PassportModule],
++  controllers: [RoomsController, InternalController],
+-  controllers: [RoomsController],
+   providers: [RoomsService],
+   exports: [RoomsService],
 ```
 
 1. *Nghĩa là gì:* `@Controller('internal')` + `@UseGuards(InternalAuthGuard)` ở **cấp class** ⇒ mọi route của controller này đều đi qua guard secret. Hai handler chỉ gọi `RoomsService` rồi bọc kết quả vào object JSON.
@@ -905,227 +852,146 @@ Test mới: subscribe kênh bằng một connection Redis riêng, gọi `sendMes
 
 **Sửa file** `src/rooms/rooms.service.spec.ts`:
 
-```edit file=src/rooms/rooms.service.spec.ts
-<<<<<<< SEARCH
-import { randomUUID } from 'crypto';
-import { Test } from '@nestjs/testing';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { RoomsService } from './rooms.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { cleanDatabase } from '../../test/db-cleanup';
-
-describe('RoomsService', () => {
-  let roomsService: RoomsService;
-  let prisma: PrismaService;
-
-  beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      providers: [RoomsService, PrismaService],
-    }).compile();
-
-    roomsService = moduleRef.get(RoomsService);
-    prisma = moduleRef.get(PrismaService);
-    await prisma.$connect();
-  });
-
-  afterAll(async () => {
-    await prisma.$disconnect();
-  });
-
-  beforeEach(async () => {
-=======
-import { randomUUID } from 'crypto';
-import { Test } from '@nestjs/testing';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import Redis from 'ioredis';
-import { RoomsService } from './rooms.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { REDIS } from '../redis/redis.constants';
-import { cleanDatabase } from '../../test/db-cleanup';
-
-describe('RoomsService', () => {
-  let roomsService: RoomsService;
-  let prisma: PrismaService;
-  let injectedRedis: Redis;
-
-  beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      providers: [
-        RoomsService,
-        PrismaService,
-        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
-      ],
-    }).compile();
-
-    roomsService = moduleRef.get(RoomsService);
-    prisma = moduleRef.get(PrismaService);
-    injectedRedis = moduleRef.get(REDIS);
-    await prisma.$connect();
-  });
-
-  afterAll(async () => {
-    await prisma.$disconnect();
-    await injectedRedis.quit();
-  });
-
-  beforeEach(async () => {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    });
-  });
-});
-=======
-    });
-  });
-});
-
-describe('sendMessage Redis publish', () => {
-  let service: RoomsService;
-  let prisma: PrismaService;
-  let injectedRedis: Redis;
-  let redis: Redis;
-
-  beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      providers: [
-        RoomsService,
-        PrismaService,
-        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
-      ],
-    }).compile();
-
-    service = moduleRef.get(RoomsService);
-    prisma = moduleRef.get(PrismaService);
-    injectedRedis = moduleRef.get(REDIS);
-    await prisma.$connect();
-
-    redis = new Redis(process.env.REDIS_URL!);
-  });
-
-  afterAll(async () => {
-    await prisma.$disconnect();
-    await injectedRedis.quit();
-    await redis.quit();
-  });
-
-  beforeEach(async () => {
-    await cleanDatabase(prisma);
-  });
-
-  it('publishes {roomId, message} on chat:message:new after persisting', async () => {
-    const owner = randomUUID();
-    const room = await service.createRoom(owner, { name: 'PubSub' });
-
-    const sub = redis.duplicate();
-    await sub.subscribe('chat:message:new');
-    const received = new Promise<{ roomId: string; message: { content: string } }>((resolve) => {
-      sub.on('message', (_channel, raw) => resolve(JSON.parse(raw)));
-    });
-
-    const message = await service.sendMessage(owner, room.id, { content: 'hello pubsub' });
-
-    const payload = await received;
-    expect(payload.roomId).toBe(room.id);
-    expect(payload.message.content).toBe('hello pubsub');
-    expect(payload.message).toMatchObject({ id: message.id });
-
-    await sub.unsubscribe('chat:message:new');
-    await sub.quit();
-  });
-});
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.spec.ts
+@@
+ import { Test } from '@nestjs/testing';
+ import { ForbiddenException, NotFoundException } from '@nestjs/common';
++import Redis from 'ioredis';
+ import { RoomsService } from './rooms.service';
+ import { PrismaService } from '../prisma/prisma.service';
++import { REDIS } from '../redis/redis.constants';
+ import { cleanDatabase } from '../../test/db-cleanup';
+ 
+@@
+   let roomsService: RoomsService;
+   let prisma: PrismaService;
++  let injectedRedis: Redis;
+ 
+   beforeAll(async () => {
+     const moduleRef = await Test.createTestingModule({
++      providers: [
++        RoomsService,
++        PrismaService,
++        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
++      ],
+-      providers: [RoomsService, PrismaService],
+     }).compile();
+ 
+     roomsService = moduleRef.get(RoomsService);
+     prisma = moduleRef.get(PrismaService);
++    injectedRedis = moduleRef.get(REDIS);
+     await prisma.$connect();
+   });
+@@
+   afterAll(async () => {
+     await prisma.$disconnect();
++    await injectedRedis.quit();
+   });
+ 
+@@
+   });
+ });
++
++describe('sendMessage Redis publish', () => {
++  let service: RoomsService;
++  let prisma: PrismaService;
++  let injectedRedis: Redis;
++  let redis: Redis;
++
++  beforeAll(async () => {
++    const moduleRef = await Test.createTestingModule({
++      providers: [
++        RoomsService,
++        PrismaService,
++        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
++      ],
++    }).compile();
++
++    service = moduleRef.get(RoomsService);
++    prisma = moduleRef.get(PrismaService);
++    injectedRedis = moduleRef.get(REDIS);
++    await prisma.$connect();
++
++    redis = new Redis(process.env.REDIS_URL!);
++  });
++
++  afterAll(async () => {
++    await prisma.$disconnect();
++    await injectedRedis.quit();
++    await redis.quit();
++  });
++
++  beforeEach(async () => {
++    await cleanDatabase(prisma);
++  });
++
++  it('publishes {roomId, message} on chat:message:new after persisting', async () => {
++    const owner = randomUUID();
++    const room = await service.createRoom(owner, { name: 'PubSub' });
++
++    const sub = redis.duplicate();
++    await sub.subscribe('chat:message:new');
++    const received = new Promise<{ roomId: string; message: { content: string } }>((resolve) => {
++      sub.on('message', (_channel, raw) => resolve(JSON.parse(raw)));
++    });
++
++    const message = await service.sendMessage(owner, room.id, { content: 'hello pubsub' });
++
++    const payload = await received;
++    expect(payload.roomId).toBe(room.id);
++    expect(payload.message.content).toBe('hello pubsub');
++    expect(payload.message).toMatchObject({ id: message.id });
++
++    await sub.unsubscribe('chat:message:new');
++    await sub.quit();
++  });
++});
 ```
 
 **Sửa file** `src/rooms/internal.controller.spec.ts`:
 
-```edit file=src/rooms/internal.controller.spec.ts
-<<<<<<< SEARCH
-import { Test } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
-import { AddressInfo } from 'net';
-import { RoomsService } from './rooms.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { InternalController } from './internal.controller';
-import { InternalAuthGuard } from '../auth/internal-auth.guard';
-import { cleanDatabase } from '../../test/db-cleanup';
-
-describe('InternalController', () => {
-=======
-import { Test } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
-import { AddressInfo } from 'net';
-import Redis from 'ioredis';
-import { RoomsService } from './rooms.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { InternalController } from './internal.controller';
-import { InternalAuthGuard } from '../auth/internal-auth.guard';
-import { REDIS } from '../redis/redis.constants';
-import { cleanDatabase } from '../../test/db-cleanup';
-
-describe('InternalController', () => {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  let prisma: PrismaService;
-  let rooms: RoomsService;
-  let baseUrl: string;
-  const OLD_SECRET = process.env.INTERNAL_SECRET;
-
-  beforeAll(async () => {
-    process.env.INTERNAL_SECRET = 'test-internal-secret';
-    const moduleRef = await Test.createTestingModule({
-      controllers: [InternalController],
-      providers: [RoomsService, PrismaService, InternalAuthGuard],
-    }).compile();
-
-    app = moduleRef.createNestApplication();
-=======
-  let prisma: PrismaService;
-  let rooms: RoomsService;
-  let baseUrl: string;
-  let redis: Redis;
-  const OLD_SECRET = process.env.INTERNAL_SECRET;
-
-  beforeAll(async () => {
-    process.env.INTERNAL_SECRET = 'test-internal-secret';
-    const moduleRef = await Test.createTestingModule({
-      controllers: [InternalController],
-      providers: [
-        RoomsService,
-        PrismaService,
-        InternalAuthGuard,
-        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
-      ],
-    }).compile();
-
-    app = moduleRef.createNestApplication();
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-    prisma = moduleRef.get(PrismaService);
-    rooms = moduleRef.get(RoomsService);
-    await prisma.$connect();
-  });
-
-  afterAll(async () => {
-    await prisma.$disconnect();
-    await app.close();
-    process.env.INTERNAL_SECRET = OLD_SECRET;
-  });
-=======
-
-    prisma = moduleRef.get(PrismaService);
-    rooms = moduleRef.get(RoomsService);
-    redis = moduleRef.get(REDIS);
-    await prisma.$connect();
-  });
-
-  afterAll(async () => {
-    await prisma.$disconnect();
-    await redis.quit();
-    await app.close();
-    process.env.INTERNAL_SECRET = OLD_SECRET;
-  });
->>>>>>> REPLACE
+```diff file=src/rooms/internal.controller.spec.ts
+@@
+ import { INestApplication } from '@nestjs/common';
+ import { AddressInfo } from 'net';
++import Redis from 'ioredis';
+ import { RoomsService } from './rooms.service';
+ import { PrismaService } from '../prisma/prisma.service';
+ import { InternalController } from './internal.controller';
+ import { InternalAuthGuard } from '../auth/internal-auth.guard';
++import { REDIS } from '../redis/redis.constants';
+ import { cleanDatabase } from '../../test/db-cleanup';
+ 
+@@
+   let rooms: RoomsService;
+   let baseUrl: string;
++  let redis: Redis;
+   const OLD_SECRET = process.env.INTERNAL_SECRET;
+ 
+@@
+     const moduleRef = await Test.createTestingModule({
+       controllers: [InternalController],
++      providers: [
++        RoomsService,
++        PrismaService,
++        InternalAuthGuard,
++        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
++      ],
+-      providers: [RoomsService, PrismaService, InternalAuthGuard],
+     }).compile();
+ 
+@@
+     prisma = moduleRef.get(PrismaService);
+     rooms = moduleRef.get(RoomsService);
++    redis = moduleRef.get(REDIS);
+     await prisma.$connect();
+   });
+@@
+   afterAll(async () => {
+     await prisma.$disconnect();
++    await redis.quit();
+     await app.close();
+     process.env.INTERNAL_SECRET = OLD_SECRET;
 ```
 
 ```bash run expect=fail match="Exceeded timeout of 15000 ms" timeout=300
@@ -1138,62 +1004,37 @@ npx jest src/rooms/rooms.service -t "Redis publish" --forceExit
 
 **Sửa file** `src/rooms/rooms.service.ts`:
 
-```edit file=src/rooms/rooms.service.ts
-<<<<<<< SEARCH
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Message, Room, RoomMember } from '@prisma/client';
-import { PrismaService } from '../prisma/prisma.service';
-import { CreateRoomDto } from './dto/create-room.dto';
-import { SendMessageDto } from './dto/send-message.dto';
-
-@Injectable()
-export class RoomsService {
-  constructor(private readonly prisma: PrismaService) {}
-
-  async createRoom(userId: string, dto: CreateRoomDto): Promise<Room> {
-    return this.prisma.room.create({
-=======
-import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { Message, Room, RoomMember } from '@prisma/client';
-import Redis from 'ioredis';
-import { PrismaService } from '../prisma/prisma.service';
-import { REDIS } from '../redis/redis.constants';
-import { CreateRoomDto } from './dto/create-room.dto';
-import { SendMessageDto } from './dto/send-message.dto';
-
-@Injectable()
-export class RoomsService {
-  constructor(
-    private readonly prisma: PrismaService,
-    @Inject(REDIS) private readonly redis: Redis,
-  ) {}
-
-  async createRoom(userId: string, dto: CreateRoomDto): Promise<Room> {
-    return this.prisma.room.create({
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-  async sendMessage(userId: string, roomId: string, dto: SendMessageDto): Promise<Message> {
-    await this.assertMember(userId, roomId);
-    return this.prisma.message.create({
-      data: { roomId, senderId: userId, content: dto.content },
-    });
-  }
-
-  async getMessages(
-=======
-
-  async sendMessage(userId: string, roomId: string, dto: SendMessageDto): Promise<Message> {
-    await this.assertMember(userId, roomId);
-    const message = await this.prisma.message.create({
-      data: { roomId, senderId: userId, content: dto.content },
-    });
-    await this.redis.publish('chat:message:new', JSON.stringify({ roomId, message }));
-    return message;
-  }
-
-  async getMessages(
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.ts
+@@
++import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+ import { Message, Room, RoomMember } from '@prisma/client';
++import Redis from 'ioredis';
+ import { PrismaService } from '../prisma/prisma.service';
++import { REDIS } from '../redis/redis.constants';
+ import { CreateRoomDto } from './dto/create-room.dto';
+ import { SendMessageDto } from './dto/send-message.dto';
+@@
+ @Injectable()
+ export class RoomsService {
++  constructor(
++    private readonly prisma: PrismaService,
++    @Inject(REDIS) private readonly redis: Redis,
++  ) {}
+-  constructor(private readonly prisma: PrismaService) {}
+ 
+   async createRoom(userId: string, dto: CreateRoomDto): Promise<Room> {
+@@
+   async sendMessage(userId: string, roomId: string, dto: SendMessageDto): Promise<Message> {
+     await this.assertMember(userId, roomId);
++    const message = await this.prisma.message.create({
+-    return this.prisma.message.create({
+       data: { roomId, senderId: userId, content: dto.content },
+     });
++    await this.redis.publish('chat:message:new', JSON.stringify({ roomId, message }));
++    return message;
+   }
+ 
 ```
 
 1. *Nghĩa là gì:* `RoomsService` nhận thêm client Redis qua `@Inject(REDIS)`. Sau khi `prisma.message.create` xong, nó `publish` một chuỗi JSON lên kênh `chat:message:new` rồi mới trả tin về.
@@ -1203,74 +1044,42 @@ export class RoomsService {
 
 **Sửa file** `src/rooms/rooms.controller.ts`:
 
-```edit file=src/rooms/rooms.controller.ts
-<<<<<<< SEARCH
-import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { RoomsService } from './rooms.service';
-import { CreateRoomDto } from './dto/create-room.dto';
-import { SendMessageDto } from './dto/send-message.dto';
-=======
-import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { JwtOrInternalAuthGuard } from '../auth/jwt-or-internal-auth.guard';
-import { RoomsService } from './rooms.service';
-import { CreateRoomDto } from './dto/create-room.dto';
-import { SendMessageDto } from './dto/send-message.dto';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  }
-
-  @Post(':roomId/messages')
-  sendMessage(
-    @Req() req: { user: { id: string } },
-    @Param('roomId') roomId: string,
-=======
-  }
-
-  @Post(':roomId/messages')
-  @UseGuards(JwtOrInternalAuthGuard)
-  sendMessage(
-    @Req() req: { user: { id: string } },
-    @Param('roomId') roomId: string,
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.controller.ts
+@@
+ import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
++import { JwtOrInternalAuthGuard } from '../auth/jwt-or-internal-auth.guard';
+ import { RoomsService } from './rooms.service';
+ import { CreateRoomDto } from './dto/create-room.dto';
+@@
+ 
+   @Post(':roomId/messages')
++  @UseGuards(JwtOrInternalAuthGuard)
+   sendMessage(
+     @Req() req: { user: { id: string } },
 ```
 
 **Sửa file** `src/rooms/rooms.module.ts`:
 
-```edit file=src/rooms/rooms.module.ts
-<<<<<<< SEARCH
-import { Module } from '@nestjs/common';
-import { PassportModule } from '@nestjs/passport';
-import { RoomsService } from './rooms.service';
-import { RoomsController } from './rooms.controller';
-import { InternalController } from './internal.controller';
-
-@Module({
-  imports: [PassportModule],
-  controllers: [RoomsController, InternalController],
-  providers: [RoomsService],
-  exports: [RoomsService],
-})
-export class RoomsModule {}
-=======
-import { Module } from '@nestjs/common';
-import { PassportModule } from '@nestjs/passport';
-import { AuthModule } from '../auth/auth.module';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { JwtOrInternalAuthGuard } from '../auth/jwt-or-internal-auth.guard';
-import { RoomsService } from './rooms.service';
-import { RoomsController } from './rooms.controller';
-import { InternalController } from './internal.controller';
-
-@Module({
-  imports: [PassportModule, AuthModule],
-  controllers: [RoomsController, InternalController],
-  providers: [RoomsService, JwtAuthGuard, JwtOrInternalAuthGuard],
-  exports: [RoomsService],
-})
-export class RoomsModule {}
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.module.ts
+@@
+ import { Module } from '@nestjs/common';
+ import { PassportModule } from '@nestjs/passport';
++import { AuthModule } from '../auth/auth.module';
++import { JwtAuthGuard } from '../auth/jwt-auth.guard';
++import { JwtOrInternalAuthGuard } from '../auth/jwt-or-internal-auth.guard';
+ import { RoomsService } from './rooms.service';
+ import { RoomsController } from './rooms.controller';
+@@
+ 
+ @Module({
++  imports: [PassportModule, AuthModule],
+-  imports: [PassportModule],
+   controllers: [RoomsController, InternalController],
++  providers: [RoomsService, JwtAuthGuard, JwtOrInternalAuthGuard],
+-  providers: [RoomsService],
+   exports: [RoomsService],
+ })
 ```
 
 - `JwtOrInternalAuthGuard` nhận `JwtAuthGuard` qua constructor (Task 3), nên `RoomsModule` phải có **cả hai** guard làm provider, và import `AuthModule` để `JwtStrategy` (Passport) tồn tại trong ngữ cảnh DI.
@@ -1486,65 +1295,36 @@ npx jest src/rooms/rooms.controller
 
 **Sửa file** `src/rooms/rooms.controller.ts`:
 
-```edit file=src/rooms/rooms.controller.ts
-<<<<<<< SEARCH
-import { SendMessageDto } from './dto/send-message.dto';
-
-@Controller('rooms')
-@UseGuards(JwtAuthGuard)
-export class RoomsController {
-  constructor(private readonly roomsService: RoomsService) {}
-
-  @Post()
-  createRoom(@Req() req: { user: { id: string } }, @Body() dto: CreateRoomDto) {
-    return this.roomsService.createRoom(req.user.id, dto);
-  }
-
-  @Post(':roomId/join')
-  joinRoom(@Req() req: { user: { id: string } }, @Param('roomId') roomId: string) {
-    return this.roomsService.joinRoom(req.user.id, roomId);
-  }
-
-  @Get()
-  listRooms(@Req() req: { user: { id: string } }) {
-    return this.roomsService.listRooms(req.user.id);
-  }
-
-  @Get(':roomId/messages')
-  getMessages(
-    @Req() req: { user: { id: string } },
-    @Param('roomId') roomId: string,
-=======
-import { SendMessageDto } from './dto/send-message.dto';
-
-@Controller('rooms')
-export class RoomsController {
-  constructor(private readonly roomsService: RoomsService) {}
-
-  @Post()
-  @UseGuards(JwtAuthGuard)
-  createRoom(@Req() req: { user: { id: string } }, @Body() dto: CreateRoomDto) {
-    return this.roomsService.createRoom(req.user.id, dto);
-  }
-
-  @Post(':roomId/join')
-  @UseGuards(JwtAuthGuard)
-  joinRoom(@Req() req: { user: { id: string } }, @Param('roomId') roomId: string) {
-    return this.roomsService.joinRoom(req.user.id, roomId);
-  }
-
-  @Get()
-  @UseGuards(JwtAuthGuard)
-  listRooms(@Req() req: { user: { id: string } }) {
-    return this.roomsService.listRooms(req.user.id);
-  }
-
-  @Get(':roomId/messages')
-  @UseGuards(JwtAuthGuard)
-  getMessages(
-    @Req() req: { user: { id: string } },
-    @Param('roomId') roomId: string,
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.controller.ts
+@@
+ 
+ @Controller('rooms')
+-@UseGuards(JwtAuthGuard)
+ export class RoomsController {
+   constructor(private readonly roomsService: RoomsService) {}
+ 
+   @Post()
++  @UseGuards(JwtAuthGuard)
+   createRoom(@Req() req: { user: { id: string } }, @Body() dto: CreateRoomDto) {
+     return this.roomsService.createRoom(req.user.id, dto);
+@@
+ 
+   @Post(':roomId/join')
++  @UseGuards(JwtAuthGuard)
+   joinRoom(@Req() req: { user: { id: string } }, @Param('roomId') roomId: string) {
+     return this.roomsService.joinRoom(req.user.id, roomId);
+@@
+ 
+   @Get()
++  @UseGuards(JwtAuthGuard)
+   listRooms(@Req() req: { user: { id: string } }) {
+     return this.roomsService.listRooms(req.user.id);
+@@
+ 
+   @Get(':roomId/messages')
++  @UseGuards(JwtAuthGuard)
+   getMessages(
+     @Req() req: { user: { id: string } },
 ```
 
 1. *Nghĩa là gì:* mỗi route có guard riêng; `sendMessage` chỉ có `JwtOrInternalAuthGuard` (nó tự gọi `JwtAuthGuard` bên trong khi không có header nội bộ).
@@ -1844,75 +1624,42 @@ export class PresenceModule {}
 
 **Sửa file** `src/app.module.ts`:
 
-```edit file=src/app.module.ts
-<<<<<<< SEARCH
-import { PrismaModule } from './prisma/prisma.module';
-import { AuthModule } from './auth/auth.module';
-import { RoomsModule } from './rooms/rooms.module';
-import { RealtimeModule } from './realtime/realtime.module';
-import { RedisModule } from './redis/redis.module';
-
-@Module({
-=======
-import { PrismaModule } from './prisma/prisma.module';
-import { AuthModule } from './auth/auth.module';
-import { RoomsModule } from './rooms/rooms.module';
-import { PresenceModule } from './realtime/presence.module';
-import { RedisModule } from './redis/redis.module';
-
-@Module({
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    PrismaModule,
-    AuthModule,
-    RoomsModule,
-    RealtimeModule,
-  ],
-})
-export class AppModule {}
-=======
-    PrismaModule,
-    AuthModule,
-    RoomsModule,
-    PresenceModule,
-  ],
-})
-export class AppModule {}
->>>>>>> REPLACE
+```diff file=src/app.module.ts
+@@
+ import { AuthModule } from './auth/auth.module';
+ import { RoomsModule } from './rooms/rooms.module';
++import { PresenceModule } from './realtime/presence.module';
+-import { RealtimeModule } from './realtime/realtime.module';
+ import { RedisModule } from './redis/redis.module';
+ 
+@@
+     AuthModule,
+     RoomsModule,
++    PresenceModule,
+-    RealtimeModule,
+   ],
+ })
 ```
 
 **Sửa file** `src/main.ts`:
 
-```edit file=src/main.ts
-<<<<<<< SEARCH
-import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
-import Redis from 'ioredis';
-import { AppModule } from './app.module';
-import { REDIS } from './redis/redis.constants';
-import { RedisIoAdapter } from './redis/redis-io.adapter';
-
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-  app.useWebSocketAdapter(new RedisIoAdapter(app, app.get<Redis>(REDIS)));
-  app.enableShutdownHooks(); // SIGTERM/SIGINT => gateway cleans presence, then Redis quits
-  await app.listen(process.env.PORT ?? 3000);
-}
-bootstrap();
-=======
-import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
-import { AppModule } from './app.module';
-
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-  app.enableShutdownHooks();
-  await app.listen(process.env.PORT ?? 3000);
-}
-bootstrap();
->>>>>>> REPLACE
+```diff file=src/main.ts
+@@
+ import { NestFactory } from '@nestjs/core';
+ import { ValidationPipe } from '@nestjs/common';
+-import Redis from 'ioredis';
+ import { AppModule } from './app.module';
+-import { REDIS } from './redis/redis.constants';
+-import { RedisIoAdapter } from './redis/redis-io.adapter';
+ 
+ async function bootstrap() {
+   const app = await NestFactory.create(AppModule);
+   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
++  app.enableShutdownHooks();
+-  app.useWebSocketAdapter(new RedisIoAdapter(app, app.get<Redis>(REDIS)));
+-  app.enableShutdownHooks(); // SIGTERM/SIGINT => gateway cleans presence, then Redis quits
+   await app.listen(process.env.PORT ?? 3000);
+ }
 ```
 
 **2c. Test helper không còn gì liên quan đến socket.** `test/instance.ts` dựng `AppModule` (không còn `RedisIoAdapter`, không còn ghi đè `PRESENCE_OPTIONS`); `test/helpers.ts` bỏ `connectSocket`/`emitWithAck` (dùng `socket.io-client`).
@@ -2099,36 +1846,24 @@ Từ đây ta làm việc trong thư mục **`gateway/`** — một project Nest
 
 **Sửa file** `tsconfig.json`:
 
-```edit file=tsconfig.json
-<<<<<<< SEARCH
-    "forceConsistentCasingInFileNames": true,
-    "noFallthroughCasesInSwitch": true
-  },
-  "exclude": ["node_modules", "dist", "web", "auth-service"]
-}
-=======
-    "forceConsistentCasingInFileNames": true,
-    "noFallthroughCasesInSwitch": true
-  },
-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway"]
-}
->>>>>>> REPLACE
+```diff file=tsconfig.json
+@@
+     "noFallthroughCasesInSwitch": true
+   },
++  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway"]
+-  "exclude": ["node_modules", "dist", "web", "auth-service"]
+ }
 ```
 
 **Sửa file** `tsconfig.build.json`:
 
-```edit file=tsconfig.build.json
-<<<<<<< SEARCH
-{
-  "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "dist", "web", "auth-service", "**/*spec.ts", "test"]
-}
-=======
-{
-  "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "**/*spec.ts", "test"]
-}
->>>>>>> REPLACE
+```diff file=tsconfig.build.json
+@@
+ {
+   "extends": "./tsconfig.json",
++  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "**/*spec.ts", "test"]
+-  "exclude": ["node_modules", "dist", "web", "auth-service", "**/*spec.ts", "test"]
+ }
 ```
 
 ### Bước 2 — `package.json` với phiên bản ghim chính xác
@@ -4383,94 +4118,87 @@ Spec được mở rộng (bản dưới đã gồm cả sửa fixture): ba case
 
 **Sửa file** `gateway/src/realtime/events.gateway.spec.ts`:
 
-```edit file=gateway/src/realtime/events.gateway.spec.ts
-<<<<<<< SEARCH
-      await expect(connectWithTicket(ticket)).rejects.toBeDefined();
-    });
-  });
-});
-=======
-      await expect(connectWithTicket(ticket)).rejects.toBeDefined();
-    });
-  });
-
-  describe('room:subscribe / room:unsubscribe', () => {
-    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
-      return new Promise((resolve) => socket.emit(event, payload, resolve));
-    }
-
-    it('allows a member to subscribe to a room', async () => {
-      const userId = randomUUID();
-      const roomId = randomUUID();
-      stub.setMember(roomId, userId, true);
-      const socket = await connectWithTicket(await wsTicketService.issue(userId));
-
-      const ack = await emitWithAck<{ success: boolean }>(socket, 'room:subscribe', { roomId });
-
-      expect(ack.success).toBe(true);
-      socket.disconnect();
-    });
-
-    it('rejects subscribe when the user is not a member', async () => {
-      const userId = randomUUID();
-      const roomId = randomUUID();
-      stub.setMember(roomId, userId, false);
-      const socket = await connectWithTicket(await wsTicketService.issue(userId));
-
-      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'room:subscribe', {
-        roomId,
-      });
-
-      expect(ack.success).toBe(false);
-      expect(ack.error).toBe('Not a member of this room');
-      socket.disconnect();
-    });
-
-    it('allows unsubscribing without a membership check', async () => {
-      const socket = await connectWithTicket(await wsTicketService.issue(randomUUID()));
-
-      const ack = await emitWithAck<{ success: boolean }>(socket, 'room:unsubscribe', {
-        roomId: randomUUID(),
-      });
-
-      expect(ack.success).toBe(true);
-      socket.disconnect();
-    });
-  });
-
-  describe('presence', () => {
-    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
-      return new Promise((resolve) => socket.emit(event, payload, resolve));
-    }
-
-    it('broadcasts presence:update to every room the user belongs to on connect/disconnect', async () => {
-      const userId = randomUUID();
-      const roomId = randomUUID();
-      stub.setRoomIds(userId, [roomId]);
-      stub.setMember(roomId, userId, true);
-
-      const watcherUserId = randomUUID();
-      stub.setMember(roomId, watcherUserId, true);
-      const watcherTicket = await wsTicketService.issue(watcherUserId);
-      const watcher = await connectWithTicket(watcherTicket);
-      await emitWithAck(watcher, 'room:subscribe', { roomId });
-
-      const onlineUpdate = new Promise((resolve) => watcher.once('presence:update', resolve));
-      const ticket = await wsTicketService.issue(userId);
-      const socket = await connectWithTicket(ticket);
-
-      expect(await onlineUpdate).toEqual({ userId, online: true });
-
-      const offlineUpdate = new Promise((resolve) => watcher.once('presence:update', resolve));
-      socket.disconnect();
-
-      expect(await offlineUpdate).toEqual({ userId, online: false });
-
-      watcher.disconnect();
-    });
-  });
-});
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/events.gateway.spec.ts
+@@
+     });
+   });
++
++  describe('room:subscribe / room:unsubscribe', () => {
++    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
++      return new Promise((resolve) => socket.emit(event, payload, resolve));
++    }
++
++    it('allows a member to subscribe to a room', async () => {
++      const userId = randomUUID();
++      const roomId = randomUUID();
++      stub.setMember(roomId, userId, true);
++      const socket = await connectWithTicket(await wsTicketService.issue(userId));
++
++      const ack = await emitWithAck<{ success: boolean }>(socket, 'room:subscribe', { roomId });
++
++      expect(ack.success).toBe(true);
++      socket.disconnect();
++    });
++
++    it('rejects subscribe when the user is not a member', async () => {
++      const userId = randomUUID();
++      const roomId = randomUUID();
++      stub.setMember(roomId, userId, false);
++      const socket = await connectWithTicket(await wsTicketService.issue(userId));
++
++      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'room:subscribe', {
++        roomId,
++      });
++
++      expect(ack.success).toBe(false);
++      expect(ack.error).toBe('Not a member of this room');
++      socket.disconnect();
++    });
++
++    it('allows unsubscribing without a membership check', async () => {
++      const socket = await connectWithTicket(await wsTicketService.issue(randomUUID()));
++
++      const ack = await emitWithAck<{ success: boolean }>(socket, 'room:unsubscribe', {
++        roomId: randomUUID(),
++      });
++
++      expect(ack.success).toBe(true);
++      socket.disconnect();
++    });
++  });
++
++  describe('presence', () => {
++    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
++      return new Promise((resolve) => socket.emit(event, payload, resolve));
++    }
++
++    it('broadcasts presence:update to every room the user belongs to on connect/disconnect', async () => {
++      const userId = randomUUID();
++      const roomId = randomUUID();
++      stub.setRoomIds(userId, [roomId]);
++      stub.setMember(roomId, userId, true);
++
++      const watcherUserId = randomUUID();
++      stub.setMember(roomId, watcherUserId, true);
++      const watcherTicket = await wsTicketService.issue(watcherUserId);
++      const watcher = await connectWithTicket(watcherTicket);
++      await emitWithAck(watcher, 'room:subscribe', { roomId });
++
++      const onlineUpdate = new Promise((resolve) => watcher.once('presence:update', resolve));
++      const ticket = await wsTicketService.issue(userId);
++      const socket = await connectWithTicket(ticket);
++
++      expect(await onlineUpdate).toEqual({ userId, online: true });
++
++      const offlineUpdate = new Promise((resolve) => watcher.once('presence:update', resolve));
++      socket.disconnect();
++
++      expect(await offlineUpdate).toEqual({ userId, online: false });
++
++      watcher.disconnect();
++    });
++  });
+ });
 ```
 
 ```bash run cwd=gateway expect=fail match="Exceeded timeout of 15000 ms" timeout=300
@@ -4483,75 +4211,56 @@ npx jest src/realtime/events.gateway -t "allows a member to subscribe to a room"
 
 **Sửa file** `gateway/src/realtime/events.gateway.ts`:
 
-```edit file=gateway/src/realtime/events.gateway.ts
-<<<<<<< SEARCH
-import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
-import { OnGatewayInit, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
-import { WsTicketService } from './ws-ticket.service';
-import { PRESENCE_OPTIONS, PresenceOptions, PresenceService } from './presence.service';
-import { InternalChatClient } from './internal-chat.client';
-
-@Injectable()
-@WebSocketGateway({ cors: true, transports: ['websocket'] })
-export class EventsGateway implements OnGatewayInit, OnModuleDestroy {
-=======
-import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
-import {
-  ConnectedSocket,
-  MessageBody,
-  OnGatewayInit,
-  SubscribeMessage,
-  WebSocketGateway,
-  WebSocketServer,
-} from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
-import { WsTicketService } from './ws-ticket.service';
-import { PRESENCE_OPTIONS, PresenceOptions, PresenceService } from './presence.service';
-import { InternalChatClient } from './internal-chat.client';
-
-interface AckResponse {
-  success: boolean;
-  error?: string;
-}
-
-@Injectable()
-@WebSocketGateway({ cors: true, transports: ['websocket'] })
-export class EventsGateway implements OnGatewayInit, OnModuleDestroy {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    if (roomIds.length === 0) return;
-    this.server.to(roomIds).emit('presence:update', { userId, online });
-  }
-}
-=======
-    if (roomIds.length === 0) return;
-    this.server.to(roomIds).emit('presence:update', { userId, online });
-  }
-
-  @SubscribeMessage('room:subscribe')
-  async handleSubscribe(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() body: { roomId: string },
-  ): Promise<AckResponse> {
-    const isMember = await this.internalChatClient.checkMembership(body.roomId, client.data.userId);
-    if (!isMember) {
-      return { success: false, error: 'Not a member of this room' };
-    }
-    await client.join(body.roomId);
-    return { success: true };
-  }
-
-  @SubscribeMessage('room:unsubscribe')
-  async handleUnsubscribe(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() body: { roomId: string },
-  ): Promise<AckResponse> {
-    await client.leave(body.roomId);
-    return { success: true };
-  }
-}
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/events.gateway.ts
+@@
+ import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
++import {
++  ConnectedSocket,
++  MessageBody,
++  OnGatewayInit,
++  SubscribeMessage,
++  WebSocketGateway,
++  WebSocketServer,
++} from '@nestjs/websockets';
+-import { OnGatewayInit, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
+ import { Server, Socket } from 'socket.io';
+ import { WsTicketService } from './ws-ticket.service';
+@@
+ import { InternalChatClient } from './internal-chat.client';
+ 
++interface AckResponse {
++  success: boolean;
++  error?: string;
++}
++
+ @Injectable()
+ @WebSocketGateway({ cors: true, transports: ['websocket'] })
+@@
+     this.server.to(roomIds).emit('presence:update', { userId, online });
+   }
++
++  @SubscribeMessage('room:subscribe')
++  async handleSubscribe(
++    @ConnectedSocket() client: Socket,
++    @MessageBody() body: { roomId: string },
++  ): Promise<AckResponse> {
++    const isMember = await this.internalChatClient.checkMembership(body.roomId, client.data.userId);
++    if (!isMember) {
++      return { success: false, error: 'Not a member of this room' };
++    }
++    await client.join(body.roomId);
++    return { success: true };
++  }
++
++  @SubscribeMessage('room:unsubscribe')
++  async handleUnsubscribe(
++    @ConnectedSocket() client: Socket,
++    @MessageBody() body: { roomId: string },
++  ): Promise<AckResponse> {
++    await client.leave(body.roomId);
++    return { success: true };
++  }
+ }
 ```
 
 1. *Nghĩa là gì:* `@SubscribeMessage('room:subscribe')` — hỏi `checkMembership(roomId, userId)`; nếu đúng thì `client.join(roomId)` (đưa socket vào phòng Socket.IO tên `roomId`) và ack `success: true`. `room:unsubscribe` chỉ `client.leave`.
@@ -4684,74 +4393,64 @@ describe('MessageSubscriberService', () => {
 
 **Sửa file** `gateway/src/realtime/events.gateway.spec.ts`:
 
-```edit file=gateway/src/realtime/events.gateway.spec.ts
-<<<<<<< SEARCH
-    });
-  });
-
-  describe('presence', () => {
-    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
-      return new Promise((resolve) => socket.emit(event, payload, resolve));
-=======
-    });
-  });
-
-  describe('message:send', () => {
-    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
-      return new Promise((resolve) => socket.emit(event, payload, resolve));
-    }
-
-    it('acks success when the stub accepts the send', async () => {
-      const userId = randomUUID();
-      const roomId = randomUUID();
-      stub.setSendMessageBehavior(() => ({ ok: true }));
-      const socket = await connectWithTicket(await wsTicketService.issue(userId));
-
-      const ack = await emitWithAck<{ success: boolean }>(socket, 'message:send', {
-        roomId,
-        content: 'hello',
-      });
-
-      expect(ack.success).toBe(true);
-      socket.disconnect();
-    });
-
-    it('rejects empty content without calling the internal client', async () => {
-      const socket = await connectWithTicket(await wsTicketService.issue(randomUUID()));
-
-      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
-        roomId: randomUUID(),
-        content: '   ',
-      });
-
-      expect(ack.success).toBe(false);
-      expect(ack.error).toBe('content must not be empty');
-      socket.disconnect();
-    });
-
-    it("surfaces the stub's rejection as an ack error", async () => {
-      stub.setSendMessageBehavior(() => ({
-        ok: false,
-        status: 403,
-        error: 'Not a member of this room',
-      }));
-      const socket = await connectWithTicket(await wsTicketService.issue(randomUUID()));
-
-      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
-        roomId: randomUUID(),
-        content: 'intruder',
-      });
-
-      expect(ack.success).toBe(false);
-      expect(ack.error).toBe('Not a member of this room');
-      socket.disconnect();
-    });
-  });
-
-  describe('presence', () => {
-    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
-      return new Promise((resolve) => socket.emit(event, payload, resolve));
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/events.gateway.spec.ts
+@@
+   });
+ 
++  describe('message:send', () => {
++    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
++      return new Promise((resolve) => socket.emit(event, payload, resolve));
++    }
++
++    it('acks success when the stub accepts the send', async () => {
++      const userId = randomUUID();
++      const roomId = randomUUID();
++      stub.setSendMessageBehavior(() => ({ ok: true }));
++      const socket = await connectWithTicket(await wsTicketService.issue(userId));
++
++      const ack = await emitWithAck<{ success: boolean }>(socket, 'message:send', {
++        roomId,
++        content: 'hello',
++      });
++
++      expect(ack.success).toBe(true);
++      socket.disconnect();
++    });
++
++    it('rejects empty content without calling the internal client', async () => {
++      const socket = await connectWithTicket(await wsTicketService.issue(randomUUID()));
++
++      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
++        roomId: randomUUID(),
++        content: '   ',
++      });
++
++      expect(ack.success).toBe(false);
++      expect(ack.error).toBe('content must not be empty');
++      socket.disconnect();
++    });
++
++    it("surfaces the stub's rejection as an ack error", async () => {
++      stub.setSendMessageBehavior(() => ({
++        ok: false,
++        status: 403,
++        error: 'Not a member of this room',
++      }));
++      const socket = await connectWithTicket(await wsTicketService.issue(randomUUID()));
++
++      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
++        roomId: randomUUID(),
++        content: 'intruder',
++      });
++
++      expect(ack.success).toBe(false);
++      expect(ack.error).toBe('Not a member of this room');
++      socket.disconnect();
++    });
++  });
++
+   describe('presence', () => {
+     function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
 ```
 
 ```bash run cwd=gateway expect=fail match="Cannot find module './message-subscriber.service'"
@@ -4815,35 +4514,25 @@ export class MessageSubscriberService implements OnModuleInit, OnModuleDestroy {
 
 **Sửa file** `gateway/src/realtime/events.gateway.ts`:
 
-```edit file=gateway/src/realtime/events.gateway.ts
-<<<<<<< SEARCH
-    return { success: true };
-  }
-
-  @SubscribeMessage('room:unsubscribe')
-  async handleUnsubscribe(
-    @ConnectedSocket() client: Socket,
-=======
-    return { success: true };
-  }
-
-  @SubscribeMessage('message:send')
-  async handleMessageSend(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() body: { roomId: string; content: string },
-  ): Promise<AckResponse> {
-    if (!body?.content || typeof body.content !== 'string' || !body.content.trim()) {
-      return { success: false, error: 'content must not be empty' };
-    }
-
-    const result = await this.internalChatClient.sendMessage(body.roomId, client.data.userId, body.content);
-    return result;
-  }
-
-  @SubscribeMessage('room:unsubscribe')
-  async handleUnsubscribe(
-    @ConnectedSocket() client: Socket,
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/events.gateway.ts
+@@
+   }
+ 
++  @SubscribeMessage('message:send')
++  async handleMessageSend(
++    @ConnectedSocket() client: Socket,
++    @MessageBody() body: { roomId: string; content: string },
++  ): Promise<AckResponse> {
++    if (!body?.content || typeof body.content !== 'string' || !body.content.trim()) {
++      return { success: false, error: 'content must not be empty' };
++    }
++
++    const result = await this.internalChatClient.sendMessage(body.roomId, client.data.userId, body.content);
++    return result;
++  }
++
+   @SubscribeMessage('room:unsubscribe')
+   async handleUnsubscribe(
 ```
 
 1. *Nghĩa là gì:* `message:send` chặn nội dung rỗng/không phải chuỗi ngay tại gateway rồi uỷ quyền cho chat-service. `MessageSubscriberService` mở một connection Redis riêng, `SUBSCRIBE chat:message:new`, và với mỗi payload JSON gọi `server.to(roomId).emit('message:new', message)`.
@@ -5094,86 +4783,65 @@ và thêm **cùng một giá trị** vào hai nơi: dòng `INTERNAL_SECRET="<gi�
 
 **Sửa file** `gateway/src/app.module.ts`:
 
-```edit file=gateway/src/app.module.ts
-<<<<<<< SEARCH
-import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
-
-@Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true })],
-})
-export class AppModule {}
-=======
-import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
-import { HttpModule } from '@nestjs/axios';
-import { PassportModule } from '@nestjs/passport';
-import { RedisModule } from './redis/redis.module';
-import { AuthModule } from './auth/auth.module';
-import { ProxyController } from './proxy/proxy.controller';
-import { WsTicketController } from './realtime/ws-ticket.controller';
-import { WsTicketService } from './realtime/ws-ticket.service';
-import { EventsGateway } from './realtime/events.gateway';
-import { MessageSubscriberService } from './realtime/message-subscriber.service';
-import { InternalChatClient } from './realtime/internal-chat.client';
-import {
-  DEFAULT_PRESENCE_OPTIONS,
-  PRESENCE_OPTIONS,
-  PresenceService,
-} from './realtime/presence.service';
-
-@Module({
-  imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
-    RedisModule,
-    HttpModule,
-    PassportModule,
-    AuthModule,
-  ],
-  controllers: [ProxyController, WsTicketController],
-  providers: [
-    WsTicketService,
-    EventsGateway,
-    MessageSubscriberService,
-    InternalChatClient,
-    PresenceService,
-    { provide: PRESENCE_OPTIONS, useValue: DEFAULT_PRESENCE_OPTIONS },
-  ],
-})
-export class AppModule {}
->>>>>>> REPLACE
+```diff file=gateway/src/app.module.ts
+@@
+ import { Module } from '@nestjs/common';
+ import { ConfigModule } from '@nestjs/config';
++import { HttpModule } from '@nestjs/axios';
++import { PassportModule } from '@nestjs/passport';
++import { RedisModule } from './redis/redis.module';
++import { AuthModule } from './auth/auth.module';
++import { ProxyController } from './proxy/proxy.controller';
++import { WsTicketController } from './realtime/ws-ticket.controller';
++import { WsTicketService } from './realtime/ws-ticket.service';
++import { EventsGateway } from './realtime/events.gateway';
++import { MessageSubscriberService } from './realtime/message-subscriber.service';
++import { InternalChatClient } from './realtime/internal-chat.client';
++import {
++  DEFAULT_PRESENCE_OPTIONS,
++  PRESENCE_OPTIONS,
++  PresenceService,
++} from './realtime/presence.service';
+ 
+ @Module({
++  imports: [
++    ConfigModule.forRoot({ isGlobal: true }),
++    RedisModule,
++    HttpModule,
++    PassportModule,
++    AuthModule,
++  ],
++  controllers: [ProxyController, WsTicketController],
++  providers: [
++    WsTicketService,
++    EventsGateway,
++    MessageSubscriberService,
++    InternalChatClient,
++    PresenceService,
++    { provide: PRESENCE_OPTIONS, useValue: DEFAULT_PRESENCE_OPTIONS },
++  ],
+-  imports: [ConfigModule.forRoot({ isGlobal: true })],
+ })
+ export class AppModule {}
 ```
 
 **Sửa file** `gateway/src/main.ts`:
 
-```edit file=gateway/src/main.ts
-<<<<<<< SEARCH
-import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
-import { AppModule } from './app.module';
-
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-  app.enableShutdownHooks();
-  await app.listen(process.env.PORT ?? 3020);
-}
-=======
-import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
-import Redis from 'ioredis';
-import { AppModule } from './app.module';
-import { REDIS } from './redis/redis.constants';
-import { RedisIoAdapter } from './redis/redis-io.adapter';
-
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-  app.useWebSocketAdapter(new RedisIoAdapter(app, app.get<Redis>(REDIS)));
-  app.enableShutdownHooks();
-  await app.listen(process.env.PORT ?? 3020);
-}
->>>>>>> REPLACE
+```diff file=gateway/src/main.ts
+@@
+ import { NestFactory } from '@nestjs/core';
+ import { ValidationPipe } from '@nestjs/common';
++import Redis from 'ioredis';
+ import { AppModule } from './app.module';
++import { REDIS } from './redis/redis.constants';
++import { RedisIoAdapter } from './redis/redis-io.adapter';
+ 
+ async function bootstrap() {
+   const app = await NestFactory.create(AppModule);
+   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
++  app.useWebSocketAdapter(new RedisIoAdapter(app, app.get<Redis>(REDIS)));
+   app.enableShutdownHooks();
+   await app.listen(process.env.PORT ?? 3020);
 ```
 
 1. *Nghĩa là gì:* `app.module.ts` liệt kê: `RedisModule` (token `REDIS`), `HttpModule` (axios cho proxy), `PassportModule` + `AuthModule` (xác minh JWT), hai controller (`ProxyController`, `WsTicketController`) và các provider (`WsTicketService`, `EventsGateway`, `MessageSubscriberService`, `InternalChatClient`, `PresenceService`, `PRESENCE_OPTIONS`). `main.ts` thêm `useWebSocketAdapter(new RedisIoAdapter(...))`.
@@ -5249,201 +4917,109 @@ export const GATEWAY_URL = process.env.GATEWAY_URL ?? 'http://localhost:3020';
 
 **Sửa file** `web/lib/nest-fetch.ts`:
 
-```edit file=web/lib/nest-fetch.ts
-<<<<<<< SEARCH
-import { cookies } from 'next/headers';
-import { NEST_URL } from './nest';
-import { AUTH_URL } from './auth';
-
-// nestFetch is only ever called from inside Next.js Route Handlers
-// (web/app/api/.../route.ts), where cookies() from next/headers is writable:
-=======
-import { cookies } from 'next/headers';
-import { GATEWAY_URL } from './gateway';
-
-// nestFetch is only ever called from inside Next.js Route Handlers
-// (web/app/api/.../route.ts), where cookies() from next/headers is writable:
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  const refreshToken = cookieStore.get('refresh_token')?.value;
-
-  const doFetch = (token?: string) =>
-    fetch(`${NEST_URL}${path}`, {
-      ...init,
-      headers: { ...init.headers, Authorization: `Bearer ${token ?? ''}` },
-    });
-=======
-  const refreshToken = cookieStore.get('refresh_token')?.value;
-
-  const doFetch = (token?: string) =>
-    fetch(`${GATEWAY_URL}${path}`, {
-      ...init,
-      headers: { ...init.headers, Authorization: `Bearer ${token ?? ''}` },
-    });
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  let response = await doFetch(accessToken);
-
-  if (response.status === 401 && refreshToken) {
-    const refreshRes = await fetch(`${AUTH_URL}/auth/refresh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
-=======
-  let response = await doFetch(accessToken);
-
-  if (response.status === 401 && refreshToken) {
-    const refreshRes = await fetch(`${GATEWAY_URL}/auth/refresh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
->>>>>>> REPLACE
+```diff file=web/lib/nest-fetch.ts
+@@
+ import { cookies } from 'next/headers';
++import { GATEWAY_URL } from './gateway';
+-import { NEST_URL } from './nest';
+-import { AUTH_URL } from './auth';
+ 
+ // nestFetch is only ever called from inside Next.js Route Handlers
+@@
+ 
+   const doFetch = (token?: string) =>
++    fetch(`${GATEWAY_URL}${path}`, {
+-    fetch(`${NEST_URL}${path}`, {
+       ...init,
+       headers: { ...init.headers, Authorization: `Bearer ${token ?? ''}` },
+@@
+ 
+   if (response.status === 401 && refreshToken) {
++    const refreshRes = await fetch(`${GATEWAY_URL}/auth/refresh`, {
+-    const refreshRes = await fetch(`${AUTH_URL}/auth/refresh`, {
+       method: 'POST',
+       headers: { 'Content-Type': 'application/json' },
 ```
 
 **Sửa file** `web/middleware.ts`:
 
-```edit file=web/middleware.ts
-<<<<<<< SEARCH
-import { NextRequest, NextResponse } from 'next/server';
-import { AUTH_URL } from './lib/auth';
-
-// Protects routes that render via a Server Component reading cookies()
-// directly (e.g. app/chat/page.tsx). Server Components cannot write cookies
-=======
-import { NextRequest, NextResponse } from 'next/server';
-import { GATEWAY_URL } from './lib/gateway';
-
-// Protects routes that render via a Server Component reading cookies()
-// directly (e.g. app/chat/page.tsx). Server Components cannot write cookies
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    return NextResponse.next();
-  }
-
-  const refreshRes = await fetch(`${AUTH_URL}/auth/refresh`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken }),
-=======
-    return NextResponse.next();
-  }
-
-  const refreshRes = await fetch(`${GATEWAY_URL}/auth/refresh`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken }),
->>>>>>> REPLACE
+```diff file=web/middleware.ts
+@@
+ import { NextRequest, NextResponse } from 'next/server';
++import { GATEWAY_URL } from './lib/gateway';
+-import { AUTH_URL } from './lib/auth';
+ 
+ // Protects routes that render via a Server Component reading cookies()
+@@
+   }
+ 
++  const refreshRes = await fetch(`${GATEWAY_URL}/auth/refresh`, {
+-  const refreshRes = await fetch(`${AUTH_URL}/auth/refresh`, {
+     method: 'POST',
+     headers: { 'Content-Type': 'application/json' },
 ```
 
 **Sửa file** `web/app/api/login/route.ts`:
 
-```edit file=web/app/api/login/route.ts
-<<<<<<< SEARCH
-import { NextRequest, NextResponse } from 'next/server';
-import { AUTH_URL } from '../../../lib/auth';
-
-export async function POST(request: NextRequest) {
-  const body = await request.json();
-  const nestResponse = await fetch(`${AUTH_URL}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-=======
-import { NextRequest, NextResponse } from 'next/server';
-import { GATEWAY_URL } from '../../../lib/gateway';
-
-export async function POST(request: NextRequest) {
-  const body = await request.json();
-  const nestResponse = await fetch(`${GATEWAY_URL}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
->>>>>>> REPLACE
+```diff file=web/app/api/login/route.ts
+@@
+ import { NextRequest, NextResponse } from 'next/server';
++import { GATEWAY_URL } from '../../../lib/gateway';
+-import { AUTH_URL } from '../../../lib/auth';
+ 
+ export async function POST(request: NextRequest) {
+   const body = await request.json();
++  const nestResponse = await fetch(`${GATEWAY_URL}/auth/login`, {
+-  const nestResponse = await fetch(`${AUTH_URL}/auth/login`, {
+     method: 'POST',
+     headers: { 'Content-Type': 'application/json' },
 ```
 
 **Sửa file** `web/app/api/register/route.ts`:
 
-```edit file=web/app/api/register/route.ts
-<<<<<<< SEARCH
-import { NextRequest, NextResponse } from 'next/server';
-import { AUTH_URL } from '../../../lib/auth';
-
-export async function POST(request: NextRequest) {
-  const body = await request.json();
-  const nestResponse = await fetch(`${AUTH_URL}/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-=======
-import { NextRequest, NextResponse } from 'next/server';
-import { GATEWAY_URL } from '../../../lib/gateway';
-
-export async function POST(request: NextRequest) {
-  const body = await request.json();
-  const nestResponse = await fetch(`${GATEWAY_URL}/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
->>>>>>> REPLACE
+```diff file=web/app/api/register/route.ts
+@@
+ import { NextRequest, NextResponse } from 'next/server';
++import { GATEWAY_URL } from '../../../lib/gateway';
+-import { AUTH_URL } from '../../../lib/auth';
+ 
+ export async function POST(request: NextRequest) {
+   const body = await request.json();
++  const nestResponse = await fetch(`${GATEWAY_URL}/auth/register`, {
+-  const nestResponse = await fetch(`${AUTH_URL}/auth/register`, {
+     method: 'POST',
+     headers: { 'Content-Type': 'application/json' },
 ```
 
 **Sửa file** `web/app/chat/page.tsx`:
 
-```edit file=web/app/chat/page.tsx
-<<<<<<< SEARCH
-import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
-import { NEST_URL } from '../../lib/nest';
-import { ChatClient } from './chat-client';
-
-interface Room {
-=======
-import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
-import { GATEWAY_URL } from '../../lib/gateway';
-import { ChatClient } from './chat-client';
-
-interface Room {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    redirect('/login');
-  }
-
-  const res = await fetch(`${NEST_URL}/rooms`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-    cache: 'no-store',
-  });
-=======
-    redirect('/login');
-  }
-
-  const res = await fetch(`${GATEWAY_URL}/rooms`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-    cache: 'no-store',
-  });
->>>>>>> REPLACE
+```diff file=web/app/chat/page.tsx
+@@
+ import { cookies } from 'next/headers';
+ import { redirect } from 'next/navigation';
++import { GATEWAY_URL } from '../../lib/gateway';
+-import { NEST_URL } from '../../lib/nest';
+ import { ChatClient } from './chat-client';
+ 
+@@
+   }
+ 
++  const res = await fetch(`${GATEWAY_URL}/rooms`, {
+-  const res = await fetch(`${NEST_URL}/rooms`, {
+     headers: { Authorization: `Bearer ${accessToken}` },
+     cache: 'no-store',
 ```
 
 **Sửa file** `web/app/chat/chat-client.tsx`:
 
-```edit file=web/app/chat/chat-client.tsx
-<<<<<<< SEARCH
-    // callback below. There's no async gap before the socket exists, so a
-    // fast unmount is handled entirely by calling socket.disconnect() in the
-    // cleanup below, which is safe to call regardless of connection state.
-    const socket = io(process.env.NEXT_PUBLIC_NEST_URL ?? 'http://localhost:3000', {
-      transports: ['websocket'], // no sticky sessions needed behind a load balancer
-      auth: (cb) => {
-        fetch('/api/ws-ticket')
-=======
-    // callback below. There's no async gap before the socket exists, so a
-    // fast unmount is handled entirely by calling socket.disconnect() in the
-    // cleanup below, which is safe to call regardless of connection state.
-    const socket = io(process.env.NEXT_PUBLIC_GATEWAY_URL ?? 'http://localhost:3020', {
-      transports: ['websocket'], // no sticky sessions needed behind a load balancer
-      auth: (cb) => {
-        fetch('/api/ws-ticket')
->>>>>>> REPLACE
+```diff file=web/app/chat/chat-client.tsx
+@@
+     // fast unmount is handled entirely by calling socket.disconnect() in the
+     // cleanup below, which is safe to call regardless of connection state.
++    const socket = io(process.env.NEXT_PUBLIC_GATEWAY_URL ?? 'http://localhost:3020', {
+-    const socket = io(process.env.NEXT_PUBLIC_NEST_URL ?? 'http://localhost:3000', {
+       transports: ['websocket'], // no sticky sessions needed behind a load balancer
+       auth: (cb) => {
 ```
 
 ```delete
@@ -5642,24 +5218,14 @@ npx jest src/realtime/message-subscriber.multi-instance --forceExit
 
 **Sửa file** `gateway/src/realtime/message-subscriber.service.ts`:
 
-```edit file=gateway/src/realtime/message-subscriber.service.ts
-<<<<<<< SEARCH
-    this.sub.on('message', (_channel: string, raw: string) => {
-      try {
-        const { roomId, message } = JSON.parse(raw) as ChatMessagePayload;
-        this.gateway.server.to(roomId).emit('message:new', message);
-      } catch (err) {
-        this.logger.error(`failed to handle ${CHANNEL} payload: ${(err as Error).message}`);
-      }
-=======
-    this.sub.on('message', (_channel: string, raw: string) => {
-      try {
-        const { roomId, message } = JSON.parse(raw) as ChatMessagePayload;
-        this.gateway.server.local.to(roomId).emit('message:new', message);
-      } catch (err) {
-        this.logger.error(`failed to handle ${CHANNEL} payload: ${(err as Error).message}`);
-      }
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/message-subscriber.service.ts
+@@
+       try {
+         const { roomId, message } = JSON.parse(raw) as ChatMessagePayload;
++        this.gateway.server.local.to(roomId).emit('message:new', message);
+-        this.gateway.server.to(roomId).emit('message:new', message);
+       } catch (err) {
+         this.logger.error(`failed to handle ${CHANNEL} payload: ${(err as Error).message}`);
 ```
 
 1. *Nghĩa là gì:* `server.local` là chế độ của Socket.IO: lệnh `emit` chỉ áp dụng cho các socket **đang nối với process này**, không đi qua adapter.
@@ -5716,79 +5282,62 @@ git add -A && git commit -qm "fix(gateway): emit message:new locally to avoid cr
 
 **Sửa file** `gateway/src/realtime/internal-chat.client.spec.ts`:
 
-```edit file=gateway/src/realtime/internal-chat.client.spec.ts
-<<<<<<< SEARCH
-import { randomUUID } from 'crypto';
-import { InternalChatClient } from './internal-chat.client';
-import { startChatStub, ChatStub } from '../../test/chat-stub';
-
-describe('InternalChatClient', () => {
-  let stub: ChatStub;
-  let client: InternalChatClient;
-=======
-import { randomUUID } from 'crypto';
-import { createServer, Server as HttpServer } from 'http';
-import { AddressInfo } from 'net';
-import { InternalChatClient } from './internal-chat.client';
-import { startChatStub, ChatStub } from '../../test/chat-stub';
-
-/** A bare HTTP server that returns a fixed non-2xx status for every request. */
-function startFailingServer(status: number): Promise<{ url: string; server: HttpServer }> {
-  return new Promise((resolve) => {
-    const server = createServer((_req, res) => {
-      res.statusCode = status;
-      res.end(JSON.stringify({ message: 'boom' }));
-    });
-    server.listen(0, '127.0.0.1', () => {
-      const port = (server.address() as AddressInfo).port;
-      resolve({ url: `http://127.0.0.1:${port}`, server });
-    });
-  });
-}
-
-describe('InternalChatClient', () => {
-  let stub: ChatStub;
-  let client: InternalChatClient;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-    expect(result).toEqual({ success: false, error: 'Not a member of this room' });
-  });
-});
-=======
-
-    expect(result).toEqual({ success: false, error: 'Not a member of this room' });
-  });
-
-  describe('when chat-service responds with a non-2xx status', () => {
-    let failing: { url: string; server: HttpServer };
-    let failingClient: InternalChatClient;
-
-    beforeAll(async () => {
-      failing = await startFailingServer(500);
-      process.env.CHAT_SERVICE_URL = failing.url;
-      failingClient = new InternalChatClient();
-    });
-
-    afterAll(async () => {
-      process.env.CHAT_SERVICE_URL = stub.url;
-      await new Promise<void>((resolve) => failing.server.close(() => resolve()));
-    });
-
-    it('checkMembership throws a clear error instead of treating the body as a valid response', async () => {
-      await expect(failingClient.checkMembership(randomUUID(), randomUUID())).rejects.toThrow(
-        /chat-service responded 500/,
-      );
-    });
-
-    it('listRoomIds throws a clear error instead of treating the body as a valid response', async () => {
-      await expect(failingClient.listRoomIds(randomUUID())).rejects.toThrow(
-        /chat-service responded 500/,
-      );
-    });
-  });
-});
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/internal-chat.client.spec.ts
+@@
+ import { randomUUID } from 'crypto';
++import { createServer, Server as HttpServer } from 'http';
++import { AddressInfo } from 'net';
+ import { InternalChatClient } from './internal-chat.client';
+ import { startChatStub, ChatStub } from '../../test/chat-stub';
+ 
++/** A bare HTTP server that returns a fixed non-2xx status for every request. */
++function startFailingServer(status: number): Promise<{ url: string; server: HttpServer }> {
++  return new Promise((resolve) => {
++    const server = createServer((_req, res) => {
++      res.statusCode = status;
++      res.end(JSON.stringify({ message: 'boom' }));
++    });
++    server.listen(0, '127.0.0.1', () => {
++      const port = (server.address() as AddressInfo).port;
++      resolve({ url: `http://127.0.0.1:${port}`, server });
++    });
++  });
++}
++
+ describe('InternalChatClient', () => {
+   let stub: ChatStub;
+@@
+     expect(result).toEqual({ success: false, error: 'Not a member of this room' });
+   });
++
++  describe('when chat-service responds with a non-2xx status', () => {
++    let failing: { url: string; server: HttpServer };
++    let failingClient: InternalChatClient;
++
++    beforeAll(async () => {
++      failing = await startFailingServer(500);
++      process.env.CHAT_SERVICE_URL = failing.url;
++      failingClient = new InternalChatClient();
++    });
++
++    afterAll(async () => {
++      process.env.CHAT_SERVICE_URL = stub.url;
++      await new Promise<void>((resolve) => failing.server.close(() => resolve()));
++    });
++
++    it('checkMembership throws a clear error instead of treating the body as a valid response', async () => {
++      await expect(failingClient.checkMembership(randomUUID(), randomUUID())).rejects.toThrow(
++        /chat-service responded 500/,
++      );
++    });
++
++    it('listRoomIds throws a clear error instead of treating the body as a valid response', async () => {
++      await expect(failingClient.listRoomIds(randomUUID())).rejects.toThrow(
++        /chat-service responded 500/,
++      );
++    });
++  });
+ });
 ```
 
 **Tạo file** `gateway/src/realtime/events.gateway.unreachable-chat-service.spec.ts`:
@@ -5899,140 +5448,79 @@ npx jest src/realtime/events.gateway.unreachable-chat-service -t "acks room:subs
 
 **Sửa file** `gateway/src/realtime/internal-chat.client.ts`:
 
-```edit file=gateway/src/realtime/internal-chat.client.ts
-<<<<<<< SEARCH
-import { Injectable } from '@nestjs/common';
-
-@Injectable()
-export class InternalChatClient {
-  private get baseUrl(): string {
-=======
-import { Injectable } from '@nestjs/common';
-
-const INTERNAL_REQUEST_TIMEOUT_MS = 5000;
-
-@Injectable()
-export class InternalChatClient {
-  private get baseUrl(): string {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  async checkMembership(roomId: string, userId: string): Promise<boolean> {
-    const res = await fetch(`${this.baseUrl}/internal/rooms/${roomId}/members/${userId}`, {
-      headers: { 'x-internal-secret': this.secret },
-    });
-    const body = (await res.json()) as { isMember: boolean };
-    return body.isMember;
-  }
-=======
-  async checkMembership(roomId: string, userId: string): Promise<boolean> {
-    const res = await fetch(`${this.baseUrl}/internal/rooms/${roomId}/members/${userId}`, {
-      headers: { 'x-internal-secret': this.secret },
-      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
-    });
-    if (!res.ok) {
-      throw new Error(`checkMembership failed: chat-service responded ${res.status}`);
-    }
-    const body = (await res.json()) as { isMember: boolean };
-    return body.isMember;
-  }
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  async listRoomIds(userId: string): Promise<string[]> {
-    const res = await fetch(`${this.baseUrl}/internal/users/${userId}/room-ids`, {
-      headers: { 'x-internal-secret': this.secret },
-    });
-    const body = (await res.json()) as { roomIds: string[] };
-    return body.roomIds;
-  }
-=======
-  async listRoomIds(userId: string): Promise<string[]> {
-    const res = await fetch(`${this.baseUrl}/internal/users/${userId}/room-ids`, {
-      headers: { 'x-internal-secret': this.secret },
-      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
-    });
-    if (!res.ok) {
-      throw new Error(`listRoomIds failed: chat-service responded ${res.status}`);
-    }
-    const body = (await res.json()) as { roomIds: string[] };
-    return body.roomIds;
-  }
->>>>>>> REPLACE
-<<<<<<< SEARCH
-        'x-internal-user-id': userId,
-      },
-      body: JSON.stringify({ content }),
-    });
-
-    if (res.ok) {
-=======
-        'x-internal-user-id': userId,
-      },
-      body: JSON.stringify({ content }),
-      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
-    });
-
-    if (res.ok) {
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/internal-chat.client.ts
+@@
+ import { Injectable } from '@nestjs/common';
+ 
++const INTERNAL_REQUEST_TIMEOUT_MS = 5000;
++
+ @Injectable()
+ export class InternalChatClient {
+@@
+     const res = await fetch(`${this.baseUrl}/internal/rooms/${roomId}/members/${userId}`, {
+       headers: { 'x-internal-secret': this.secret },
++      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
+     });
++    if (!res.ok) {
++      throw new Error(`checkMembership failed: chat-service responded ${res.status}`);
++    }
+     const body = (await res.json()) as { isMember: boolean };
+     return body.isMember;
+@@
+     const res = await fetch(`${this.baseUrl}/internal/users/${userId}/room-ids`, {
+       headers: { 'x-internal-secret': this.secret },
++      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
+     });
++    if (!res.ok) {
++      throw new Error(`listRoomIds failed: chat-service responded ${res.status}`);
++    }
+     const body = (await res.json()) as { roomIds: string[] };
+     return body.roomIds;
+@@
+       },
+       body: JSON.stringify({ content }),
++      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
+     });
+ 
 ```
 
 **Sửa file** `gateway/src/realtime/events.gateway.ts`:
 
-```edit file=gateway/src/realtime/events.gateway.ts
-<<<<<<< SEARCH
-    @ConnectedSocket() client: Socket,
-    @MessageBody() body: { roomId: string },
-  ): Promise<AckResponse> {
-    const isMember = await this.internalChatClient.checkMembership(body.roomId, client.data.userId);
-    if (!isMember) {
-      return { success: false, error: 'Not a member of this room' };
-    }
-    await client.join(body.roomId);
-    return { success: true };
-  }
-
-  @SubscribeMessage('message:send')
-=======
-    @ConnectedSocket() client: Socket,
-    @MessageBody() body: { roomId: string },
-  ): Promise<AckResponse> {
-    try {
-      const isMember = await this.internalChatClient.checkMembership(body.roomId, client.data.userId);
-      if (!isMember) {
-        return { success: false, error: 'Not a member of this room' };
-      }
-      await client.join(body.roomId);
-      return { success: true };
-    } catch (err) {
-      this.logger.error(`room:subscribe failed: ${(err as Error).message}`);
-      return { success: false, error: 'Service unavailable' };
-    }
-  }
-
-  @SubscribeMessage('message:send')
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      return { success: false, error: 'content must not be empty' };
-    }
-
-    const result = await this.internalChatClient.sendMessage(body.roomId, client.data.userId, body.content);
-    return result;
-  }
-
-  @SubscribeMessage('room:unsubscribe')
-=======
-      return { success: false, error: 'content must not be empty' };
-    }
-
-    try {
-      return await this.internalChatClient.sendMessage(body.roomId, client.data.userId, body.content);
-    } catch (err) {
-      this.logger.error(`message:send failed: ${(err as Error).message}`);
-      return { success: false, error: 'Service unavailable' };
-    }
-  }
-
-  @SubscribeMessage('room:unsubscribe')
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/events.gateway.ts
+@@
+     @MessageBody() body: { roomId: string },
+   ): Promise<AckResponse> {
++    try {
++      const isMember = await this.internalChatClient.checkMembership(body.roomId, client.data.userId);
++      if (!isMember) {
++        return { success: false, error: 'Not a member of this room' };
++      }
++      await client.join(body.roomId);
++      return { success: true };
++    } catch (err) {
++      this.logger.error(`room:subscribe failed: ${(err as Error).message}`);
++      return { success: false, error: 'Service unavailable' };
+-    const isMember = await this.internalChatClient.checkMembership(body.roomId, client.data.userId);
+-    if (!isMember) {
+-      return { success: false, error: 'Not a member of this room' };
+     }
+-    await client.join(body.roomId);
+-    return { success: true };
+   }
+ 
+@@
+     }
+ 
++    try {
++      return await this.internalChatClient.sendMessage(body.roomId, client.data.userId, body.content);
++    } catch (err) {
++      this.logger.error(`message:send failed: ${(err as Error).message}`);
++      return { success: false, error: 'Service unavailable' };
++    }
+-    const result = await this.internalChatClient.sendMessage(body.roomId, client.data.userId, body.content);
+-    return result;
+   }
+ 
 ```
 
 1. *Nghĩa là gì:* client kiểm `res.ok` và đặt timeout; handler bao lời gọi bằng `try/catch` rồi ack lỗi chung.
@@ -6092,90 +5580,73 @@ console.log(new URL('http://chat/internal/rooms/' + encodeURIComponent(roomId) +
 
 **Sửa file** `gateway/src/realtime/internal-chat.client.spec.ts`:
 
-```edit file=gateway/src/realtime/internal-chat.client.spec.ts
-<<<<<<< SEARCH
-  });
-}
-
-describe('InternalChatClient', () => {
-  let stub: ChatStub;
-  let client: InternalChatClient;
-=======
-  });
-}
-
-/** A bare HTTP server that records the raw (still percent-encoded) request path. */
-function startCapturingServer(): Promise<{ url: string; server: HttpServer; lastPath: () => string | undefined }> {
-  let lastPath: string | undefined;
-  return new Promise((resolve) => {
-    const server = createServer((req, res) => {
-      lastPath = req.url;
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ isMember: false, roomIds: [] }));
-    });
-    server.listen(0, '127.0.0.1', () => {
-      const port = (server.address() as AddressInfo).port;
-      resolve({ url: `http://127.0.0.1:${port}`, server, lastPath: () => lastPath });
-    });
-  });
-}
-
-describe('InternalChatClient', () => {
-  let stub: ChatStub;
-  let client: InternalChatClient;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      );
-    });
-  });
-});
-=======
-      );
-    });
-  });
-
-  describe('path injection via unescaped roomId/userId', () => {
-    let capturing: { url: string; server: HttpServer; lastPath: () => string | undefined };
-    let capturingClient: InternalChatClient;
-
-    beforeAll(async () => {
-      capturing = await startCapturingServer();
-      process.env.CHAT_SERVICE_URL = capturing.url;
-      capturingClient = new InternalChatClient();
-    });
-
-    afterAll(async () => {
-      process.env.CHAT_SERVICE_URL = stub.url;
-      await new Promise<void>((resolve) => capturing.server.close(() => resolve()));
-    });
-
-    it('percent-encodes a roomId containing / and # before checkMembership builds the URL', async () => {
-      const dangerousRoomId = '../internal/users/victim/room-ids#';
-      await capturingClient.checkMembership(dangerousRoomId, randomUUID());
-
-      const requestedPath = capturing.lastPath();
-      expect(requestedPath).toBeDefined();
-      // The dangerous segment must land, escaped, inside the single
-      // /members/ segment it belongs to -- never break out into a
-      // different path or carry a literal "/" or "#".
-      expect(requestedPath).toMatch(/^\/internal\/rooms\/[^/]+\/members\/[^/]+$/);
-      expect(requestedPath).not.toContain('/internal/users/victim/room-ids');
-      expect(requestedPath).toContain(encodeURIComponent(dangerousRoomId));
-    });
-
-    it('percent-encodes a userId containing / and # before listRoomIds builds the URL', async () => {
-      const dangerousUserId = '../rooms/TARGET/members/OTHER#';
-      await capturingClient.listRoomIds(dangerousUserId);
-
-      const requestedPath = capturing.lastPath();
-      expect(requestedPath).toBeDefined();
-      expect(requestedPath).toMatch(/^\/internal\/users\/[^/]+\/room-ids$/);
-      expect(requestedPath).not.toContain('/rooms/TARGET/members/OTHER');
-      expect(requestedPath).toContain(encodeURIComponent(dangerousUserId));
-    });
-  });
-});
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/internal-chat.client.spec.ts
+@@
+ }
+ 
++/** A bare HTTP server that records the raw (still percent-encoded) request path. */
++function startCapturingServer(): Promise<{ url: string; server: HttpServer; lastPath: () => string | undefined }> {
++  let lastPath: string | undefined;
++  return new Promise((resolve) => {
++    const server = createServer((req, res) => {
++      lastPath = req.url;
++      res.setHeader('Content-Type', 'application/json');
++      res.end(JSON.stringify({ isMember: false, roomIds: [] }));
++    });
++    server.listen(0, '127.0.0.1', () => {
++      const port = (server.address() as AddressInfo).port;
++      resolve({ url: `http://127.0.0.1:${port}`, server, lastPath: () => lastPath });
++    });
++  });
++}
++
+ describe('InternalChatClient', () => {
+   let stub: ChatStub;
+@@
+     });
+   });
++
++  describe('path injection via unescaped roomId/userId', () => {
++    let capturing: { url: string; server: HttpServer; lastPath: () => string | undefined };
++    let capturingClient: InternalChatClient;
++
++    beforeAll(async () => {
++      capturing = await startCapturingServer();
++      process.env.CHAT_SERVICE_URL = capturing.url;
++      capturingClient = new InternalChatClient();
++    });
++
++    afterAll(async () => {
++      process.env.CHAT_SERVICE_URL = stub.url;
++      await new Promise<void>((resolve) => capturing.server.close(() => resolve()));
++    });
++
++    it('percent-encodes a roomId containing / and # before checkMembership builds the URL', async () => {
++      const dangerousRoomId = '../internal/users/victim/room-ids#';
++      await capturingClient.checkMembership(dangerousRoomId, randomUUID());
++
++      const requestedPath = capturing.lastPath();
++      expect(requestedPath).toBeDefined();
++      // The dangerous segment must land, escaped, inside the single
++      // /members/ segment it belongs to -- never break out into a
++      // different path or carry a literal "/" or "#".
++      expect(requestedPath).toMatch(/^\/internal\/rooms\/[^/]+\/members\/[^/]+$/);
++      expect(requestedPath).not.toContain('/internal/users/victim/room-ids');
++      expect(requestedPath).toContain(encodeURIComponent(dangerousRoomId));
++    });
++
++    it('percent-encodes a userId containing / and # before listRoomIds builds the URL', async () => {
++      const dangerousUserId = '../rooms/TARGET/members/OTHER#';
++      await capturingClient.listRoomIds(dangerousUserId);
++
++      const requestedPath = capturing.lastPath();
++      expect(requestedPath).toBeDefined();
++      expect(requestedPath).toMatch(/^\/internal\/users\/[^/]+\/room-ids$/);
++      expect(requestedPath).not.toContain('/rooms/TARGET/members/OTHER');
++      expect(requestedPath).toContain(encodeURIComponent(dangerousUserId));
++    });
++  });
+ });
 ```
 
 ```bash run cwd=gateway expect=fail match="Expected pattern" timeout=300
@@ -6188,67 +5659,37 @@ npx jest src/realtime/internal-chat.client --forceExit
 
 **Sửa file** `gateway/src/realtime/internal-chat.client.ts`:
 
-```edit file=gateway/src/realtime/internal-chat.client.ts
-<<<<<<< SEARCH
-  }
-
-  async checkMembership(roomId: string, userId: string): Promise<boolean> {
-    const res = await fetch(`${this.baseUrl}/internal/rooms/${roomId}/members/${userId}`, {
-      headers: { 'x-internal-secret': this.secret },
-      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
-    });
-    if (!res.ok) {
-      throw new Error(`checkMembership failed: chat-service responded ${res.status}`);
-    }
-=======
-  }
-
-  async checkMembership(roomId: string, userId: string): Promise<boolean> {
-    const res = await fetch(
-      `${this.baseUrl}/internal/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(userId)}`,
-      {
-        headers: { 'x-internal-secret': this.secret },
-        signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
-      },
-    );
-    if (!res.ok) {
-      throw new Error(`checkMembership failed: chat-service responded ${res.status}`);
-    }
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  }
-
-  async listRoomIds(userId: string): Promise<string[]> {
-    const res = await fetch(`${this.baseUrl}/internal/users/${userId}/room-ids`, {
-      headers: { 'x-internal-secret': this.secret },
-      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
-    });
-=======
-  }
-
-  async listRoomIds(userId: string): Promise<string[]> {
-    const res = await fetch(`${this.baseUrl}/internal/users/${encodeURIComponent(userId)}/room-ids`, {
-      headers: { 'x-internal-secret': this.secret },
-      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
-    });
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    userId: string,
-    content: string,
-  ): Promise<{ success: true } | { success: false; error: string }> {
-    const res = await fetch(`${this.baseUrl}/rooms/${roomId}/messages`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-=======
-    userId: string,
-    content: string,
-  ): Promise<{ success: true } | { success: false; error: string }> {
-    const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/messages`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/internal-chat.client.ts
+@@
+ 
+   async checkMembership(roomId: string, userId: string): Promise<boolean> {
++    const res = await fetch(
++      `${this.baseUrl}/internal/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(userId)}`,
++      {
++        headers: { 'x-internal-secret': this.secret },
++        signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
++      },
++    );
+-    const res = await fetch(`${this.baseUrl}/internal/rooms/${roomId}/members/${userId}`, {
+-      headers: { 'x-internal-secret': this.secret },
+-      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
+-    });
+     if (!res.ok) {
+       throw new Error(`checkMembership failed: chat-service responded ${res.status}`);
+@@
+ 
+   async listRoomIds(userId: string): Promise<string[]> {
++    const res = await fetch(`${this.baseUrl}/internal/users/${encodeURIComponent(userId)}/room-ids`, {
+-    const res = await fetch(`${this.baseUrl}/internal/users/${userId}/room-ids`, {
+       headers: { 'x-internal-secret': this.secret },
+       signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
+@@
+     content: string,
+   ): Promise<{ success: true } | { success: false; error: string }> {
++    const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/messages`, {
+-    const res = await fetch(`${this.baseUrl}/rooms/${roomId}/messages`, {
+       method: 'POST',
+       headers: {
 ```
 
 1. *Nghĩa là gì:* mọi tham số của client được percent-encode, nên `/` → `%2F`, `#` → `%23`, `?` → `%3F`.

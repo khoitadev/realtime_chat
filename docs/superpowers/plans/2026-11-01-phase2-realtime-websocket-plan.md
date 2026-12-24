@@ -475,40 +475,33 @@ Lịch sử thật của hai khẳng định này là một bài học nhỏ v�
 
 **Sửa file** `src/rooms/rooms.service.spec.ts`:
 
-```edit file=src/rooms/rooms.service.spec.ts
-<<<<<<< SEARCH
-      expect(page2.items.map((m) => m.content)).toEqual(['message-0', 'message-1']);
-    });
-  });
-});
-=======
-      expect(page2.items.map((m) => m.content)).toEqual(['message-0', 'message-1']);
-    });
-  });
-
-  describe('assertMember', () => {
-    it('resolves when the user is a member', async () => {
-      const user = await createUser('member@example.com');
-      const room = await roomsService.createRoom(user.id, { name: 'X' });
-
-      await expect(roomsService.assertMember(user.id, room.id)).resolves.toBeUndefined();
-    });
-
-    it('throws ForbiddenException when the user is not a member', async () => {
-      const owner = await createUser('owner5@example.com');
-      const outsider = await createUser('outsider3@example.com');
-      const room = await roomsService.createRoom(owner.id, { name: 'Y' });
-
-      await expect(roomsService.assertMember(outsider.id, room.id)).rejects.toThrow(
-        ForbiddenException,
-      );
-      await expect(roomsService.assertMember(outsider.id, room.id)).rejects.toThrow(
-        'Not a member of this room',
-      );
-    });
-  });
-});
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.spec.ts
+@@
+     });
+   });
++
++  describe('assertMember', () => {
++    it('resolves when the user is a member', async () => {
++      const user = await createUser('member@example.com');
++      const room = await roomsService.createRoom(user.id, { name: 'X' });
++
++      await expect(roomsService.assertMember(user.id, room.id)).resolves.toBeUndefined();
++    });
++
++    it('throws ForbiddenException when the user is not a member', async () => {
++      const owner = await createUser('owner5@example.com');
++      const outsider = await createUser('outsider3@example.com');
++      const room = await roomsService.createRoom(owner.id, { name: 'Y' });
++
++      await expect(roomsService.assertMember(outsider.id, room.id)).rejects.toThrow(
++        ForbiddenException,
++      );
++      await expect(roomsService.assertMember(outsider.id, room.id)).rejects.toThrow(
++        'Not a member of this room',
++      );
++    });
++  });
+ });
 ```
 
 ```bash run expect=fail match="TS2341"
@@ -521,43 +514,25 @@ npx jest src/rooms
 
 **Sửa file** `src/rooms/rooms.service.ts`:
 
-```edit file=src/rooms/rooms.service.ts
-<<<<<<< SEARCH
-    return memberships.map((m) => m.room);
-  }
-
-  private async assertMember(userId: string, roomId: string): Promise<void> {
-    const membership = await this.prisma.roomMember.findUnique({
-      where: { roomId_userId: { roomId, userId } },
-    });
-=======
-    return memberships.map((m) => m.room);
-  }
-
-  async assertMember(userId: string, roomId: string): Promise<void> {
-    const membership = await this.prisma.roomMember.findUnique({
-      where: { roomId_userId: { roomId, userId } },
-    });
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.ts
+@@
+   }
+ 
++  async assertMember(userId: string, roomId: string): Promise<void> {
+-  private async assertMember(userId: string, roomId: string): Promise<void> {
+     const membership = await this.prisma.roomMember.findUnique({
+       where: { roomId_userId: { roomId, userId } },
 ```
 
 **Sửa file** `src/rooms/rooms.module.ts`:
 
-```edit file=src/rooms/rooms.module.ts
-<<<<<<< SEARCH
-  imports: [PassportModule],
-  controllers: [RoomsController],
-  providers: [RoomsService],
-})
-export class RoomsModule {}
-=======
-  imports: [PassportModule],
-  controllers: [RoomsController],
-  providers: [RoomsService],
-  exports: [RoomsService],
-})
-export class RoomsModule {}
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.module.ts
+@@
+   controllers: [RoomsController],
+   providers: [RoomsService],
++  exports: [RoomsService],
+ })
+ export class RoomsModule {}
 ```
 
 1. **Nghĩa là gì:** bỏ từ khoá `private` ở `assertMember`; thêm `exports: [RoomsService]` vào `RoomsModule`.
@@ -771,70 +746,63 @@ Ba test: thành viên subscribe được; **người ngoài** bị từ chối �
 
 **Sửa file** `src/realtime/events.gateway.spec.ts`:
 
-```edit file=src/realtime/events.gateway.spec.ts
-<<<<<<< SEARCH
-      await expect(connectWithTicket(ticket)).rejects.toBeDefined();
-    });
-  });
-});
-=======
-      await expect(connectWithTicket(ticket)).rejects.toBeDefined();
-    });
-  });
-
-  describe('room:subscribe / room:unsubscribe', () => {
-    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
-      return new Promise((resolve) => socket.emit(event, payload, resolve));
-    }
-
-    it('allows a member to subscribe to a room', async () => {
-      const user = await createUser('subuser@example.com');
-      const room = await roomsService.createRoom(user.id, { name: 'Sub' });
-      const ticket = wsTicketService.issue(user.id);
-      const socket = await connectWithTicket(ticket);
-
-      const ack = await emitWithAck<{ success: boolean }>(socket, 'room:subscribe', {
-        roomId: room.id,
-      });
-
-      expect(ack.success).toBe(true);
-      socket.disconnect();
-    });
-
-    it('rejects subscribe when the user is not a member', async () => {
-      const owner = await createUser('subowner@example.com');
-      const outsider = await createUser('suboutsider@example.com');
-      const room = await roomsService.createRoom(owner.id, { name: 'SubPrivate' });
-      const ticket = wsTicketService.issue(outsider.id);
-      const socket = await connectWithTicket(ticket);
-
-      const ack = await emitWithAck<{ success: boolean; error?: string }>(
-        socket,
-        'room:subscribe',
-        { roomId: room.id },
-      );
-
-      expect(ack.success).toBe(false);
-      expect(ack.error).toBe('Not a member of this room');
-      socket.disconnect();
-    });
-
-    it('allows unsubscribing without a membership check', async () => {
-      const user = await createUser('unsubuser@example.com');
-      const room = await roomsService.createRoom(user.id, { name: 'Unsub' });
-      const ticket = wsTicketService.issue(user.id);
-      const socket = await connectWithTicket(ticket);
-
-      const ack = await emitWithAck<{ success: boolean }>(socket, 'room:unsubscribe', {
-        roomId: room.id,
-      });
-
-      expect(ack.success).toBe(true);
-      socket.disconnect();
-    });
-  });
-});
->>>>>>> REPLACE
+```diff file=src/realtime/events.gateway.spec.ts
+@@
+     });
+   });
++
++  describe('room:subscribe / room:unsubscribe', () => {
++    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
++      return new Promise((resolve) => socket.emit(event, payload, resolve));
++    }
++
++    it('allows a member to subscribe to a room', async () => {
++      const user = await createUser('subuser@example.com');
++      const room = await roomsService.createRoom(user.id, { name: 'Sub' });
++      const ticket = wsTicketService.issue(user.id);
++      const socket = await connectWithTicket(ticket);
++
++      const ack = await emitWithAck<{ success: boolean }>(socket, 'room:subscribe', {
++        roomId: room.id,
++      });
++
++      expect(ack.success).toBe(true);
++      socket.disconnect();
++    });
++
++    it('rejects subscribe when the user is not a member', async () => {
++      const owner = await createUser('subowner@example.com');
++      const outsider = await createUser('suboutsider@example.com');
++      const room = await roomsService.createRoom(owner.id, { name: 'SubPrivate' });
++      const ticket = wsTicketService.issue(outsider.id);
++      const socket = await connectWithTicket(ticket);
++
++      const ack = await emitWithAck<{ success: boolean; error?: string }>(
++        socket,
++        'room:subscribe',
++        { roomId: room.id },
++      );
++
++      expect(ack.success).toBe(false);
++      expect(ack.error).toBe('Not a member of this room');
++      socket.disconnect();
++    });
++
++    it('allows unsubscribing without a membership check', async () => {
++      const user = await createUser('unsubuser@example.com');
++      const room = await roomsService.createRoom(user.id, { name: 'Unsub' });
++      const ticket = wsTicketService.issue(user.id);
++      const socket = await connectWithTicket(ticket);
++
++      const ack = await emitWithAck<{ success: boolean }>(socket, 'room:unsubscribe', {
++        roomId: room.id,
++      });
++
++      expect(ack.success).toBe(true);
++      socket.disconnect();
++    });
++  });
+ });
 ```
 
 Lần này ta chạy với `--testTimeout=3000` để bước đỏ ngắn lại (mặc định 15 giây/test, ba test treo sẽ mất 45 giây):
@@ -849,73 +817,55 @@ npx jest src/realtime/events --testTimeout=3000
 
 **Sửa file** `src/realtime/events.gateway.ts`:
 
-```edit file=src/realtime/events.gateway.ts
-<<<<<<< SEARCH
-import { Injectable } from '@nestjs/common';
-import { OnGatewayInit, WebSocketGateway } from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
-import { WsTicketService } from './ws-ticket.service';
-import { RoomsService } from '../rooms/rooms.service';
-
-@Injectable()
-@WebSocketGateway({ cors: true })
-export class EventsGateway implements OnGatewayInit {
-=======
-import { Injectable } from '@nestjs/common';
-import {
-  ConnectedSocket,
-  MessageBody,
-  OnGatewayInit,
-  SubscribeMessage,
-  WebSocketGateway,
-} from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
-import { WsTicketService } from './ws-ticket.service';
-import { RoomsService } from '../rooms/rooms.service';
-
-interface AckResponse {
-  success: boolean;
-  error?: string;
-}
-
-@Injectable()
-@WebSocketGateway({ cors: true })
-export class EventsGateway implements OnGatewayInit {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      next();
-    });
-  }
-}
-=======
-      next();
-    });
-  }
-
-  @SubscribeMessage('room:subscribe')
-  async handleSubscribe(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() body: { roomId: string },
-  ): Promise<AckResponse> {
-    try {
-      await this.roomsService.assertMember(client.data.userId, body.roomId);
-      await client.join(body.roomId);
-      return { success: true };
-    } catch (err) {
-      return { success: false, error: (err as Error).message };
-    }
-  }
-
-  @SubscribeMessage('room:unsubscribe')
-  async handleUnsubscribe(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() body: { roomId: string },
-  ): Promise<AckResponse> {
-    await client.leave(body.roomId);
-    return { success: true };
-  }
-}
->>>>>>> REPLACE
+```diff file=src/realtime/events.gateway.ts
+@@
+ import { Injectable } from '@nestjs/common';
++import {
++  ConnectedSocket,
++  MessageBody,
++  OnGatewayInit,
++  SubscribeMessage,
++  WebSocketGateway,
++} from '@nestjs/websockets';
+-import { OnGatewayInit, WebSocketGateway } from '@nestjs/websockets';
+ import { Server, Socket } from 'socket.io';
+ import { WsTicketService } from './ws-ticket.service';
+ import { RoomsService } from '../rooms/rooms.service';
+ 
++interface AckResponse {
++  success: boolean;
++  error?: string;
++}
++
+ @Injectable()
+ @WebSocketGateway({ cors: true })
+@@
+     });
+   }
++
++  @SubscribeMessage('room:subscribe')
++  async handleSubscribe(
++    @ConnectedSocket() client: Socket,
++    @MessageBody() body: { roomId: string },
++  ): Promise<AckResponse> {
++    try {
++      await this.roomsService.assertMember(client.data.userId, body.roomId);
++      await client.join(body.roomId);
++      return { success: true };
++    } catch (err) {
++      return { success: false, error: (err as Error).message };
++    }
++  }
++
++  @SubscribeMessage('room:unsubscribe')
++  async handleUnsubscribe(
++    @ConnectedSocket() client: Socket,
++    @MessageBody() body: { roomId: string },
++  ): Promise<AckResponse> {
++    await client.leave(body.roomId);
++    return { success: true };
++  }
+ }
 ```
 
 1. **Nghĩa là gì:** `@SubscribeMessage('room:subscribe')` gắn method với sự kiện; `@ConnectedSocket()` đưa vào socket của người gửi; `@MessageBody()` đưa vào payload. **Giá trị `return` của handler được NestJS gọi vào ack của client.**
@@ -964,90 +914,83 @@ Ba ca:
 
 **Sửa file** `src/realtime/events.gateway.spec.ts`:
 
-```edit file=src/realtime/events.gateway.spec.ts
-<<<<<<< SEARCH
-      socket.disconnect();
-    });
-  });
-});
-=======
-      socket.disconnect();
-    });
-  });
-
-  describe('message:send', () => {
-    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
-      return new Promise((resolve) => socket.emit(event, payload, resolve));
-    }
-
-    it('persists the message, acks success, and broadcasts message:new to subscribers', async () => {
-      const user = await createUser('sender-ws@example.com');
-      const room = await roomsService.createRoom(user.id, { name: 'Broadcast' });
-
-      const socketA = await connectWithTicket(wsTicketService.issue(user.id)); // sender
-      const socketB = await connectWithTicket(wsTicketService.issue(user.id)); // second tab
-
-      await emitWithAck(socketA, 'room:subscribe', { roomId: room.id });
-      await emitWithAck(socketB, 'room:subscribe', { roomId: room.id });
-
-      const receivedByB = new Promise<{ content: string }>((resolve) =>
-        socketB.once('message:new', resolve),
-      );
-      const receivedByA = new Promise<{ content: string }>((resolve) =>
-        socketA.once('message:new', resolve),
-      );
-
-      const ack = await emitWithAck<{ success: boolean }>(socketA, 'message:send', {
-        roomId: room.id,
-        content: 'hello from A',
-      });
-
-      expect(ack.success).toBe(true);
-      const [broadcastToB, broadcastToA] = await Promise.all([receivedByB, receivedByA]);
-      expect(broadcastToB.content).toBe('hello from A');
-      expect(broadcastToA.content).toBe('hello from A');
-
-      const stored = await prisma.message.findFirst({ where: { roomId: room.id } });
-      expect(stored?.content).toBe('hello from A');
-
-      socketA.disconnect();
-      socketB.disconnect();
-    });
-
-    it('rejects an empty message with an ack error', async () => {
-      const user = await createUser('emptysender@example.com');
-      const room = await roomsService.createRoom(user.id, { name: 'EmptyMsg' });
-      const socket = await connectWithTicket(wsTicketService.issue(user.id));
-      await emitWithAck(socket, 'room:subscribe', { roomId: room.id });
-
-      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
-        roomId: room.id,
-        content: '   ',
-      });
-
-      expect(ack.success).toBe(false);
-      expect(ack.error).toBe('content must not be empty');
-      socket.disconnect();
-    });
-
-    it('rejects when the sender is not a room member', async () => {
-      const owner = await createUser('msgowner-ws@example.com');
-      const outsider = await createUser('msgoutsider-ws@example.com');
-      const room = await roomsService.createRoom(owner.id, { name: 'PrivateWs' });
-      const socket = await connectWithTicket(wsTicketService.issue(outsider.id));
-
-      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
-        roomId: room.id,
-        content: 'intruder',
-      });
-
-      expect(ack.success).toBe(false);
-      expect(ack.error).toBe('Not a member of this room');
-      socket.disconnect();
-    });
-  });
-});
->>>>>>> REPLACE
+```diff file=src/realtime/events.gateway.spec.ts
+@@
+     });
+   });
++
++  describe('message:send', () => {
++    function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
++      return new Promise((resolve) => socket.emit(event, payload, resolve));
++    }
++
++    it('persists the message, acks success, and broadcasts message:new to subscribers', async () => {
++      const user = await createUser('sender-ws@example.com');
++      const room = await roomsService.createRoom(user.id, { name: 'Broadcast' });
++
++      const socketA = await connectWithTicket(wsTicketService.issue(user.id)); // sender
++      const socketB = await connectWithTicket(wsTicketService.issue(user.id)); // second tab
++
++      await emitWithAck(socketA, 'room:subscribe', { roomId: room.id });
++      await emitWithAck(socketB, 'room:subscribe', { roomId: room.id });
++
++      const receivedByB = new Promise<{ content: string }>((resolve) =>
++        socketB.once('message:new', resolve),
++      );
++      const receivedByA = new Promise<{ content: string }>((resolve) =>
++        socketA.once('message:new', resolve),
++      );
++
++      const ack = await emitWithAck<{ success: boolean }>(socketA, 'message:send', {
++        roomId: room.id,
++        content: 'hello from A',
++      });
++
++      expect(ack.success).toBe(true);
++      const [broadcastToB, broadcastToA] = await Promise.all([receivedByB, receivedByA]);
++      expect(broadcastToB.content).toBe('hello from A');
++      expect(broadcastToA.content).toBe('hello from A');
++
++      const stored = await prisma.message.findFirst({ where: { roomId: room.id } });
++      expect(stored?.content).toBe('hello from A');
++
++      socketA.disconnect();
++      socketB.disconnect();
++    });
++
++    it('rejects an empty message with an ack error', async () => {
++      const user = await createUser('emptysender@example.com');
++      const room = await roomsService.createRoom(user.id, { name: 'EmptyMsg' });
++      const socket = await connectWithTicket(wsTicketService.issue(user.id));
++      await emitWithAck(socket, 'room:subscribe', { roomId: room.id });
++
++      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
++        roomId: room.id,
++        content: '   ',
++      });
++
++      expect(ack.success).toBe(false);
++      expect(ack.error).toBe('content must not be empty');
++      socket.disconnect();
++    });
++
++    it('rejects when the sender is not a room member', async () => {
++      const owner = await createUser('msgowner-ws@example.com');
++      const outsider = await createUser('msgoutsider-ws@example.com');
++      const room = await roomsService.createRoom(owner.id, { name: 'PrivateWs' });
++      const socket = await connectWithTicket(wsTicketService.issue(outsider.id));
++
++      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
++        roomId: room.id,
++        content: 'intruder',
++      });
++
++      expect(ack.success).toBe(false);
++      expect(ack.error).toBe('Not a member of this room');
++      socket.disconnect();
++    });
++  });
+ });
 ```
 
 ```bash run expect=fail match="Exceeded timeout of 3000 ms" timeout=120
@@ -1060,72 +1003,45 @@ npx jest src/realtime/events --testTimeout=3000
 
 **Sửa file** `src/realtime/events.gateway.ts`:
 
-```edit file=src/realtime/events.gateway.ts
-<<<<<<< SEARCH
-  OnGatewayInit,
-  SubscribeMessage,
-  WebSocketGateway,
-} from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
-import { WsTicketService } from './ws-ticket.service';
-=======
-  OnGatewayInit,
-  SubscribeMessage,
-  WebSocketGateway,
-  WebSocketServer,
-} from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
-import { WsTicketService } from './ws-ticket.service';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-@Injectable()
-@WebSocketGateway({ cors: true })
-export class EventsGateway implements OnGatewayInit {
-  constructor(
-    private readonly wsTicketService: WsTicketService,
-    private readonly roomsService: RoomsService,
-=======
-@Injectable()
-@WebSocketGateway({ cors: true })
-export class EventsGateway implements OnGatewayInit {
-  @WebSocketServer()
-  server!: Server;
-
-  constructor(
-    private readonly wsTicketService: WsTicketService,
-    private readonly roomsService: RoomsService,
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    await client.leave(body.roomId);
-    return { success: true };
-  }
-}
-=======
-    await client.leave(body.roomId);
-    return { success: true };
-  }
-
-  @SubscribeMessage('message:send')
-  async handleMessageSend(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() body: { roomId: string; content: string },
-  ): Promise<AckResponse> {
-    if (!body.content || !body.content.trim()) {
-      return { success: false, error: 'content must not be empty' };
-    }
-
-    try {
-      const message = await this.roomsService.sendMessage(client.data.userId, body.roomId, {
-        content: body.content,
-      });
-      this.server.to(body.roomId).emit('message:new', message);
-      return { success: true };
-    } catch (err) {
-      return { success: false, error: (err as Error).message };
-    }
-  }
-}
->>>>>>> REPLACE
+```diff file=src/realtime/events.gateway.ts
+@@
+   SubscribeMessage,
+   WebSocketGateway,
++  WebSocketServer,
+ } from '@nestjs/websockets';
+ import { Server, Socket } from 'socket.io';
+@@
+ @WebSocketGateway({ cors: true })
+ export class EventsGateway implements OnGatewayInit {
++  @WebSocketServer()
++  server!: Server;
++
+   constructor(
+     private readonly wsTicketService: WsTicketService,
+@@
+     return { success: true };
+   }
++
++  @SubscribeMessage('message:send')
++  async handleMessageSend(
++    @ConnectedSocket() client: Socket,
++    @MessageBody() body: { roomId: string; content: string },
++  ): Promise<AckResponse> {
++    if (!body.content || !body.content.trim()) {
++      return { success: false, error: 'content must not be empty' };
++    }
++
++    try {
++      const message = await this.roomsService.sendMessage(client.data.userId, body.roomId, {
++        content: body.content,
++      });
++      this.server.to(body.roomId).emit('message:new', message);
++      return { success: true };
++    } catch (err) {
++      return { success: false, error: (err as Error).message };
++    }
++  }
+ }
 ```
 
 1. **Nghĩa là gì:** `@WebSocketServer() server` là handle tới server Socket.IO để phát; `handleMessageSend` kiểm nội dung, gọi `sendMessage`, rồi `this.server.to(body.roomId).emit('message:new', message)`.
@@ -1193,33 +1109,23 @@ export class RealtimeModule {}
 
 **Sửa file** `src/app.module.ts`:
 
-```edit file=src/app.module.ts
-<<<<<<< SEARCH
-import { PrismaModule } from './prisma/prisma.module';
-import { AuthModule } from './auth/auth.module';
-import { RoomsModule } from './rooms/rooms.module';
-
-@Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, AuthModule, RoomsModule],
-})
-export class AppModule {}
-=======
-import { PrismaModule } from './prisma/prisma.module';
-import { AuthModule } from './auth/auth.module';
-import { RoomsModule } from './rooms/rooms.module';
-import { RealtimeModule } from './realtime/realtime.module';
-
-@Module({
-  imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
-    PrismaModule,
-    AuthModule,
-    RoomsModule,
-    RealtimeModule,
-  ],
-})
-export class AppModule {}
->>>>>>> REPLACE
+```diff file=src/app.module.ts
+@@
+ import { AuthModule } from './auth/auth.module';
+ import { RoomsModule } from './rooms/rooms.module';
++import { RealtimeModule } from './realtime/realtime.module';
+ 
+ @Module({
++  imports: [
++    ConfigModule.forRoot({ isGlobal: true }),
++    PrismaModule,
++    AuthModule,
++    RoomsModule,
++    RealtimeModule,
++  ],
+-  imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, AuthModule, RoomsModule],
+ })
+ export class AppModule {}
 ```
 
 1. **Nghĩa là gì:** `imports: [RoomsModule]` để `EventsGateway` inject được `RoomsService` (nhờ `exports` ở Task 3). `exports: [WsTicketService]` để module khác (Task 8: `AuthModule`) lấy được service. Thêm `RealtimeModule` vào `imports` của `AppModule` thì Nest mới khởi tạo gateway.
@@ -1362,85 +1268,46 @@ npx jest src/auth/auth.controller
 
 **Sửa file** `src/auth/auth.controller.ts`:
 
-```edit file=src/auth/auth.controller.ts
-<<<<<<< SEARCH
-import { RefreshDto } from './dto/refresh.dto';
-import { JwtAuthGuard } from './jwt-auth.guard';
-import { PrismaService } from '../prisma/prisma.service';
-
-@Controller('auth')
-export class AuthController {
-  constructor(
-    private readonly authService: AuthService,
-    private readonly prisma: PrismaService,
-  ) {}
-
-  @Post('register')
-=======
-import { RefreshDto } from './dto/refresh.dto';
-import { JwtAuthGuard } from './jwt-auth.guard';
-import { PrismaService } from '../prisma/prisma.service';
-import { WsTicketService } from '../realtime/ws-ticket.service';
-
-@Controller('auth')
-export class AuthController {
-  constructor(
-    private readonly authService: AuthService,
-    private readonly prisma: PrismaService,
-    private readonly wsTicketService: WsTicketService,
-  ) {}
-
-  @Post('register')
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: req.user.id } });
-    return { id: user.id, email: user.email, displayName: user.displayName };
-  }
-}
-=======
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: req.user.id } });
-    return { id: user.id, email: user.email, displayName: user.displayName };
-  }
-
-  @Post('ws-ticket')
-  @UseGuards(JwtAuthGuard)
-  wsTicket(@Req() req: { user: { id: string } }) {
-    return { ticket: this.wsTicketService.issue(req.user.id), expiresIn: 30 };
-  }
-}
->>>>>>> REPLACE
+```diff file=src/auth/auth.controller.ts
+@@
+ import { JwtAuthGuard } from './jwt-auth.guard';
+ import { PrismaService } from '../prisma/prisma.service';
++import { WsTicketService } from '../realtime/ws-ticket.service';
+ 
+ @Controller('auth')
+@@
+     private readonly authService: AuthService,
+     private readonly prisma: PrismaService,
++    private readonly wsTicketService: WsTicketService,
+   ) {}
+ 
+@@
+     return { id: user.id, email: user.email, displayName: user.displayName };
+   }
++
++  @Post('ws-ticket')
++  @UseGuards(JwtAuthGuard)
++  wsTicket(@Req() req: { user: { id: string } }) {
++    return { ticket: this.wsTicketService.issue(req.user.id), expiresIn: 30 };
++  }
+ }
 ```
 
 **Sửa file** `src/auth/auth.module.ts`:
 
-```edit file=src/auth/auth.module.ts
-<<<<<<< SEARCH
-import { AuthService } from './auth.service';
-import { AuthController } from './auth.controller';
-import { JwtStrategy } from './jwt.strategy';
-
-@Module({
-  imports: [
-    ConfigModule,
-    PassportModule,
-    JwtModule.registerAsync({
-      imports: [ConfigModule],
-      inject: [ConfigService],
-=======
-import { AuthService } from './auth.service';
-import { AuthController } from './auth.controller';
-import { JwtStrategy } from './jwt.strategy';
-import { RealtimeModule } from '../realtime/realtime.module';
-
-@Module({
-  imports: [
-    ConfigModule,
-    PassportModule,
-    RealtimeModule,
-    JwtModule.registerAsync({
-      imports: [ConfigModule],
-      inject: [ConfigService],
->>>>>>> REPLACE
+```diff file=src/auth/auth.module.ts
+@@
+ import { AuthController } from './auth.controller';
+ import { JwtStrategy } from './jwt.strategy';
++import { RealtimeModule } from '../realtime/realtime.module';
+ 
+ @Module({
+@@
+     ConfigModule,
+     PassportModule,
++    RealtimeModule,
+     JwtModule.registerAsync({
+       imports: [ConfigModule],
 ```
 
 1. **Nghĩa là gì:** thêm `wsTicket` vào `AuthController` với `@UseGuards(JwtAuthGuard)`; inject `WsTicketService`; `AuthModule` import `RealtimeModule` để có provider đó.
@@ -1627,21 +1494,14 @@ Bạn thấy `error TS17004: Cannot use JSX unless the '--jsx' flag is provided`
 
 **Sửa file** `tsconfig.json`:
 
-```edit file=tsconfig.json
-<<<<<<< SEARCH
-    "strictBindCallApply": true,
-    "forceConsistentCasingInFileNames": true,
-    "noFallthroughCasesInSwitch": true
-  }
-}
-=======
-    "strictBindCallApply": true,
-    "forceConsistentCasingInFileNames": true,
-    "noFallthroughCasesInSwitch": true
-  },
-  "exclude": ["node_modules", "dist", "web"]
-}
->>>>>>> REPLACE
+```diff file=tsconfig.json
+@@
+     "forceConsistentCasingInFileNames": true,
+     "noFallthroughCasesInSwitch": true
++  },
++  "exclude": ["node_modules", "dist", "web"]
+-  }
+ }
 ```
 
 ```bash run
@@ -1658,18 +1518,13 @@ npm run build
 
 **Sửa file** `tsconfig.build.json`:
 
-```edit file=tsconfig.build.json
-<<<<<<< SEARCH
-{
-  "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "dist", "**/*spec.ts", "test"]
-}
-=======
-{
-  "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "dist", "web", "**/*spec.ts", "test"]
-}
->>>>>>> REPLACE
+```diff file=tsconfig.build.json
+@@
+ {
+   "extends": "./tsconfig.json",
++  "exclude": ["node_modules", "dist", "web", "**/*spec.ts", "test"]
+-  "exclude": ["node_modules", "dist", "**/*spec.ts", "test"]
+ }
 ```
 
 ```bash run timeout=300
@@ -2034,46 +1889,26 @@ Lần 1 thành công (nhờ refresh) nhưng lần 2 **thất bại** và user **
 
 **Sửa file** `web/lib/nest-fetch.ts`:
 
-```edit file=web/lib/nest-fetch.ts
-<<<<<<< SEARCH
-import { cookies } from 'next/headers';
-import { NEST_URL } from './nest';
-
-export async function nestFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  const cookieStore = cookies();
-  let accessToken = cookieStore.get('access_token')?.value;
-=======
-import { cookies } from 'next/headers';
-import { NEST_URL } from './nest';
-
-// nestFetch is only ever called from inside Next.js Route Handlers
-// (web/app/api/.../route.ts), where cookies() from next/headers is writable:
-// cookieStore.set(...) here is merged into that handler's returned
-// NextResponse. So when a refresh rotates the token pair, we persist the new
-// pair back onto the cookie store immediately — otherwise the next request
-// would present the now-revoked refresh token, which the backend's reuse
-// detection treats as theft and revokes every session for the user.
-export async function nestFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  const cookieStore = cookies();
-  let accessToken = cookieStore.get('access_token')?.value;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    if (refreshRes.ok) {
-      const tokens = await refreshRes.json();
-      accessToken = tokens.accessToken;
-      response = await doFetch(accessToken);
-    }
-  }
-=======
-    if (refreshRes.ok) {
-      const tokens = await refreshRes.json();
-      accessToken = tokens.accessToken;
-      cookieStore.set('access_token', tokens.accessToken, { httpOnly: true, path: '/' });
-      cookieStore.set('refresh_token', tokens.refreshToken, { httpOnly: true, path: '/' });
-      response = await doFetch(accessToken);
-    }
-  }
->>>>>>> REPLACE
+```diff file=web/lib/nest-fetch.ts
+@@
+ import { NEST_URL } from './nest';
+ 
++// nestFetch is only ever called from inside Next.js Route Handlers
++// (web/app/api/.../route.ts), where cookies() from next/headers is writable:
++// cookieStore.set(...) here is merged into that handler's returned
++// NextResponse. So when a refresh rotates the token pair, we persist the new
++// pair back onto the cookie store immediately — otherwise the next request
++// would present the now-revoked refresh token, which the backend's reuse
++// detection treats as theft and revokes every session for the user.
+ export async function nestFetch(path: string, init: RequestInit = {}): Promise<Response> {
+   const cookieStore = cookies();
+@@
+       const tokens = await refreshRes.json();
+       accessToken = tokens.accessToken;
++      cookieStore.set('access_token', tokens.accessToken, { httpOnly: true, path: '/' });
++      cookieStore.set('refresh_token', tokens.refreshToken, { httpOnly: true, path: '/' });
+       response = await doFetch(accessToken);
+     }
 ```
 
 1. **Nghĩa là gì:** ngay sau khi `/auth/refresh` trả cặp mới, gọi `cookieStore.set('access_token', …)` và `cookieStore.set('refresh_token', …)` (cùng tuỳ chọn `httpOnly`, `path: '/'` như lúc đăng nhập). Chú thích dài giải thích vì sao việc này làm được.
@@ -2591,113 +2426,83 @@ Kết nối đầu thành công; sau khi rớt, Socket.IO **tự thử lại** n
 
 **Sửa file** `web/app/chat/chat-client.tsx`:
 
-```edit file=web/app/chat/chat-client.tsx
-<<<<<<< SEARCH
-  }, [activeRoomId]);
-
-  useEffect(() => {
-    let socket: Socket;
-    (async () => {
-      const res = await fetch('/api/ws-ticket');
-      const { ticket } = await res.json();
-      socket = io(process.env.NEXT_PUBLIC_NEST_URL ?? 'http://localhost:3000', {
-        auth: { ticket },
-      });
-      socket.on('message:new', (message: Message) => {
-        if (message.roomId === activeRoomIdRef.current) {
-          setMessages((prev) => [...prev, message]);
-        }
-      });
-      socketRef.current = socket;
-    })();
-
-    return () => {
-      socket?.disconnect();
-    };
-  }, []);
-
-=======
-  }, [activeRoomId]);
-
-  useEffect(() => {
-    // Unlike the previous "fetch ticket then create socket" shape, io(...) is
-    // called synchronously here and the ticket is fetched fresh on every
-    // connection attempt (initial connect AND reconnect) via the auth
-    // callback below. There's no async gap before the socket exists, so a
-    // fast unmount is handled entirely by calling socket.disconnect() in the
-    // cleanup below, which is safe to call regardless of connection state.
-    const socket = io(process.env.NEXT_PUBLIC_NEST_URL ?? 'http://localhost:3000', {
-      auth: (cb) => {
-        fetch('/api/ws-ticket')
-          .then((res) => res.json())
-          .then(({ ticket }) => cb({ ticket }))
-          .catch(() => cb({}));
-      },
-    });
-
-    socket.on('message:new', (message: Message) => {
-      if (message.roomId === activeRoomIdRef.current) {
-        setMessages((prev) => [...prev, message]);
-      }
-    });
-
-    socket.on('connect', () => {
-      if (activeRoomIdRef.current) {
-        socket.emit('room:subscribe', { roomId: activeRoomIdRef.current });
-      }
-    });
-
-    socketRef.current = socket;
-
-    return () => {
-      socket.disconnect();
-    };
-  }, []);
-
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: newRoomName }),
-    });
-    const room: Room = await res.json();
-    setRooms((prev) => [...prev, room]);
-    setNewRoomName('');
-  }
-
-  async function joinRoom() {
-    await fetch(`/api/rooms/${joinRoomId}/join`, { method: 'POST' });
-    const res = await fetch('/api/rooms');
-    setRooms(await res.json());
-    setJoinRoomId('');
-  }
-=======
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: newRoomName }),
-    });
-    if (!res.ok) {
-      console.error('Failed to create room', res.status);
-      return;
-    }
-    const room: Room = await res.json();
-    setRooms((prev) => [...prev, room]);
-    setNewRoomName('');
-  }
-
-  async function joinRoom() {
-    const joinRes = await fetch(`/api/rooms/${joinRoomId}/join`, { method: 'POST' });
-    if (!joinRes.ok) {
-      console.error('Failed to join room', joinRes.status);
-      return;
-    }
-    const res = await fetch('/api/rooms');
-    if (!res.ok) {
-      console.error('Failed to list rooms', res.status);
-      return;
-    }
-    setRooms(await res.json());
-    setJoinRoomId('');
-  }
->>>>>>> REPLACE
+```diff file=web/app/chat/chat-client.tsx
+@@
+ 
+   useEffect(() => {
++    // Unlike the previous "fetch ticket then create socket" shape, io(...) is
++    // called synchronously here and the ticket is fetched fresh on every
++    // connection attempt (initial connect AND reconnect) via the auth
++    // callback below. There's no async gap before the socket exists, so a
++    // fast unmount is handled entirely by calling socket.disconnect() in the
++    // cleanup below, which is safe to call regardless of connection state.
++    const socket = io(process.env.NEXT_PUBLIC_NEST_URL ?? 'http://localhost:3000', {
++      auth: (cb) => {
++        fetch('/api/ws-ticket')
++          .then((res) => res.json())
++          .then(({ ticket }) => cb({ ticket }))
++          .catch(() => cb({}));
++      },
++    });
++
++    socket.on('message:new', (message: Message) => {
++      if (message.roomId === activeRoomIdRef.current) {
++        setMessages((prev) => [...prev, message]);
++      }
++    });
++
++    socket.on('connect', () => {
++      if (activeRoomIdRef.current) {
++        socket.emit('room:subscribe', { roomId: activeRoomIdRef.current });
++      }
++    });
++
++    socketRef.current = socket;
+-    let socket: Socket;
+-    (async () => {
+-      const res = await fetch('/api/ws-ticket');
+-      const { ticket } = await res.json();
+-      socket = io(process.env.NEXT_PUBLIC_NEST_URL ?? 'http://localhost:3000', {
+-        auth: { ticket },
+-      });
+-      socket.on('message:new', (message: Message) => {
+-        if (message.roomId === activeRoomIdRef.current) {
+-          setMessages((prev) => [...prev, message]);
+-        }
+-      });
+-      socketRef.current = socket;
+-    })();
+ 
+     return () => {
++      socket.disconnect();
+-      socket?.disconnect();
+     };
+   }, []);
+@@
+       body: JSON.stringify({ name: newRoomName }),
+     });
++    if (!res.ok) {
++      console.error('Failed to create room', res.status);
++      return;
++    }
+     const room: Room = await res.json();
+     setRooms((prev) => [...prev, room]);
+@@
+ 
+   async function joinRoom() {
++    const joinRes = await fetch(`/api/rooms/${joinRoomId}/join`, { method: 'POST' });
++    if (!joinRes.ok) {
++      console.error('Failed to join room', joinRes.status);
++      return;
++    }
+-    await fetch(`/api/rooms/${joinRoomId}/join`, { method: 'POST' });
+     const res = await fetch('/api/rooms');
++    if (!res.ok) {
++      console.error('Failed to list rooms', res.status);
++      return;
++    }
+     setRooms(await res.json());
+     setJoinRoomId('');
 ```
 
 1. **Nghĩa là gì:** `auth` đổi từ **đối tượng** `{ ticket }` thành **hàm** `(cb) => …`; Socket.IO gọi hàm này **mỗi lần** thử kết nối (lần đầu *và* mỗi lần kết nối lại), hàm xin ticket mới rồi `cb({ ticket })`. Thêm `socket.on('connect', …)` để `room:subscribe` lại phòng đang chọn. `io(...)` giờ được gọi **đồng bộ** trong effect; cleanup chỉ là `socket.disconnect()`. `createRoom`/`joinRoom` kiểm `res.ok` trước khi đọc JSON.
@@ -2876,60 +2681,40 @@ Ba test đỏ, mỗi cái một lý do:
 
 **Sửa file** `src/realtime/events.gateway.ts`:
 
-```edit file=src/realtime/events.gateway.ts
-<<<<<<< SEARCH
-import { Injectable } from '@nestjs/common';
-import {
-  ConnectedSocket,
-  MessageBody,
-=======
-import { HttpException, Injectable } from '@nestjs/common';
-import {
-  ConnectedSocket,
-  MessageBody,
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    @ConnectedSocket() client: Socket,
-    @MessageBody() body: { roomId: string; content: string },
-  ): Promise<AckResponse> {
-    if (!body.content || !body.content.trim()) {
-      return { success: false, error: 'content must not be empty' };
-    }
-
-    try {
-      const message = await this.roomsService.sendMessage(client.data.userId, body.roomId, {
-        content: body.content,
-      });
-      this.server.to(body.roomId).emit('message:new', message);
-      return { success: true };
-    } catch (err) {
-      return { success: false, error: (err as Error).message };
-    }
-  }
-}
-=======
-    @ConnectedSocket() client: Socket,
-    @MessageBody() body: { roomId: string; content: string },
-  ): Promise<AckResponse> {
-    try {
-      if (!body?.content || typeof body.content !== 'string' || !body.content.trim()) {
-        return { success: false, error: 'content must not be empty' };
-      }
-
-      const message = await this.roomsService.sendMessage(client.data.userId, body.roomId, {
-        content: body.content,
-      });
-      this.server.to(body.roomId).emit('message:new', message);
-      return { success: true };
-    } catch (err) {
-      if (err instanceof HttpException) {
-        return { success: false, error: err.message };
-      }
-      return { success: false, error: 'Invalid request' };
-    }
-  }
-}
->>>>>>> REPLACE
+```diff file=src/realtime/events.gateway.ts
+@@
++import { HttpException, Injectable } from '@nestjs/common';
+-import { Injectable } from '@nestjs/common';
+ import {
+   ConnectedSocket,
+   MessageBody,
+@@
+     @ConnectedSocket() client: Socket,
+     @MessageBody() body: { roomId: string; content: string },
+   ): Promise<AckResponse> {
++    try {
++      if (!body?.content || typeof body.content !== 'string' || !body.content.trim()) {
++        return { success: false, error: 'content must not be empty' };
++      }
+-    if (!body.content || !body.content.trim()) {
+-      return { success: false, error: 'content must not be empty' };
+-    }
+ 
+-    try {
+       const message = await this.roomsService.sendMessage(client.data.userId, body.roomId, {
+         content: body.content,
+       });
+       this.server.to(body.roomId).emit('message:new', message);
+       return { success: true };
+     } catch (err) {
++      if (err instanceof HttpException) {
++        return { success: false, error: err.message };
++      }
++      return { success: false, error: 'Invalid request' };
+-      return { success: false, error: (err as Error).message };
+     }
+   }
+ }
 ```
 
 1. **Nghĩa là gì:** đưa việc kiểm `body?.content` (có thể `undefined`), `typeof … !== 'string'` và rỗng vào **trong** `try`; `catch` chỉ trả `err.message` khi lỗi là `HttpException` (lỗi nghiệp vụ như `ForbiddenException`), còn lại trả chuỗi cố định `'Invalid request'`.

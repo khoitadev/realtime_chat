@@ -328,26 +328,16 @@ npm ls ioredis @socket.io/redis-adapter socket.io
 
 **Sửa file** `docker-compose.yml`:
 
-```edit file=docker-compose.yml
-<<<<<<< SEARCH
-      - "5433:5432"
-    volumes:
-      - pgdata_test:/var/lib/postgresql/data
-volumes:
-  pgdata_dev:
-  pgdata_test:
-=======
-      - "5433:5432"
-    volumes:
-      - pgdata_test:/var/lib/postgresql/data
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-volumes:
-  pgdata_dev:
-  pgdata_test:
->>>>>>> REPLACE
+```diff file=docker-compose.yml
+@@
+     volumes:
+       - pgdata_test:/var/lib/postgresql/data
++  redis:
++    image: redis:7-alpine
++    ports:
++      - "6379:6379"
+ volumes:
+   pgdata_dev:
 ```
 
 Redis 7 (`redis:7-alpine`) thoả yêu cầu ≥ 6.2 của `GETDEL`. Cổng host 6379 (mặc định của Redis). Không cần volume: dữ liệu Redis ở đây (ticket, presence) vốn tạm thời.
@@ -425,24 +415,16 @@ cd / && rm -rf "$tmp"
 
 **Sửa file** `.gitignore`:
 
-```edit file=.gitignore
-<<<<<<< SEARCH
-.claude/worktrees/
-node_modules/
-dist/
-.env
-.env.test
-*.log
-=======
-.claude/worktrees/
-.superpowers/
-node_modules/
-dist/
-.env
-.env.test
-*.log
-dump.rdb
->>>>>>> REPLACE
+```diff file=.gitignore
+@@
+ .claude/worktrees/
++.superpowers/
+ node_modules/
+ dist/
+@@
+ .env.test
+ *.log
++dump.rdb
 ```
 
 - `dump.rdb`: xem hộp lỗi ở trên.
@@ -473,19 +455,13 @@ REDIS_URL="redis://localhost:6379/1"
 
 **Sửa file** `test/jest.env.ts`:
 
-```edit file=test/jest.env.ts
-<<<<<<< SEARCH
-import { resolve } from 'path';
-
-config({ path: resolve(__dirname, '../.env.test') });
-=======
-import { resolve } from 'path';
-
-config({ path: resolve(__dirname, '../.env.test') });
-
-// Tests always use Redis database 1 so they can never touch dev data in db 0.
-process.env.REDIS_URL ??= 'redis://localhost:6379/1';
->>>>>>> REPLACE
+```diff file=test/jest.env.ts
+@@
+ 
+ config({ path: resolve(__dirname, '../.env.test') });
++
++// Tests always use Redis database 1 so they can never touch dev data in db 0.
++process.env.REDIS_URL ??= 'redis://localhost:6379/1';
 ```
 
 `??=` nghĩa là "chỉ gán nếu chưa có giá trị". Lưu ý: `dotenv` (đã nạp ngay phía trên) **không ghi đè** biến đã có sẵn, nên `.env.test` vẫn thắng nếu nó khai báo `REDIS_URL`.
@@ -868,20 +844,15 @@ npx jest src/redis
 
 **Sửa file** `src/redis/redis.module.ts`:
 
-```edit file=src/redis/redis.module.ts
-<<<<<<< SEARCH
-  async onApplicationShutdown(): Promise<void> {
-    await this.redis.quit();
-  }
-=======
-  async onApplicationShutdown(): Promise<void> {
-    if (this.redis.status === 'end') return;
-    const ended = new Promise<void>((resolve) => this.redis.once('end', () => resolve()));
-    await this.redis.quit();
-    // quit() resolves on the +OK reply, before the socket is actually closed.
-    await ended;
-  }
->>>>>>> REPLACE
+```diff file=src/redis/redis.module.ts
+@@
+   async onApplicationShutdown(): Promise<void> {
++    if (this.redis.status === 'end') return;
++    const ended = new Promise<void>((resolve) => this.redis.once('end', () => resolve()));
+     await this.redis.quit();
++    // quit() resolves on the +OK reply, before the socket is actually closed.
++    await ended;
+   }
 ```
 
 - **Cách kiểm chứng.** Test `closes the connection on application shutdown` (đỏ ở trên) chuyển xanh.
@@ -1042,236 +1013,106 @@ npx tsc --noEmit
 
 **Sửa file** `src/realtime/events.gateway.spec.ts`:
 
-```edit file=src/realtime/events.gateway.spec.ts
-<<<<<<< SEARCH
-import { INestApplication } from '@nestjs/common';
-import { AddressInfo } from 'net';
-import { io, Socket as ClientSocket } from 'socket.io-client';
-import { EventsGateway } from './events.gateway';
-import { WsTicketService } from './ws-ticket.service';
-import { RoomsService } from '../rooms/rooms.service';
-=======
-import { INestApplication } from '@nestjs/common';
-import { AddressInfo } from 'net';
-import { io, Socket as ClientSocket } from 'socket.io-client';
-import { RedisModule } from '../redis/redis.module';
-import { EventsGateway } from './events.gateway';
-import { WsTicketService } from './ws-ticket.service';
-import { RoomsService } from '../rooms/rooms.service';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-  beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      providers: [EventsGateway, WsTicketService, RoomsService, PrismaService],
-    }).compile();
-
-=======
-
-  beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [RedisModule],
-      providers: [EventsGateway, WsTicketService, RoomsService, PrismaService],
-    }).compile();
-
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-  function connectWithTicket(ticket: string): Promise<ClientSocket> {
-    return new Promise((resolve, reject) => {
-      const socket = io(baseUrl, { auth: { ticket }, reconnection: false, forceNew: true });
-      socket.on('connect', () => resolve(socket));
-      socket.on('connect_error', (err) => reject(err));
-    });
-=======
-
-  function connectWithTicket(ticket: string): Promise<ClientSocket> {
-    return new Promise((resolve, reject) => {
-      const socket = io(baseUrl, {
-        auth: { ticket },
-        transports: ['websocket'],
-        reconnection: false,
-        forceNew: true,
-      });
-      socket.on('connect', () => resolve(socket));
-      socket.on('connect_error', (err) => reject(err));
-    });
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  describe('handleConnection', () => {
-    it('accepts a connection with a valid ticket', async () => {
-      const user = await createUser('wsuser@example.com');
-      const ticket = wsTicketService.issue(user.id);
-
-      const socket = await connectWithTicket(ticket);
-      expect(socket.connected).toBe(true);
-=======
-  describe('handleConnection', () => {
-    it('accepts a connection with a valid ticket', async () => {
-      const user = await createUser('wsuser@example.com');
-      const ticket = await wsTicketService.issue(user.id);
-
-      const socket = await connectWithTicket(ticket);
-      expect(socket.connected).toBe(true);
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-    it('rejects a connection when the ticket is reused', async () => {
-      const user = await createUser('wsuser2@example.com');
-      const ticket = wsTicketService.issue(user.id);
-
-      const first = await connectWithTicket(ticket);
-      first.disconnect();
-=======
-
-    it('rejects a connection when the ticket is reused', async () => {
-      const user = await createUser('wsuser2@example.com');
-      const ticket = await wsTicketService.issue(user.id);
-
-      const first = await connectWithTicket(ticket);
-      first.disconnect();
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    it('allows a member to subscribe to a room', async () => {
-      const user = await createUser('subuser@example.com');
-      const room = await roomsService.createRoom(user.id, { name: 'Sub' });
-      const ticket = wsTicketService.issue(user.id);
-      const socket = await connectWithTicket(ticket);
-
-      const ack = await emitWithAck<{ success: boolean }>(socket, 'room:subscribe', {
-=======
-    it('allows a member to subscribe to a room', async () => {
-      const user = await createUser('subuser@example.com');
-      const room = await roomsService.createRoom(user.id, { name: 'Sub' });
-      const ticket = await wsTicketService.issue(user.id);
-      const socket = await connectWithTicket(ticket);
-
-      const ack = await emitWithAck<{ success: boolean }>(socket, 'room:subscribe', {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      const owner = await createUser('subowner@example.com');
-      const outsider = await createUser('suboutsider@example.com');
-      const room = await roomsService.createRoom(owner.id, { name: 'SubPrivate' });
-      const ticket = wsTicketService.issue(outsider.id);
-      const socket = await connectWithTicket(ticket);
-
-      const ack = await emitWithAck<{ success: boolean; error?: string }>(
-=======
-      const owner = await createUser('subowner@example.com');
-      const outsider = await createUser('suboutsider@example.com');
-      const room = await roomsService.createRoom(owner.id, { name: 'SubPrivate' });
-      const ticket = await wsTicketService.issue(outsider.id);
-      const socket = await connectWithTicket(ticket);
-
-      const ack = await emitWithAck<{ success: boolean; error?: string }>(
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    it('allows unsubscribing without a membership check', async () => {
-      const user = await createUser('unsubuser@example.com');
-      const room = await roomsService.createRoom(user.id, { name: 'Unsub' });
-      const ticket = wsTicketService.issue(user.id);
-      const socket = await connectWithTicket(ticket);
-
-      const ack = await emitWithAck<{ success: boolean }>(socket, 'room:unsubscribe', {
-=======
-    it('allows unsubscribing without a membership check', async () => {
-      const user = await createUser('unsubuser@example.com');
-      const room = await roomsService.createRoom(user.id, { name: 'Unsub' });
-      const ticket = await wsTicketService.issue(user.id);
-      const socket = await connectWithTicket(ticket);
-
-      const ack = await emitWithAck<{ success: boolean }>(socket, 'room:unsubscribe', {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      const user = await createUser('sender-ws@example.com');
-      const room = await roomsService.createRoom(user.id, { name: 'Broadcast' });
-
-      const socketA = await connectWithTicket(wsTicketService.issue(user.id)); // sender
-      const socketB = await connectWithTicket(wsTicketService.issue(user.id)); // second tab
-
-      await emitWithAck(socketA, 'room:subscribe', { roomId: room.id });
-      await emitWithAck(socketB, 'room:subscribe', { roomId: room.id });
-=======
-      const user = await createUser('sender-ws@example.com');
-      const room = await roomsService.createRoom(user.id, { name: 'Broadcast' });
-
-      const socketA = await connectWithTicket(await wsTicketService.issue(user.id)); // sender
-      const socketB = await connectWithTicket(await wsTicketService.issue(user.id)); // second tab
-
-      await emitWithAck(socketA, 'room:subscribe', { roomId: room.id });
-      await emitWithAck(socketB, 'room:subscribe', { roomId: room.id });
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    it('rejects an empty message with an ack error', async () => {
-      const user = await createUser('emptysender@example.com');
-      const room = await roomsService.createRoom(user.id, { name: 'EmptyMsg' });
-      const socket = await connectWithTicket(wsTicketService.issue(user.id));
-      await emitWithAck(socket, 'room:subscribe', { roomId: room.id });
-
-      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
-=======
-    it('rejects an empty message with an ack error', async () => {
-      const user = await createUser('emptysender@example.com');
-      const room = await roomsService.createRoom(user.id, { name: 'EmptyMsg' });
-      const socket = await connectWithTicket(await wsTicketService.issue(user.id));
-      await emitWithAck(socket, 'room:subscribe', { roomId: room.id });
-
-      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      const owner = await createUser('msgowner-ws@example.com');
-      const outsider = await createUser('msgoutsider-ws@example.com');
-      const room = await roomsService.createRoom(owner.id, { name: 'PrivateWs' });
-      const socket = await connectWithTicket(wsTicketService.issue(outsider.id));
-
-      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
-        roomId: room.id,
-=======
-      const owner = await createUser('msgowner-ws@example.com');
-      const outsider = await createUser('msgoutsider-ws@example.com');
-      const room = await roomsService.createRoom(owner.id, { name: 'PrivateWs' });
-      const socket = await connectWithTicket(await wsTicketService.issue(outsider.id));
-
-      const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
-        roomId: room.id,
->>>>>>> REPLACE
+```diff file=src/realtime/events.gateway.spec.ts
+@@
+ import { AddressInfo } from 'net';
+ import { io, Socket as ClientSocket } from 'socket.io-client';
++import { RedisModule } from '../redis/redis.module';
+ import { EventsGateway } from './events.gateway';
+ import { WsTicketService } from './ws-ticket.service';
+@@
+   beforeAll(async () => {
+     const moduleRef = await Test.createTestingModule({
++      imports: [RedisModule],
+       providers: [EventsGateway, WsTicketService, RoomsService, PrismaService],
+     }).compile();
+@@
+   function connectWithTicket(ticket: string): Promise<ClientSocket> {
+     return new Promise((resolve, reject) => {
++      const socket = io(baseUrl, {
++        auth: { ticket },
++        transports: ['websocket'],
++        reconnection: false,
++        forceNew: true,
++      });
+-      const socket = io(baseUrl, { auth: { ticket }, reconnection: false, forceNew: true });
+       socket.on('connect', () => resolve(socket));
+       socket.on('connect_error', (err) => reject(err));
+@@
+     it('accepts a connection with a valid ticket', async () => {
+       const user = await createUser('wsuser@example.com');
++      const ticket = await wsTicketService.issue(user.id);
+-      const ticket = wsTicketService.issue(user.id);
+ 
+       const socket = await connectWithTicket(ticket);
+@@
+     it('rejects a connection when the ticket is reused', async () => {
+       const user = await createUser('wsuser2@example.com');
++      const ticket = await wsTicketService.issue(user.id);
+-      const ticket = wsTicketService.issue(user.id);
+ 
+       const first = await connectWithTicket(ticket);
+@@
+       const user = await createUser('subuser@example.com');
+       const room = await roomsService.createRoom(user.id, { name: 'Sub' });
++      const ticket = await wsTicketService.issue(user.id);
+-      const ticket = wsTicketService.issue(user.id);
+       const socket = await connectWithTicket(ticket);
+ 
+@@
+       const outsider = await createUser('suboutsider@example.com');
+       const room = await roomsService.createRoom(owner.id, { name: 'SubPrivate' });
++      const ticket = await wsTicketService.issue(outsider.id);
+-      const ticket = wsTicketService.issue(outsider.id);
+       const socket = await connectWithTicket(ticket);
+ 
+@@
+       const user = await createUser('unsubuser@example.com');
+       const room = await roomsService.createRoom(user.id, { name: 'Unsub' });
++      const ticket = await wsTicketService.issue(user.id);
+-      const ticket = wsTicketService.issue(user.id);
+       const socket = await connectWithTicket(ticket);
+ 
+@@
+       const room = await roomsService.createRoom(user.id, { name: 'Broadcast' });
+ 
++      const socketA = await connectWithTicket(await wsTicketService.issue(user.id)); // sender
++      const socketB = await connectWithTicket(await wsTicketService.issue(user.id)); // second tab
+-      const socketA = await connectWithTicket(wsTicketService.issue(user.id)); // sender
+-      const socketB = await connectWithTicket(wsTicketService.issue(user.id)); // second tab
+ 
+       await emitWithAck(socketA, 'room:subscribe', { roomId: room.id });
+@@
+       const user = await createUser('emptysender@example.com');
+       const room = await roomsService.createRoom(user.id, { name: 'EmptyMsg' });
++      const socket = await connectWithTicket(await wsTicketService.issue(user.id));
+-      const socket = await connectWithTicket(wsTicketService.issue(user.id));
+       await emitWithAck(socket, 'room:subscribe', { roomId: room.id });
+ 
+@@
+       const outsider = await createUser('msgoutsider-ws@example.com');
+       const room = await roomsService.createRoom(owner.id, { name: 'PrivateWs' });
++      const socket = await connectWithTicket(await wsTicketService.issue(outsider.id));
+-      const socket = await connectWithTicket(wsTicketService.issue(outsider.id));
+ 
+       const ack = await emitWithAck<{ success: boolean; error?: string }>(socket, 'message:send', {
 ```
 
 **Sửa file** `src/auth/auth.controller.spec.ts`:
 
-```edit file=src/auth/auth.controller.spec.ts
-<<<<<<< SEARCH
-import { JwtStrategy } from './jwt.strategy';
-import { PrismaService } from '../prisma/prisma.service';
-import { WsTicketService } from '../realtime/ws-ticket.service';
-import { cleanDatabase } from '../../test/db-cleanup';
-
-describe('AuthController (POST /auth/ws-ticket)', () => {
-=======
-import { JwtStrategy } from './jwt.strategy';
-import { PrismaService } from '../prisma/prisma.service';
-import { WsTicketService } from '../realtime/ws-ticket.service';
-import { RedisModule } from '../redis/redis.module';
-import { cleanDatabase } from '../../test/db-cleanup';
-
-describe('AuthController (POST /auth/ws-ticket)', () => {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    const moduleRef = await Test.createTestingModule({
-      imports: [
-        ConfigModule.forRoot({ isGlobal: true }),
-        PassportModule,
-        JwtModule.registerAsync({
-          imports: [ConfigModule],
-=======
-    const moduleRef = await Test.createTestingModule({
-      imports: [
-        ConfigModule.forRoot({ isGlobal: true }),
-        RedisModule,
-        PassportModule,
-        JwtModule.registerAsync({
-          imports: [ConfigModule],
->>>>>>> REPLACE
+```diff file=src/auth/auth.controller.spec.ts
+@@
+ import { PrismaService } from '../prisma/prisma.service';
+ import { WsTicketService } from '../realtime/ws-ticket.service';
++import { RedisModule } from '../redis/redis.module';
+ import { cleanDatabase } from '../../test/db-cleanup';
+ 
+@@
+       imports: [
+         ConfigModule.forRoot({ isGlobal: true }),
++        RedisModule,
+         PassportModule,
+         JwtModule.registerAsync({
 ```
 
 ```bash run expect=fail match="Received promise resolved instead of rejected"
@@ -1296,117 +1137,72 @@ Kết quả (rút gọn): test `rejects a connection with an unknown ticket` đ�
 
 **Sửa file** `src/realtime/events.gateway.ts`:
 
-```edit file=src/realtime/events.gateway.ts
-<<<<<<< SEARCH
-}
-
-@Injectable()
-@WebSocketGateway({ cors: true })
-export class EventsGateway implements OnGatewayInit {
-  @WebSocketServer()
-  server!: Server;
-=======
-}
-
-@Injectable()
-@WebSocketGateway({ cors: true, transports: ['websocket'] })
-export class EventsGateway implements OnGatewayInit {
-  @WebSocketServer()
-  server!: Server;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  ) {}
-
-  afterInit(server: Server): void {
-    server.use((socket: Socket, next: (err?: Error) => void) => {
-      const ticket = socket.handshake.auth?.ticket as string | undefined;
-      const userId = ticket ? this.wsTicketService.consume(ticket) : null;
-
-      if (!userId) {
-        next(new Error('Unauthorized'));
-        return;
-      }
-
-      socket.data.userId = userId;
-      next();
-    });
-  }
-
-=======
-  ) {}
-
-  afterInit(server: Server): void {
-    server.use(async (socket: Socket, next: (err?: Error) => void) => {
-      try {
-        const ticket = socket.handshake.auth?.ticket as string | undefined;
-        const userId = ticket ? await this.wsTicketService.consume(ticket) : null;
-
-        if (!userId) {
-          next(new Error('Unauthorized'));
-          return;
-        }
-
-        socket.data.userId = userId;
-        next();
-      } catch {
-        next(new Error('Unauthorized'));
-      }
-    });
-  }
-
->>>>>>> REPLACE
+```diff file=src/realtime/events.gateway.ts
+@@
+ 
+ @Injectable()
++@WebSocketGateway({ cors: true, transports: ['websocket'] })
+-@WebSocketGateway({ cors: true })
+ export class EventsGateway implements OnGatewayInit {
+   @WebSocketServer()
+@@
+ 
+   afterInit(server: Server): void {
++    server.use(async (socket: Socket, next: (err?: Error) => void) => {
++      try {
++        const ticket = socket.handshake.auth?.ticket as string | undefined;
++        const userId = ticket ? await this.wsTicketService.consume(ticket) : null;
++
++        if (!userId) {
++          next(new Error('Unauthorized'));
++          return;
++        }
+-    server.use((socket: Socket, next: (err?: Error) => void) => {
+-      const ticket = socket.handshake.auth?.ticket as string | undefined;
+-      const userId = ticket ? this.wsTicketService.consume(ticket) : null;
+ 
++        socket.data.userId = userId;
++        next();
++      } catch {
+-      if (!userId) {
+         next(new Error('Unauthorized'));
+-        return;
+       }
+-
+-      socket.data.userId = userId;
+-      next();
+     });
+   }
 ```
 
 **Sửa file** `src/auth/auth.controller.ts`:
 
-```edit file=src/auth/auth.controller.ts
-<<<<<<< SEARCH
-
-  @Post('ws-ticket')
-  @UseGuards(JwtAuthGuard)
-  wsTicket(@Req() req: { user: { id: string } }) {
-    return { ticket: this.wsTicketService.issue(req.user.id), expiresIn: 30 };
-  }
-}
-=======
-
-  @Post('ws-ticket')
-  @UseGuards(JwtAuthGuard)
-  async wsTicket(@Req() req: { user: { id: string } }) {
-    return { ticket: await this.wsTicketService.issue(req.user.id), expiresIn: 30 };
-  }
-}
->>>>>>> REPLACE
+```diff file=src/auth/auth.controller.ts
+@@
+   @Post('ws-ticket')
+   @UseGuards(JwtAuthGuard)
++  async wsTicket(@Req() req: { user: { id: string } }) {
++    return { ticket: await this.wsTicketService.issue(req.user.id), expiresIn: 30 };
+-  wsTicket(@Req() req: { user: { id: string } }) {
+-    return { ticket: this.wsTicketService.issue(req.user.id), expiresIn: 30 };
+   }
+ }
 ```
 
 **Sửa file** `src/app.module.ts`:
 
-```edit file=src/app.module.ts
-<<<<<<< SEARCH
-import { AuthModule } from './auth/auth.module';
-import { RoomsModule } from './rooms/rooms.module';
-import { RealtimeModule } from './realtime/realtime.module';
-
-@Module({
-  imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
-    PrismaModule,
-    AuthModule,
-    RoomsModule,
-=======
-import { AuthModule } from './auth/auth.module';
-import { RoomsModule } from './rooms/rooms.module';
-import { RealtimeModule } from './realtime/realtime.module';
-import { RedisModule } from './redis/redis.module';
-
-@Module({
-  imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
-    RedisModule,
-    PrismaModule,
-    AuthModule,
-    RoomsModule,
->>>>>>> REPLACE
+```diff file=src/app.module.ts
+@@
+ import { RoomsModule } from './rooms/rooms.module';
+ import { RealtimeModule } from './realtime/realtime.module';
++import { RedisModule } from './redis/redis.module';
+ 
+ @Module({
+   imports: [
+     ConfigModule.forRoot({ isGlobal: true }),
++    RedisModule,
+     PrismaModule,
+     AuthModule,
 ```
 
 - **Cách kiểm chứng.** Hai lệnh đỏ ở trên chuyển xanh:
@@ -1782,50 +1578,43 @@ git add -A && git commit -qm "feat: add PresenceService backed by a Redis Set pe
 
 **Sửa file** `src/rooms/rooms.service.spec.ts`:
 
-```edit file=src/rooms/rooms.service.spec.ts
-<<<<<<< SEARCH
-      );
-    });
-  });
-});
-=======
-      );
-    });
-  });
-
-  describe('member lookups', () => {
-    it('listMemberIds returns the userIds of every member of the room', async () => {
-      const a = await createUser('lm-a@example.com');
-      const b = await createUser('lm-b@example.com');
-      const c = await createUser('lm-c@example.com');
-      const room = await roomsService.createRoom(a.id, { name: 'LM' });
-      await roomsService.joinRoom(b.id, room.id);
-
-      const ids = await roomsService.listMemberIds(room.id);
-
-      expect(ids.sort()).toEqual([a.id, b.id].sort());
-      expect(ids).not.toContain(c.id);
-    });
-
-    it('listRoomIdsOf returns the ids of every room the user belongs to', async () => {
-      const a = await createUser('lr-a@example.com');
-      const b = await createUser('lr-b@example.com');
-      const r1 = await roomsService.createRoom(a.id, { name: 'R1' });
-      const r2 = await roomsService.createRoom(a.id, { name: 'R2' });
-      await roomsService.createRoom(b.id, { name: 'Other' });
-
-      const ids = await roomsService.listRoomIdsOf(a.id);
-
-      expect(ids.sort()).toEqual([r1.id, r2.id].sort());
-    });
-
-    it('returns empty arrays for unknown ids', async () => {
-      expect(await roomsService.listMemberIds('00000000-0000-0000-0000-000000000000')).toEqual([]);
-      expect(await roomsService.listRoomIdsOf('00000000-0000-0000-0000-000000000000')).toEqual([]);
-    });
-  });
-});
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.spec.ts
+@@
+     });
+   });
++
++  describe('member lookups', () => {
++    it('listMemberIds returns the userIds of every member of the room', async () => {
++      const a = await createUser('lm-a@example.com');
++      const b = await createUser('lm-b@example.com');
++      const c = await createUser('lm-c@example.com');
++      const room = await roomsService.createRoom(a.id, { name: 'LM' });
++      await roomsService.joinRoom(b.id, room.id);
++
++      const ids = await roomsService.listMemberIds(room.id);
++
++      expect(ids.sort()).toEqual([a.id, b.id].sort());
++      expect(ids).not.toContain(c.id);
++    });
++
++    it('listRoomIdsOf returns the ids of every room the user belongs to', async () => {
++      const a = await createUser('lr-a@example.com');
++      const b = await createUser('lr-b@example.com');
++      const r1 = await roomsService.createRoom(a.id, { name: 'R1' });
++      const r2 = await roomsService.createRoom(a.id, { name: 'R2' });
++      await roomsService.createRoom(b.id, { name: 'Other' });
++
++      const ids = await roomsService.listRoomIdsOf(a.id);
++
++      expect(ids.sort()).toEqual([r1.id, r2.id].sort());
++    });
++
++    it('returns empty arrays for unknown ids', async () => {
++      expect(await roomsService.listMemberIds('00000000-0000-0000-0000-000000000000')).toEqual([]);
++      expect(await roomsService.listRoomIdsOf('00000000-0000-0000-0000-000000000000')).toEqual([]);
++    });
++  });
+ });
 ```
 
 ```bash run expect=fail match="TS2339"
@@ -1838,38 +1627,28 @@ npx jest src/rooms/rooms.service
 
 **Sửa file** `src/rooms/rooms.service.ts`:
 
-```edit file=src/rooms/rooms.service.ts
-<<<<<<< SEARCH
-    return memberships.map((m) => m.room);
-  }
-
-  async assertMember(userId: string, roomId: string): Promise<void> {
-    const membership = await this.prisma.roomMember.findUnique({
-      where: { roomId_userId: { roomId, userId } },
-=======
-    return memberships.map((m) => m.room);
-  }
-
-  async listMemberIds(roomId: string): Promise<string[]> {
-    const rows = await this.prisma.roomMember.findMany({
-      where: { roomId },
-      select: { userId: true },
-    });
-    return rows.map((r) => r.userId);
-  }
-
-  async listRoomIdsOf(userId: string): Promise<string[]> {
-    const rows = await this.prisma.roomMember.findMany({
-      where: { userId },
-      select: { roomId: true },
-    });
-    return rows.map((r) => r.roomId);
-  }
-
-  async assertMember(userId: string, roomId: string): Promise<void> {
-    const membership = await this.prisma.roomMember.findUnique({
-      where: { roomId_userId: { roomId, userId } },
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.ts
+@@
+   }
+ 
++  async listMemberIds(roomId: string): Promise<string[]> {
++    const rows = await this.prisma.roomMember.findMany({
++      where: { roomId },
++      select: { userId: true },
++    });
++    return rows.map((r) => r.userId);
++  }
++
++  async listRoomIdsOf(userId: string): Promise<string[]> {
++    const rows = await this.prisma.roomMember.findMany({
++      where: { userId },
++      select: { roomId: true },
++    });
++    return rows.map((r) => r.roomId);
++  }
++
+   async assertMember(userId: string, roomId: string): Promise<void> {
+     const membership = await this.prisma.roomMember.findUnique({
 ```
 
 1. *Nghĩa là gì:* hai truy vấn Prisma chỉ đọc bảng `RoomMember`, `select` đúng một cột rồi `map` ra mảng chuỗi.
@@ -2134,51 +1913,31 @@ Gateway giờ sẽ phụ thuộc `PresenceService`, nên spec cũ của gateway 
 
 **Sửa file** `src/realtime/events.gateway.spec.ts`:
 
-```edit file=src/realtime/events.gateway.spec.ts
-<<<<<<< SEARCH
-import { RedisModule } from '../redis/redis.module';
-import { EventsGateway } from './events.gateway';
-import { WsTicketService } from './ws-ticket.service';
-import { RoomsService } from '../rooms/rooms.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { cleanDatabase } from '../../test/db-cleanup';
-=======
-import { RedisModule } from '../redis/redis.module';
-import { EventsGateway } from './events.gateway';
-import { WsTicketService } from './ws-ticket.service';
-import {
-  DEFAULT_PRESENCE_OPTIONS,
-  PRESENCE_OPTIONS,
-  PresenceService,
-} from './presence.service';
-import { RoomsService } from '../rooms/rooms.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { cleanDatabase } from '../../test/db-cleanup';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [RedisModule],
-      providers: [EventsGateway, WsTicketService, RoomsService, PrismaService],
-    }).compile();
-
-    app = moduleRef.createNestApplication();
-=======
-  beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [RedisModule],
-      providers: [
-        EventsGateway,
-        WsTicketService,
-        RoomsService,
-        PrismaService,
-        PresenceService,
-        { provide: PRESENCE_OPTIONS, useValue: DEFAULT_PRESENCE_OPTIONS },
-      ],
-    }).compile();
-
-    app = moduleRef.createNestApplication();
->>>>>>> REPLACE
+```diff file=src/realtime/events.gateway.spec.ts
+@@
+ import { EventsGateway } from './events.gateway';
+ import { WsTicketService } from './ws-ticket.service';
++import {
++  DEFAULT_PRESENCE_OPTIONS,
++  PRESENCE_OPTIONS,
++  PresenceService,
++} from './presence.service';
+ import { RoomsService } from '../rooms/rooms.service';
+ import { PrismaService } from '../prisma/prisma.service';
+@@
+     const moduleRef = await Test.createTestingModule({
+       imports: [RedisModule],
++      providers: [
++        EventsGateway,
++        WsTicketService,
++        RoomsService,
++        PrismaService,
++        PresenceService,
++        { provide: PRESENCE_OPTIONS, useValue: DEFAULT_PRESENCE_OPTIONS },
++      ],
+-      providers: [EventsGateway, WsTicketService, RoomsService, PrismaService],
+     }).compile();
+ 
 ```
 
 ```bash run expect=fail match="waitFor timed out"
@@ -2191,155 +1950,98 @@ npx jest src/realtime/multi-instance
 
 **Sửa file** `src/realtime/events.gateway.ts`:
 
-```edit file=src/realtime/events.gateway.ts
-<<<<<<< SEARCH
-import { HttpException, Injectable } from '@nestjs/common';
-import {
-  ConnectedSocket,
-  MessageBody,
-  OnGatewayInit,
-  SubscribeMessage,
-  WebSocketGateway,
-=======
-import { HttpException, Injectable, Logger } from '@nestjs/common';
-import {
-  ConnectedSocket,
-  MessageBody,
-  OnGatewayConnection,
-  OnGatewayDisconnect,
-  OnGatewayInit,
-  SubscribeMessage,
-  WebSocketGateway,
->>>>>>> REPLACE
-<<<<<<< SEARCH
-} from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
-import { WsTicketService } from './ws-ticket.service';
-import { RoomsService } from '../rooms/rooms.service';
-
-interface AckResponse {
-=======
-} from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
-import { WsTicketService } from './ws-ticket.service';
-import { PresenceService } from './presence.service';
-import { RoomsService } from '../rooms/rooms.service';
-
-interface AckResponse {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-@Injectable()
-@WebSocketGateway({ cors: true, transports: ['websocket'] })
-export class EventsGateway implements OnGatewayInit {
-  @WebSocketServer()
-  server!: Server;
-
-  constructor(
-    private readonly wsTicketService: WsTicketService,
-    private readonly roomsService: RoomsService,
-  ) {}
-
-  afterInit(server: Server): void {
-=======
-
-@Injectable()
-@WebSocketGateway({ cors: true, transports: ['websocket'] })
-export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
-  private readonly logger = new Logger(EventsGateway.name);
-
-  @WebSocketServer()
-  server!: Server;
-
-  constructor(
-    private readonly wsTicketService: WsTicketService,
-    private readonly roomsService: RoomsService,
-    private readonly presenceService: PresenceService,
-  ) {}
-
-  afterInit(server: Server): void {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    });
-  }
-
-  @SubscribeMessage('room:subscribe')
-  async handleSubscribe(
-    @ConnectedSocket() client: Socket,
-=======
-    });
-  }
-
-  async handleConnection(client: Socket): Promise<void> {
-    try {
-      const userId = client.data.userId as string;
-      const cameOnline = await this.presenceService.connect(userId, client.id);
-      if (cameOnline) await this.broadcastPresence(userId, true);
-    } catch (err) {
-      this.logger.error(`presence connect failed: ${(err as Error).message}`);
-    }
-  }
-
-  async handleDisconnect(client: Socket): Promise<void> {
-    const userId = client.data.userId as string | undefined;
-    if (!userId) return;
-    try {
-      const wentOffline = await this.presenceService.disconnect(userId, client.id);
-      if (wentOffline) await this.broadcastPresence(userId, false);
-    } catch (err) {
-      this.logger.error(`presence disconnect failed: ${(err as Error).message}`);
-    }
-  }
-
-  /** Tells every room the user belongs to (on any instance, via the adapter). */
-  private async broadcastPresence(userId: string, online: boolean): Promise<void> {
-    const roomIds = await this.roomsService.listRoomIdsOf(userId);
-    if (roomIds.length === 0) return;
-    this.server.to(roomIds).emit('presence:update', { userId, online });
-  }
-
-  @SubscribeMessage('room:subscribe')
-  async handleSubscribe(
-    @ConnectedSocket() client: Socket,
->>>>>>> REPLACE
+```diff file=src/realtime/events.gateway.ts
+@@
++import { HttpException, Injectable, Logger } from '@nestjs/common';
+-import { HttpException, Injectable } from '@nestjs/common';
+ import {
+   ConnectedSocket,
+   MessageBody,
++  OnGatewayConnection,
++  OnGatewayDisconnect,
+   OnGatewayInit,
+   SubscribeMessage,
+@@
+ import { Server, Socket } from 'socket.io';
+ import { WsTicketService } from './ws-ticket.service';
++import { PresenceService } from './presence.service';
+ import { RoomsService } from '../rooms/rooms.service';
+ 
+@@
+ @Injectable()
+ @WebSocketGateway({ cors: true, transports: ['websocket'] })
++export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
++  private readonly logger = new Logger(EventsGateway.name);
++
+-export class EventsGateway implements OnGatewayInit {
+   @WebSocketServer()
+   server!: Server;
+@@
+     private readonly wsTicketService: WsTicketService,
+     private readonly roomsService: RoomsService,
++    private readonly presenceService: PresenceService,
+   ) {}
+ 
+@@
+   }
+ 
++  async handleConnection(client: Socket): Promise<void> {
++    try {
++      const userId = client.data.userId as string;
++      const cameOnline = await this.presenceService.connect(userId, client.id);
++      if (cameOnline) await this.broadcastPresence(userId, true);
++    } catch (err) {
++      this.logger.error(`presence connect failed: ${(err as Error).message}`);
++    }
++  }
++
++  async handleDisconnect(client: Socket): Promise<void> {
++    const userId = client.data.userId as string | undefined;
++    if (!userId) return;
++    try {
++      const wentOffline = await this.presenceService.disconnect(userId, client.id);
++      if (wentOffline) await this.broadcastPresence(userId, false);
++    } catch (err) {
++      this.logger.error(`presence disconnect failed: ${(err as Error).message}`);
++    }
++  }
++
++  /** Tells every room the user belongs to (on any instance, via the adapter). */
++  private async broadcastPresence(userId: string, online: boolean): Promise<void> {
++    const roomIds = await this.roomsService.listRoomIdsOf(userId);
++    if (roomIds.length === 0) return;
++    this.server.to(roomIds).emit('presence:update', { userId, online });
++  }
++
+   @SubscribeMessage('room:subscribe')
+   async handleSubscribe(
 ```
 
 **Sửa file** `src/realtime/realtime.module.ts`:
 
-```edit file=src/realtime/realtime.module.ts
-<<<<<<< SEARCH
-import { RoomsModule } from '../rooms/rooms.module';
-import { WsTicketService } from './ws-ticket.service';
-import { EventsGateway } from './events.gateway';
-
-@Module({
-  imports: [RoomsModule],
-  providers: [WsTicketService, EventsGateway],
-  exports: [WsTicketService],
-})
-export class RealtimeModule {}
-=======
-import { RoomsModule } from '../rooms/rooms.module';
-import { WsTicketService } from './ws-ticket.service';
-import { EventsGateway } from './events.gateway';
-import {
-  DEFAULT_PRESENCE_OPTIONS,
-  PRESENCE_OPTIONS,
-  PresenceService,
-} from './presence.service';
-
-@Module({
-  imports: [RoomsModule],
-  providers: [
-    WsTicketService,
-    EventsGateway,
-    PresenceService,
-    { provide: PRESENCE_OPTIONS, useValue: DEFAULT_PRESENCE_OPTIONS },
-  ],
-  exports: [WsTicketService, PresenceService],
-})
-export class RealtimeModule {}
->>>>>>> REPLACE
+```diff file=src/realtime/realtime.module.ts
+@@
+ import { WsTicketService } from './ws-ticket.service';
+ import { EventsGateway } from './events.gateway';
++import {
++  DEFAULT_PRESENCE_OPTIONS,
++  PRESENCE_OPTIONS,
++  PresenceService,
++} from './presence.service';
+ 
+ @Module({
+   imports: [RoomsModule],
++  providers: [
++    WsTicketService,
++    EventsGateway,
++    PresenceService,
++    { provide: PRESENCE_OPTIONS, useValue: DEFAULT_PRESENCE_OPTIONS },
++  ],
++  exports: [WsTicketService, PresenceService],
+-  providers: [WsTicketService, EventsGateway],
+-  exports: [WsTicketService],
+ })
+ export class RealtimeModule {}
 ```
 
 **Đọc các hook theo 4 câu hỏi.**
@@ -2518,114 +2220,68 @@ npx jest src/realtime/presence.lifecycle
 
 **Sửa file** `src/realtime/events.gateway.ts`:
 
-```edit file=src/realtime/events.gateway.ts
-<<<<<<< SEARCH
-import { HttpException, Injectable, Logger } from '@nestjs/common';
-import {
-  ConnectedSocket,
-  MessageBody,
-=======
-import { HttpException, Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
-import {
-  ConnectedSocket,
-  MessageBody,
->>>>>>> REPLACE
-<<<<<<< SEARCH
-} from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
-import { WsTicketService } from './ws-ticket.service';
-import { PresenceService } from './presence.service';
-import { RoomsService } from '../rooms/rooms.service';
-
-interface AckResponse {
-=======
-} from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
-import { WsTicketService } from './ws-ticket.service';
-import { PRESENCE_OPTIONS, PresenceOptions, PresenceService } from './presence.service';
-import { RoomsService } from '../rooms/rooms.service';
-
-interface AckResponse {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-@Injectable()
-@WebSocketGateway({ cors: true, transports: ['websocket'] })
-export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
-  private readonly logger = new Logger(EventsGateway.name);
-
-  @WebSocketServer()
-  server!: Server;
-=======
-
-@Injectable()
-@WebSocketGateway({ cors: true, transports: ['websocket'] })
-export class EventsGateway
-  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy
-{
-  private readonly logger = new Logger(EventsGateway.name);
-  private heartbeatTimer?: NodeJS.Timeout;
-
-  @WebSocketServer()
-  server!: Server;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    private readonly wsTicketService: WsTicketService,
-    private readonly roomsService: RoomsService,
-    private readonly presenceService: PresenceService,
-  ) {}
-
-  afterInit(server: Server): void {
-=======
-    private readonly wsTicketService: WsTicketService,
-    private readonly roomsService: RoomsService,
-    private readonly presenceService: PresenceService,
-    @Inject(PRESENCE_OPTIONS) private readonly presenceOptions: PresenceOptions,
-  ) {}
-
-  afterInit(server: Server): void {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-        next(new Error('Unauthorized'));
-      }
-    });
-  }
-
-  async handleConnection(client: Socket): Promise<void> {
-=======
-        next(new Error('Unauthorized'));
-      }
-    });
-
-    this.heartbeatTimer = setInterval(
-      () => void this.refreshHeartbeats(),
-      this.presenceOptions.refreshIntervalMs,
-    );
-    this.heartbeatTimer.unref();
-  }
-
-  /** Refreshes heartbeats of the sockets connected to THIS instance only. */
-  private async refreshHeartbeats(): Promise<void> {
-    const local = [...this.server.sockets.sockets.values()].filter((s) => s.data.userId);
-    const results = await Promise.allSettled(
-      local.map((s) => this.presenceService.touch(s.data.userId as string, s.id)),
-    );
-    for (const r of results) {
-      if (r.status === 'rejected') {
-        this.logger.error(`presence heartbeat failed: ${(r.reason as Error).message}`);
-      }
-    }
-  }
-
-  /** Graceful shutdown: stop heartbeating and remove this instance's sockets from presence. */
-  async onModuleDestroy(): Promise<void> {
-    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
-    const local = [...(this.server?.sockets?.sockets.values() ?? [])];
-    await Promise.all(local.map((s) => this.handleDisconnect(s)));
-  }
-
-  async handleConnection(client: Socket): Promise<void> {
->>>>>>> REPLACE
+```diff file=src/realtime/events.gateway.ts
+@@
++import { HttpException, Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+-import { HttpException, Injectable, Logger } from '@nestjs/common';
+ import {
+   ConnectedSocket,
+@@
+ import { Server, Socket } from 'socket.io';
+ import { WsTicketService } from './ws-ticket.service';
++import { PRESENCE_OPTIONS, PresenceOptions, PresenceService } from './presence.service';
+-import { PresenceService } from './presence.service';
+ import { RoomsService } from '../rooms/rooms.service';
+ 
+@@
+ @Injectable()
+ @WebSocketGateway({ cors: true, transports: ['websocket'] })
++export class EventsGateway
++  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy
++{
+-export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
+   private readonly logger = new Logger(EventsGateway.name);
++  private heartbeatTimer?: NodeJS.Timeout;
+ 
+   @WebSocketServer()
+@@
+     private readonly roomsService: RoomsService,
+     private readonly presenceService: PresenceService,
++    @Inject(PRESENCE_OPTIONS) private readonly presenceOptions: PresenceOptions,
+   ) {}
+ 
+@@
+       }
+     });
++
++    this.heartbeatTimer = setInterval(
++      () => void this.refreshHeartbeats(),
++      this.presenceOptions.refreshIntervalMs,
++    );
++    this.heartbeatTimer.unref();
+   }
+ 
++  /** Refreshes heartbeats of the sockets connected to THIS instance only. */
++  private async refreshHeartbeats(): Promise<void> {
++    const local = [...this.server.sockets.sockets.values()].filter((s) => s.data.userId);
++    const results = await Promise.allSettled(
++      local.map((s) => this.presenceService.touch(s.data.userId as string, s.id)),
++    );
++    for (const r of results) {
++      if (r.status === 'rejected') {
++        this.logger.error(`presence heartbeat failed: ${(r.reason as Error).message}`);
++      }
++    }
++  }
++
++  /** Graceful shutdown: stop heartbeating and remove this instance's sockets from presence. */
++  async onModuleDestroy(): Promise<void> {
++    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
++    const local = [...(this.server?.sockets?.sockets.values() ?? [])];
++    await Promise.all(local.map((s) => this.handleDisconnect(s)));
++  }
++
+   async handleConnection(client: Socket): Promise<void> {
 ```
 
 **Heartbeat timer.**
@@ -2821,44 +2477,24 @@ export class PresenceController {
 
 **Sửa file** `src/realtime/realtime.module.ts`:
 
-```edit file=src/realtime/realtime.module.ts
-<<<<<<< SEARCH
-import { Module } from '@nestjs/common';
-import { RoomsModule } from '../rooms/rooms.module';
-import { WsTicketService } from './ws-ticket.service';
-import { EventsGateway } from './events.gateway';
-import {
-  DEFAULT_PRESENCE_OPTIONS,
-  PRESENCE_OPTIONS,
-=======
-import { Module } from '@nestjs/common';
-import { PassportModule } from '@nestjs/passport';
-import { RoomsModule } from '../rooms/rooms.module';
-import { WsTicketService } from './ws-ticket.service';
-import { EventsGateway } from './events.gateway';
-import { PresenceController } from './presence.controller';
-import {
-  DEFAULT_PRESENCE_OPTIONS,
-  PRESENCE_OPTIONS,
->>>>>>> REPLACE
-<<<<<<< SEARCH
-} from './presence.service';
-
-@Module({
-  imports: [RoomsModule],
-  providers: [
-    WsTicketService,
-    EventsGateway,
-=======
-} from './presence.service';
-
-@Module({
-  imports: [RoomsModule, PassportModule],
-  controllers: [PresenceController],
-  providers: [
-    WsTicketService,
-    EventsGateway,
->>>>>>> REPLACE
+```diff file=src/realtime/realtime.module.ts
+@@
+ import { Module } from '@nestjs/common';
++import { PassportModule } from '@nestjs/passport';
+ import { RoomsModule } from '../rooms/rooms.module';
+ import { WsTicketService } from './ws-ticket.service';
+ import { EventsGateway } from './events.gateway';
++import { PresenceController } from './presence.controller';
+ import {
+   DEFAULT_PRESENCE_OPTIONS,
+@@
+ 
+ @Module({
++  imports: [RoomsModule, PassportModule],
++  controllers: [PresenceController],
+-  imports: [RoomsModule],
+   providers: [
+     WsTicketService,
 ```
 
 1. *Nghĩa là gì:* controller kiểm user là thành viên (`assertMember` → `403` nếu không), lấy mọi `memberId`, rồi hỏi presence ai trong số đó đang online.
@@ -2890,35 +2526,22 @@ git add -A && git commit -qm "feat: add GET /rooms/:roomId/presence"
 
 **Sửa file** `src/main.ts`:
 
-```edit file=src/main.ts
-<<<<<<< SEARCH
-import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
-import { AppModule } from './app.module';
-
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-  await app.listen(process.env.PORT ?? 3000);
-}
-bootstrap();
-=======
-import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
-import Redis from 'ioredis';
-import { AppModule } from './app.module';
-import { REDIS } from './redis/redis.constants';
-import { RedisIoAdapter } from './redis/redis-io.adapter';
-
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-  app.useWebSocketAdapter(new RedisIoAdapter(app, app.get<Redis>(REDIS)));
-  app.enableShutdownHooks(); // SIGTERM/SIGINT => gateway cleans presence, then Redis quits
-  await app.listen(process.env.PORT ?? 3000);
-}
-bootstrap();
->>>>>>> REPLACE
+```diff file=src/main.ts
+@@
+ import { NestFactory } from '@nestjs/core';
+ import { ValidationPipe } from '@nestjs/common';
++import Redis from 'ioredis';
+ import { AppModule } from './app.module';
++import { REDIS } from './redis/redis.constants';
++import { RedisIoAdapter } from './redis/redis-io.adapter';
+ 
+ async function bootstrap() {
+   const app = await NestFactory.create(AppModule);
+   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
++  app.useWebSocketAdapter(new RedisIoAdapter(app, app.get<Redis>(REDIS)));
++  app.enableShutdownHooks(); // SIGTERM/SIGINT => gateway cleans presence, then Redis quits
+   await app.listen(process.env.PORT ?? 3000);
+ }
 ```
 
 1. *Nghĩa là gì:* `useWebSocketAdapter(new RedisIoAdapter(app, app.get(REDIS)))` thay adapter mặc định của Nest; `enableShutdownHooks()` bật việc Nest lắng nghe SIGTERM/SIGINT.
@@ -2946,115 +2569,61 @@ Bản đầu của `chat-client.tsx` (đúng như plan cũ viết): nhận `pres
 
 **Sửa file** `web/app/chat/chat-client.tsx`:
 
-```edit file=web/app/chat/chat-client.tsx
-<<<<<<< SEARCH
-  const [newRoomName, setNewRoomName] = useState('');
-  const [joinRoomId, setJoinRoomId] = useState('');
-  const [draft, setDraft] = useState('');
-  const socketRef = useRef<Socket | null>(null);
-  const activeRoomIdRef = useRef<string | null>(null);
-
-=======
-  const [newRoomName, setNewRoomName] = useState('');
-  const [joinRoomId, setJoinRoomId] = useState('');
-  const [draft, setDraft] = useState('');
-  const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
-  const socketRef = useRef<Socket | null>(null);
-  const activeRoomIdRef = useRef<string | null>(null);
-
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    // fast unmount is handled entirely by calling socket.disconnect() in the
-    // cleanup below, which is safe to call regardless of connection state.
-    const socket = io(process.env.NEXT_PUBLIC_NEST_URL ?? 'http://localhost:3000', {
-      auth: (cb) => {
-        fetch('/api/ws-ticket')
-          .then((res) => res.json())
-=======
-    // fast unmount is handled entirely by calling socket.disconnect() in the
-    // cleanup below, which is safe to call regardless of connection state.
-    const socket = io(process.env.NEXT_PUBLIC_NEST_URL ?? 'http://localhost:3000', {
-      transports: ['websocket'], // no sticky sessions needed behind a load balancer
-      auth: (cb) => {
-        fetch('/api/ws-ticket')
-          .then((res) => res.json())
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      }
-    });
-
-    socket.on('connect', () => {
-      if (activeRoomIdRef.current) {
-        socket.emit('room:subscribe', { roomId: activeRoomIdRef.current });
-      }
-    });
-
-=======
-      }
-    });
-
-    socket.on('presence:update', ({ userId, online }: { userId: string; online: boolean }) => {
-      setOnlineUserIds((prev) => {
-        const without = prev.filter((id) => id !== userId);
-        return online ? [...without, userId] : without;
-      });
-    });
-
-    socket.on('connect', () => {
-      const roomId = activeRoomIdRef.current;
-      if (roomId) {
-        socket.emit('room:subscribe', { roomId });
-        void loadPresence(roomId); // deltas may have been missed while disconnected
-      }
-    });
-
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    };
-  }, []);
-
-  async function selectRoom(roomId: string) {
-    setActiveRoomId(roomId);
-    socketRef.current?.emit('room:subscribe', { roomId });
-
-    const res = await fetch(`/api/rooms/${roomId}/messages`);
-    const { items } = await res.json();
-=======
-    };
-  }, []);
-
-  async function loadPresence(roomId: string) {
-    const res = await fetch(`/api/rooms/${roomId}/presence`);
-    if (!res.ok) return;
-    const { onlineUserIds: ids } = await res.json();
-    if (roomId === activeRoomIdRef.current) setOnlineUserIds(ids);
-  }
-
-  async function selectRoom(roomId: string) {
-    setActiveRoomId(roomId);
-    activeRoomIdRef.current = roomId;
-    socketRef.current?.emit('room:subscribe', { roomId });
-    void loadPresence(roomId);
-
-    const res = await fetch(`/api/rooms/${roomId}/messages`);
-    const { items } = await res.json();
->>>>>>> REPLACE
-<<<<<<< SEARCH
-            <li key={m.id}>{m.content}</li>
-          ))}
-        </ul>
-        {activeRoomId && (
-          <div>
-            <input value={draft} onChange={(e) => setDraft(e.target.value)} />
-=======
-            <li key={m.id}>{m.content}</li>
-          ))}
-        </ul>
-        {activeRoomId && <p>Online now: {onlineUserIds.length}</p>}
-        {activeRoomId && (
-          <div>
-            <input value={draft} onChange={(e) => setDraft(e.target.value)} />
->>>>>>> REPLACE
+```diff file=web/app/chat/chat-client.tsx
+@@
+   const [joinRoomId, setJoinRoomId] = useState('');
+   const [draft, setDraft] = useState('');
++  const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
+   const socketRef = useRef<Socket | null>(null);
+   const activeRoomIdRef = useRef<string | null>(null);
+@@
+     // cleanup below, which is safe to call regardless of connection state.
+     const socket = io(process.env.NEXT_PUBLIC_NEST_URL ?? 'http://localhost:3000', {
++      transports: ['websocket'], // no sticky sessions needed behind a load balancer
+       auth: (cb) => {
+         fetch('/api/ws-ticket')
+@@
+     });
+ 
++    socket.on('presence:update', ({ userId, online }: { userId: string; online: boolean }) => {
++      setOnlineUserIds((prev) => {
++        const without = prev.filter((id) => id !== userId);
++        return online ? [...without, userId] : without;
++      });
++    });
++
+     socket.on('connect', () => {
++      const roomId = activeRoomIdRef.current;
++      if (roomId) {
++        socket.emit('room:subscribe', { roomId });
++        void loadPresence(roomId); // deltas may have been missed while disconnected
+-      if (activeRoomIdRef.current) {
+-        socket.emit('room:subscribe', { roomId: activeRoomIdRef.current });
+       }
+     });
+@@
+   }, []);
+ 
++  async function loadPresence(roomId: string) {
++    const res = await fetch(`/api/rooms/${roomId}/presence`);
++    if (!res.ok) return;
++    const { onlineUserIds: ids } = await res.json();
++    if (roomId === activeRoomIdRef.current) setOnlineUserIds(ids);
++  }
++
+   async function selectRoom(roomId: string) {
+     setActiveRoomId(roomId);
++    activeRoomIdRef.current = roomId;
+     socketRef.current?.emit('room:subscribe', { roomId });
++    void loadPresence(roomId);
+ 
+     const res = await fetch(`/api/rooms/${roomId}/messages`);
+@@
+           ))}
+         </ul>
++        {activeRoomId && <p>Online now: {onlineUserIds.length}</p>}
+         {activeRoomId && (
+           <div>
 ```
 
 - `transports: ['websocket']` — khớp với server (Task 3).
@@ -3079,48 +2648,28 @@ npx tsc --noEmit
 
 **Sửa file** `web/app/chat/chat-client.tsx`:
 
-```edit file=web/app/chat/chat-client.tsx
-<<<<<<< SEARCH
-      }
-    });
-
-    socket.on('presence:update', ({ userId, online }: { userId: string; online: boolean }) => {
-      setOnlineUserIds((prev) => {
-        const without = prev.filter((id) => id !== userId);
-        return online ? [...without, userId] : without;
-      });
-    });
-
-    socket.on('connect', () => {
-=======
-      }
-    });
-
-    // The event may concern a user outside the active room (sockets stay subscribed
-    // to every room they opened), so re-sync from the API instead of patching locally.
-    socket.on('presence:update', () => {
-      const roomId = activeRoomIdRef.current;
-      if (roomId) void loadPresence(roomId);
-    });
-
-    socket.on('connect', () => {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-  async function selectRoom(roomId: string) {
-    setActiveRoomId(roomId);
-    activeRoomIdRef.current = roomId;
-    socketRef.current?.emit('room:subscribe', { roomId });
-    void loadPresence(roomId);
-=======
-
-  async function selectRoom(roomId: string) {
-    setActiveRoomId(roomId);
-    setOnlineUserIds([]);
-    activeRoomIdRef.current = roomId;
-    socketRef.current?.emit('room:subscribe', { roomId });
-    void loadPresence(roomId);
->>>>>>> REPLACE
+```diff file=web/app/chat/chat-client.tsx
+@@
+     });
+ 
++    // The event may concern a user outside the active room (sockets stay subscribed
++    // to every room they opened), so re-sync from the API instead of patching locally.
++    socket.on('presence:update', () => {
++      const roomId = activeRoomIdRef.current;
++      if (roomId) void loadPresence(roomId);
+-    socket.on('presence:update', ({ userId, online }: { userId: string; online: boolean }) => {
+-      setOnlineUserIds((prev) => {
+-        const without = prev.filter((id) => id !== userId);
+-        return online ? [...without, userId] : without;
+-      });
+     });
+ 
+@@
+   async function selectRoom(roomId: string) {
+     setActiveRoomId(roomId);
++    setOnlineUserIds([]);
+     activeRoomIdRef.current = roomId;
+     socketRef.current?.emit('room:subscribe', { roomId });
 ```
 
 - **Cách kiểm chứng.** Không có test giao diện tự động (xem đầu task). Kiểm bằng typecheck dưới đây; kiểm hành vi bằng tay: mở hai trình duyệt, xem phòng A trong khi một người chỉ thuộc phòng B online/offline → con số của A không đổi.
@@ -3159,29 +2708,19 @@ git add -A && git commit -qm "feat: wire RedisIoAdapter + shutdown hooks and sho
 
 **Sửa file** `src/realtime/presence.service.spec.ts`:
 
-```edit file=src/realtime/presence.service.spec.ts
-<<<<<<< SEARCH
-    expect(await service.isOnline('u1')).toBe(true);
-  });
-
-  it('onlineAmong returns only online users and handles an empty list', async () => {
-    await service.connect('u1', 'sock-a');
-    await service.connect('u3', 'sock-c');
-=======
-    expect(await service.isOnline('u1')).toBe(true);
-  });
-
-  it('puts a TTL on the user Set so a crashed instance cannot leak it forever', async () => {
-    await service.connect('u1', 'sock-a');
-    const ttl = await redis.ttl('presence:user:u1');
-    expect(ttl).toBeGreaterThan(0);
-    expect(ttl).toBeLessThanOrEqual(3);
-  });
-
-  it('onlineAmong returns only online users and handles an empty list', async () => {
-    await service.connect('u1', 'sock-a');
-    await service.connect('u3', 'sock-c');
->>>>>>> REPLACE
+```diff file=src/realtime/presence.service.spec.ts
+@@
+   });
+ 
++  it('puts a TTL on the user Set so a crashed instance cannot leak it forever', async () => {
++    await service.connect('u1', 'sock-a');
++    const ttl = await redis.ttl('presence:user:u1');
++    expect(ttl).toBeGreaterThan(0);
++    expect(ttl).toBeLessThanOrEqual(3);
++  });
++
+   it('onlineAmong returns only online users and handles an empty list', async () => {
+     await service.connect('u1', 'sock-a');
 ```
 
 ```bash run expect=fail match="Received:\s+-1"
@@ -3192,39 +2731,19 @@ npx jest src/realtime/presence.service
 
 **Sửa file** `src/realtime/presence.service.ts`:
 
-```edit file=src/realtime/presence.service.ts
-<<<<<<< SEARCH
-local before = prune(KEYS[1])
-redis.call('SADD', KEYS[1], ARGV[1])
-redis.call('SET', 'presence:socket:' .. ARGV[1], ARGV[2], 'EX', ARGV[3])
-if before == 0 then return 1 else return 0 end`,
-    });
-    this.client.defineCommand('presenceDisconnect', {
-=======
-local before = prune(KEYS[1])
-redis.call('SADD', KEYS[1], ARGV[1])
-redis.call('SET', 'presence:socket:' .. ARGV[1], ARGV[2], 'EX', ARGV[3])
-redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3]) * 3)
-if before == 0 then return 1 else return 0 end`,
-    });
-    this.client.defineCommand('presenceDisconnect', {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      numberOfKeys: 1,
-      lua: `redis.call('SADD', KEYS[1], ARGV[1])
-redis.call('SET', 'presence:socket:' .. ARGV[1], ARGV[2], 'EX', ARGV[3])
-return 1`,
-    });
-    this.client.defineCommand('presenceIsOnline', {
-=======
-      numberOfKeys: 1,
-      lua: `redis.call('SADD', KEYS[1], ARGV[1])
-redis.call('SET', 'presence:socket:' .. ARGV[1], ARGV[2], 'EX', ARGV[3])
-redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3]) * 3)
-return 1`,
-    });
-    this.client.defineCommand('presenceIsOnline', {
->>>>>>> REPLACE
+```diff file=src/realtime/presence.service.ts
+@@
+ redis.call('SADD', KEYS[1], ARGV[1])
+ redis.call('SET', 'presence:socket:' .. ARGV[1], ARGV[2], 'EX', ARGV[3])
++redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3]) * 3)
+ if before == 0 then return 1 else return 0 end`,
+     });
+@@
+       lua: `redis.call('SADD', KEYS[1], ARGV[1])
+ redis.call('SET', 'presence:socket:' .. ARGV[1], ARGV[2], 'EX', ARGV[3])
++redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3]) * 3)
+ return 1`,
+     });
 ```
 
 ```bash run timeout=300 match="Tests:\s+13 passed"
@@ -3244,34 +2763,24 @@ npx jest src/realtime/presence.service
 
 **Sửa file** `src/realtime/multi-instance.spec.ts`:
 
-```edit file=src/realtime/multi-instance.spec.ts
-<<<<<<< SEARCH
-      expect(events[1]).toEqual({ userId: subject.id, online: false });
-    });
-
-    it('does not send presence updates for rooms the user is not a member of', async () => {
-      const subject = await createUser('p-subj2@example.com');
-      const stranger = await createUser('p-stranger@example.com');
-=======
-      expect(events[1]).toEqual({ userId: subject.id, online: false });
-    });
-
-    it('leaves no orphan socket when clients connect and disconnect immediately', async () => {
-      const user = await createUser('p-race@example.com');
-
-      for (let i = 0; i < 15; i++) {
-        const socket = await connectTo(i % 2 === 0 ? a : b, user.id);
-        socket.disconnect(); // closes while the server's connect handler may still be running
-      }
-
-      await waitFor(async () => (await a.redis.scard(`presence:user:${user.id}`)) === 0, 5000);
-      expect(await a.get<PresenceService>(PresenceService).isOnline(user.id)).toBe(false);
-    });
-
-    it('does not send presence updates for rooms the user is not a member of', async () => {
-      const subject = await createUser('p-subj2@example.com');
-      const stranger = await createUser('p-stranger@example.com');
->>>>>>> REPLACE
+```diff file=src/realtime/multi-instance.spec.ts
+@@
+     });
+ 
++    it('leaves no orphan socket when clients connect and disconnect immediately', async () => {
++      const user = await createUser('p-race@example.com');
++
++      for (let i = 0; i < 15; i++) {
++        const socket = await connectTo(i % 2 === 0 ? a : b, user.id);
++        socket.disconnect(); // closes while the server's connect handler may still be running
++      }
++
++      await waitFor(async () => (await a.redis.scard(`presence:user:${user.id}`)) === 0, 5000);
++      expect(await a.get<PresenceService>(PresenceService).isOnline(user.id)).toBe(false);
++    });
++
+     it('does not send presence updates for rooms the user is not a member of', async () => {
+       const subject = await createUser('p-subj2@example.com');
 ```
 
 ```bash run timeout=300 match="Tests:\s+6 passed"

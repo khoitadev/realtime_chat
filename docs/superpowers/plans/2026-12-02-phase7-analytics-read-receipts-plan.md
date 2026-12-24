@@ -243,106 +243,73 @@ Ba thay đổi test: (1) `events.spec.ts` — `message.created` phải mang `dat
 
 **Sửa file** `src/messaging/events.spec.ts`:
 
-```edit file=src/messaging/events.spec.ts
-<<<<<<< SEARCH
-import { buildMessageCreatedEvent } from './events';
-
-const message = { id: 'm1', roomId: 'r1', senderId: 's1', content: 'hello' };
-
-describe('buildMessageCreatedEvent', () => {
-  it('builds a v1 event', () => {
-=======
-import { buildMessageCreatedEvent, buildMessageReadEvent } from './events';
-
-const createdAt = new Date('2026-12-01T10:00:00.123Z');
-const message = { id: 'm1', roomId: 'r1', senderId: 's1', content: 'hello', createdAt };
-
-describe('buildMessageCreatedEvent', () => {
-  it('builds a v1 event', () => {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      type: 'message.created',
-      version: 1,
-      correlationId: 'c1',
-      data: { messageId: 'm1', roomId: 'r1', senderId: 's1', preview: 'hello', recipientIds: ['u1', 'u2'] },
-    });
-    expect(e.eventId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(new Date(e.occurredAt).toString()).not.toBe('Invalid Date');
-=======
-      type: 'message.created',
-      version: 1,
-      correlationId: 'c1',
-      data: {
-        messageId: 'm1',
-        roomId: 'r1',
-        senderId: 's1',
-        preview: 'hello',
-        recipientIds: ['u1', 'u2'],
-        createdAt: '2026-12-01T10:00:00.123Z',
-      },
-    });
-    expect(e.eventId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(new Date(e.occurredAt).toString()).not.toBe('Invalid Date');
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    expect(e.data.preview).toBe('😀'.repeat(100));
-  });
-});
-=======
-    expect(e.data.preview).toBe('😀'.repeat(100));
-  });
-});
-
-describe('buildMessageReadEvent', () => {
-  const readAt = new Date('2026-12-01T10:05:00.000Z');
-
-  it('builds a v1 message.read event carrying the message position', () => {
-    const e = buildMessageReadEvent({
-      roomId: 'r1',
-      userId: 'u1',
-      message: { id: 'm1', createdAt },
-      readAt,
-      correlationId: 'c9',
-    });
-
-    expect(e).toMatchObject({
-      type: 'message.read',
-      version: 1,
-      correlationId: 'c9',
-      data: {
-        roomId: 'r1',
-        userId: 'u1',
-        messageId: 'm1',
-        messageCreatedAt: '2026-12-01T10:00:00.123Z',
-        readAt: '2026-12-01T10:05:00.000Z',
-      },
-    });
-    expect(e.eventId).toMatch(/^[0-9a-f-]{36}$/);
-  });
-});
->>>>>>> REPLACE
+```diff file=src/messaging/events.spec.ts
+@@
++import { buildMessageCreatedEvent, buildMessageReadEvent } from './events';
+-import { buildMessageCreatedEvent } from './events';
+ 
++const createdAt = new Date('2026-12-01T10:00:00.123Z');
++const message = { id: 'm1', roomId: 'r1', senderId: 's1', content: 'hello', createdAt };
+-const message = { id: 'm1', roomId: 'r1', senderId: 's1', content: 'hello' };
+ 
+ describe('buildMessageCreatedEvent', () => {
+@@
+       version: 1,
+       correlationId: 'c1',
++      data: {
++        messageId: 'm1',
++        roomId: 'r1',
++        senderId: 's1',
++        preview: 'hello',
++        recipientIds: ['u1', 'u2'],
++        createdAt: '2026-12-01T10:00:00.123Z',
++      },
+-      data: { messageId: 'm1', roomId: 'r1', senderId: 's1', preview: 'hello', recipientIds: ['u1', 'u2'] },
+     });
+     expect(e.eventId).toMatch(/^[0-9a-f-]{36}$/);
+@@
+   });
+ });
++
++describe('buildMessageReadEvent', () => {
++  const readAt = new Date('2026-12-01T10:05:00.000Z');
++
++  it('builds a v1 message.read event carrying the message position', () => {
++    const e = buildMessageReadEvent({
++      roomId: 'r1',
++      userId: 'u1',
++      message: { id: 'm1', createdAt },
++      readAt,
++      correlationId: 'c9',
++    });
++
++    expect(e).toMatchObject({
++      type: 'message.read',
++      version: 1,
++      correlationId: 'c9',
++      data: {
++        roomId: 'r1',
++        userId: 'u1',
++        messageId: 'm1',
++        messageCreatedAt: '2026-12-01T10:00:00.123Z',
++        readAt: '2026-12-01T10:05:00.000Z',
++      },
++    });
++    expect(e.eventId).toMatch(/^[0-9a-f-]{36}$/);
++  });
++});
 ```
 
 **Sửa file** `src/messaging/event.publisher.spec.ts`:
 
-```edit file=src/messaging/event.publisher.spec.ts
-<<<<<<< SEARCH
-
-function makeEvent(correlationId = 'corr-1') {
-  return buildMessageCreatedEvent({
-    message: { id: 'm1', roomId: 'r1', senderId: 's1', content: 'hello' },
-    recipientIds: ['u1'],
-    correlationId,
-  });
-=======
-
-function makeEvent(correlationId = 'corr-1') {
-  return buildMessageCreatedEvent({
-    message: { id: 'm1', roomId: 'r1', senderId: 's1', content: 'hello', createdAt: new Date('2026-12-01T10:00:00.000Z') },
-    recipientIds: ['u1'],
-    correlationId,
-  });
->>>>>>> REPLACE
+```diff file=src/messaging/event.publisher.spec.ts
+@@
+ function makeEvent(correlationId = 'corr-1') {
+   return buildMessageCreatedEvent({
++    message: { id: 'm1', roomId: 'r1', senderId: 's1', content: 'hello', createdAt: new Date('2026-12-01T10:00:00.000Z') },
+-    message: { id: 'm1', roomId: 'r1', senderId: 's1', content: 'hello' },
+     recipientIds: ['u1'],
+     correlationId,
 ```
 
 ```bash run expect=fail match="TS2305|TS2724|TS2353|TS2339"
@@ -357,98 +324,73 @@ npx jest src/messaging/events
 
 **Sửa file** `src/messaging/events.ts`:
 
-```edit file=src/messaging/events.ts
-<<<<<<< SEARCH
-    senderId: string;
-    preview: string;
-    recipientIds: string[];
-  };
-}
-
-const PREVIEW_CHARS = 100;
-
-export function buildMessageCreatedEvent(input: {
-  message: { id: string; roomId: string; senderId: string; content: string };
-  recipientIds: string[];
-  correlationId: string;
-}): MessageCreatedEvent {
-=======
-    senderId: string;
-    preview: string;
-    recipientIds: string[];
-    /** When the message was stored (ISO). Lets consumers order messages without a lookup. */
-    createdAt: string;
-  };
-}
-
-export interface MessageReadEvent {
-  eventId: string;
-  type: 'message.read';
-  version: 1;
-  occurredAt: string;
-  correlationId: string;
-  data: {
-    roomId: string;
-    userId: string;
-    /** The member has read the room up to and including this message. */
-    messageId: string;
-    /** Position of that message (ISO), so consumers need not have seen message.created. */
-    messageCreatedAt: string;
-    /** Server time of the read request. Informational: never used to order reads. */
-    readAt: string;
-  };
-}
-
-export type ChatEvent = MessageCreatedEvent | MessageReadEvent;
-
-const PREVIEW_CHARS = 100;
-
-export function buildMessageCreatedEvent(input: {
-  message: { id: string; roomId: string; senderId: string; content: string; createdAt: Date };
-  recipientIds: string[];
-  correlationId: string;
-}): MessageCreatedEvent {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      // Code points, not UTF-16 units: never cut a surrogate pair in half.
-      preview: Array.from(message.content).slice(0, PREVIEW_CHARS).join(''),
-      recipientIds,
-    },
-  };
-}
-=======
-      // Code points, not UTF-16 units: never cut a surrogate pair in half.
-      preview: Array.from(message.content).slice(0, PREVIEW_CHARS).join(''),
-      recipientIds,
-      createdAt: message.createdAt.toISOString(),
-    },
-  };
-}
-
-export function buildMessageReadEvent(input: {
-  roomId: string;
-  userId: string;
-  message: { id: string; createdAt: Date };
-  readAt: Date;
-  correlationId: string;
-}): MessageReadEvent {
-  const { roomId, userId, message, readAt, correlationId } = input;
-  return {
-    eventId: randomUUID(),
-    type: 'message.read',
-    version: 1,
-    occurredAt: new Date().toISOString(),
-    correlationId,
-    data: {
-      roomId,
-      userId,
-      messageId: message.id,
-      messageCreatedAt: message.createdAt.toISOString(),
-      readAt: readAt.toISOString(),
-    },
-  };
-}
->>>>>>> REPLACE
+```diff file=src/messaging/events.ts
+@@
+     preview: string;
+     recipientIds: string[];
++    /** When the message was stored (ISO). Lets consumers order messages without a lookup. */
++    createdAt: string;
+   };
+ }
+ 
++export interface MessageReadEvent {
++  eventId: string;
++  type: 'message.read';
++  version: 1;
++  occurredAt: string;
++  correlationId: string;
++  data: {
++    roomId: string;
++    userId: string;
++    /** The member has read the room up to and including this message. */
++    messageId: string;
++    /** Position of that message (ISO), so consumers need not have seen message.created. */
++    messageCreatedAt: string;
++    /** Server time of the read request. Informational: never used to order reads. */
++    readAt: string;
++  };
++}
++
++export type ChatEvent = MessageCreatedEvent | MessageReadEvent;
++
+ const PREVIEW_CHARS = 100;
+ 
+ export function buildMessageCreatedEvent(input: {
++  message: { id: string; roomId: string; senderId: string; content: string; createdAt: Date };
+-  message: { id: string; roomId: string; senderId: string; content: string };
+   recipientIds: string[];
+   correlationId: string;
+@@
+       preview: Array.from(message.content).slice(0, PREVIEW_CHARS).join(''),
+       recipientIds,
++      createdAt: message.createdAt.toISOString(),
+     },
+   };
+ }
++
++export function buildMessageReadEvent(input: {
++  roomId: string;
++  userId: string;
++  message: { id: string; createdAt: Date };
++  readAt: Date;
++  correlationId: string;
++}): MessageReadEvent {
++  const { roomId, userId, message, readAt, correlationId } = input;
++  return {
++    eventId: randomUUID(),
++    type: 'message.read',
++    version: 1,
++    occurredAt: new Date().toISOString(),
++    correlationId,
++    data: {
++      roomId,
++      userId,
++      messageId: message.id,
++      messageCreatedAt: message.createdAt.toISOString(),
++      readAt: readAt.toISOString(),
++    },
++  };
++}
 ```
 
 1. *Nghĩa là gì:* `MessageReadEvent` là hợp đồng event đọc; `ChatEvent` là union để publisher nhận cả hai loại; `buildMessageReadEvent` dựng event từ vị trí tin (`message.createdAt`) lấy **từ DB**, không từ client.
@@ -460,97 +402,49 @@ export function buildMessageReadEvent(input: {
 
 **Sửa file** `src/messaging/event.publisher.ts`:
 
-```edit file=src/messaging/event.publisher.ts
-<<<<<<< SEARCH
-import { Inject, Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
-import * as amqp from 'amqplib';
-import { MessageCreatedEvent } from './events';
-
-export const MESSAGING_OPTIONS = Symbol('MESSAGING_OPTIONS');
-
-=======
-import { Inject, Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
-import * as amqp from 'amqplib';
-import { ChatEvent, MessageCreatedEvent, MessageReadEvent } from './events';
-
-export const MESSAGING_OPTIONS = Symbol('MESSAGING_OPTIONS');
-
->>>>>>> REPLACE
-<<<<<<< SEARCH
-}
-
-export const EXCHANGE = 'chat.events';
-const ROUTING_KEY = 'message.created';
-
-/**
- * Best-effort publisher: confirm channel, persistent messages, errors swallowed (logged and
-=======
-}
-
-export const EXCHANGE = 'chat.events';
-
-/**
- * Best-effort publisher: confirm channel, persistent messages, errors swallowed (logged and
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-  /** Never rejects. */
-  publishMessageCreated(event: MessageCreatedEvent): Promise<void> {
-    const promise = this.doPublish(event).finally(() => this.inflight.delete(promise));
-    this.inflight.add(promise);
-    return promise;
-=======
-
-  /** Never rejects. */
-  publishMessageCreated(event: MessageCreatedEvent): Promise<void> {
-    return this.publish(event);
-  }
-
-  /** Never rejects. */
-  publishMessageRead(event: MessageReadEvent): Promise<void> {
-    return this.publish(event);
-  }
-
-  /** The routing key is the event type. Never rejects. */
-  private publish(event: ChatEvent): Promise<void> {
-    const promise = this.doPublish(event).finally(() => this.inflight.delete(promise));
-    this.inflight.add(promise);
-    return promise;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    await connection?.close().catch(() => undefined);
-  }
-
-  private async doPublish(event: MessageCreatedEvent): Promise<void> {
-    const channel = this.channel;
-    if (!channel) {
-      this.stats.skipped++;
-=======
-    await connection?.close().catch(() => undefined);
-  }
-
-  private async doPublish(event: ChatEvent): Promise<void> {
-    const channel = this.channel;
-    if (!channel) {
-      this.stats.skipped++;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-        try {
-          channel.publish(
-            EXCHANGE,
-            ROUTING_KEY,
-            Buffer.from(JSON.stringify(event)),
-            {
-              persistent: true,
-=======
-        try {
-          channel.publish(
-            EXCHANGE,
-            event.type,
-            Buffer.from(JSON.stringify(event)),
-            {
-              persistent: true,
->>>>>>> REPLACE
+```diff file=src/messaging/event.publisher.ts
+@@
+ import { Inject, Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
+ import * as amqp from 'amqplib';
++import { ChatEvent, MessageCreatedEvent, MessageReadEvent } from './events';
+-import { MessageCreatedEvent } from './events';
+ 
+ export const MESSAGING_OPTIONS = Symbol('MESSAGING_OPTIONS');
+@@
+ 
+ export const EXCHANGE = 'chat.events';
+-const ROUTING_KEY = 'message.created';
+ 
+ /**
+@@
+   /** Never rejects. */
+   publishMessageCreated(event: MessageCreatedEvent): Promise<void> {
++    return this.publish(event);
++  }
++
++  /** Never rejects. */
++  publishMessageRead(event: MessageReadEvent): Promise<void> {
++    return this.publish(event);
++  }
++
++  /** The routing key is the event type. Never rejects. */
++  private publish(event: ChatEvent): Promise<void> {
+     const promise = this.doPublish(event).finally(() => this.inflight.delete(promise));
+     this.inflight.add(promise);
+@@
+   }
+ 
++  private async doPublish(event: ChatEvent): Promise<void> {
+-  private async doPublish(event: MessageCreatedEvent): Promise<void> {
+     const channel = this.channel;
+     if (!channel) {
+@@
+           channel.publish(
+             EXCHANGE,
++            event.type,
+-            ROUTING_KEY,
+             Buffer.from(JSON.stringify(event)),
+             {
 ```
 
 1. *Nghĩa là gì:* `publish()` riêng tư nhận mọi `ChatEvent` và dùng **`event.type` làm routing key** (trước đây hằng số `ROUTING_KEY = 'message.created'`). `publishMessageCreated` / `publishMessageRead` chỉ là hai lối vào có kiểu chặt.
@@ -590,253 +484,210 @@ Test dùng RabbitMQ thật: `listenForEvents(['message.read'])` bind một queue
 
 **Sửa file** `test/amqp.ts`:
 
-```edit file=test/amqp.ts
-<<<<<<< SEARCH
- * Binds an exclusive auto-delete queue to chat.events for `message.created` and records
- * everything published (a stand-in for "some consumer").
- */
-export async function listenForEvents(): Promise<EventListener> {
-  const connection = await amqp.connect(amqpUrl());
-  const channel = await connection.createChannel();
-  await channel.assertExchange(EXCHANGE, 'topic', { durable: true });
-  const { queue } = await channel.assertQueue('', { exclusive: true, autoDelete: true });
-  await channel.bindQueue(queue, EXCHANGE, 'message.created');
-  const messages: amqp.ConsumeMessage[] = [];
-  await channel.consume(
-    queue,
-=======
- * Binds an exclusive auto-delete queue to chat.events for `message.created` and records
- * everything published (a stand-in for "some consumer").
- */
-export async function listenForEvents(routingKeys: string[] = ['message.created']): Promise<EventListener> {
-  const connection = await amqp.connect(amqpUrl());
-  const channel = await connection.createChannel();
-  await channel.assertExchange(EXCHANGE, 'topic', { durable: true });
-  const { queue } = await channel.assertQueue('', { exclusive: true, autoDelete: true });
-  for (const key of routingKeys) await channel.bindQueue(queue, EXCHANGE, key);
-  const messages: amqp.ConsumeMessage[] = [];
-  await channel.consume(
-    queue,
->>>>>>> REPLACE
+```diff file=test/amqp.ts
+@@
+  * everything published (a stand-in for "some consumer").
+  */
++export async function listenForEvents(routingKeys: string[] = ['message.created']): Promise<EventListener> {
+-export async function listenForEvents(): Promise<EventListener> {
+   const connection = await amqp.connect(amqpUrl());
+   const channel = await connection.createChannel();
+   await channel.assertExchange(EXCHANGE, 'topic', { durable: true });
+   const { queue } = await channel.assertQueue('', { exclusive: true, autoDelete: true });
++  for (const key of routingKeys) await channel.bindQueue(queue, EXCHANGE, key);
+-  await channel.bindQueue(queue, EXCHANGE, 'message.created');
+   const messages: amqp.ConsumeMessage[] = [];
+   await channel.consume(
 ```
 
 **Test service + controller.** Các case của `markRead`: publish đúng vị trí tin; **403** với người ngoài (và không publish gì); **404** với tin không tồn tại; **404** với tin của **phòng khác** (không publish gì); vẫn **thành công** khi broker down. Test controller kiểm 201 (JWT thật), 400 (thiếu `messageId`), 401 (chỉ có header nội bộ).
 
 **Sửa file** `src/rooms/rooms.service.spec.ts`:
 
-```edit file=src/rooms/rooms.service.spec.ts
-<<<<<<< SEARCH
-import { listenForEvents, resetExchange, EventListener } from '../../test/amqp';
-import { waitFor } from '../../test/helpers';
-
-describe('RoomsService', () => {
-  let roomsService: RoomsService;
-  let prisma: PrismaService;
-=======
-import { listenForEvents, resetExchange, EventListener } from '../../test/amqp';
-import { waitFor } from '../../test/helpers';
-
-/** Drops the publisher's channel so it behaves as if the broker were down; returns an undo. */
-function simulateBrokerDown(publisher: EventPublisher): () => void {
-  const holder = publisher as unknown as { channel: unknown };
-  const saved = holder.channel;
-  holder.channel = undefined;
-  return () => {
-    holder.channel = saved;
-  };
-}
-
-describe('RoomsService', () => {
-  let roomsService: RoomsService;
-  let prisma: PrismaService;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      const room = await roomsService.createRoom(sender.id, { name: 'Down' });
-      await roomsService.joinRoom(other.id, room.id);
-      const before = { ...publisher.stats };
-      // Simulate an unavailable broker: the publisher has no channel.
-      (publisher as unknown as { channel: undefined }).channel = undefined;
-
-      const message = await roomsService.sendMessage(sender.id, room.id, { content: 'offline' });
-
-      expect(message.content).toBe('offline');
-      expect(await prisma.message.findUnique({ where: { id: message.id } })).not.toBeNull();
-      await waitFor(() => publisher.stats.skipped === before.skipped + 1);
-    });
-  });
-});
-=======
-      const room = await roomsService.createRoom(sender.id, { name: 'Down' });
-      await roomsService.joinRoom(other.id, room.id);
-      const before = { ...publisher.stats };
-      // Simulate an unavailable broker: the publisher has no channel (restored afterwards).
-      const restore = simulateBrokerDown(publisher);
-      try {
-        const message = await roomsService.sendMessage(sender.id, room.id, { content: 'offline' });
-
-        expect(message.content).toBe('offline');
-        expect(await prisma.message.findUnique({ where: { id: message.id } })).not.toBeNull();
-        await waitFor(() => publisher.stats.skipped === before.skipped + 1);
-      } finally {
-        restore();
-      }
-    });
-  });
-
-  describe('markRead (message.read event)', () => {
-    let listener: EventListener;
-
-    beforeEach(async () => {
-      await resetExchange();
-      await new Promise((r) => setTimeout(r, 50));
-      listener = await listenForEvents(['message.read']);
-    });
-
-    afterEach(async () => {
-      await listener.close();
-    });
-
-    async function roomWithMessage() {
-      const sender = await createUser('rd-sender@example.com');
-      const reader = await createUser('rd-reader@example.com');
-      const room = await roomsService.createRoom(sender.id, { name: 'Read' });
-      await roomsService.joinRoom(reader.id, room.id);
-      const message = await roomsService.sendMessage(sender.id, room.id, { content: 'read me' });
-      return { sender, reader, room, message };
-    }
-
-    it('publishes message.read with the message position and returns the receipt', async () => {
-      const { reader, room, message } = await roomWithMessage();
-
-      const receipt = await roomsService.markRead(reader.id, room.id, message.id, 'corr-read');
-
-      expect(receipt).toMatchObject({ roomId: room.id, messageId: message.id });
-      expect(new Date(receipt.readAt).toString()).not.toBe('Invalid Date');
-      await waitFor(() => listener.messages.length === 1);
-      const event = JSON.parse(listener.messages[0].content.toString());
-      expect(event).toMatchObject({
-        type: 'message.read',
-        version: 1,
-        correlationId: 'corr-read',
-        data: {
-          roomId: room.id,
-          userId: reader.id,
-          messageId: message.id,
-          messageCreatedAt: message.createdAt.toISOString(),
-          readAt: receipt.readAt,
-        },
-      });
-      expect(listener.messages[0].fields.routingKey).toBe('message.read');
-    });
-
-    it('throws ForbiddenException for a non-member and publishes nothing', async () => {
-      const { room, message } = await roomWithMessage();
-      const outsider = await createUser('rd-out@example.com');
-
-      await expect(roomsService.markRead(outsider.id, room.id, message.id)).rejects.toThrow(
-        ForbiddenException,
-      );
-      await new Promise((r) => setTimeout(r, 300));
-      expect(listener.messages).toHaveLength(0);
-    });
-
-    it('throws NotFoundException for an unknown message', async () => {
-      const { reader, room } = await roomWithMessage();
-
-      await expect(roomsService.markRead(reader.id, room.id, randomUUID())).rejects.toThrow(
-        NotFoundException,
-      );
-    });
-
-    it('throws NotFoundException for a message that belongs to another room', async () => {
-      const { reader, room } = await roomWithMessage();
-      const other = await roomsService.createRoom(reader.id, { name: 'Other' });
-      const foreign = await roomsService.sendMessage(reader.id, other.id, { content: 'elsewhere' });
-
-      await expect(roomsService.markRead(reader.id, room.id, foreign.id)).rejects.toThrow(
-        NotFoundException,
-      );
-      await new Promise((r) => setTimeout(r, 300));
-      expect(listener.messages).toHaveLength(0);
-    });
-
-    it('still succeeds when the broker is unavailable', async () => {
-      const { reader, room, message } = await roomWithMessage();
-      const before = { ...publisher.stats };
-      const restore = simulateBrokerDown(publisher);
-      try {
-        const receipt = await roomsService.markRead(reader.id, room.id, message.id);
-
-        expect(receipt.messageId).toBe(message.id);
-        await waitFor(() => publisher.stats.skipped === before.skipped + 1);
-      } finally {
-        restore();
-      }
-    });
-  });
-});
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.spec.ts
+@@
+ import { waitFor } from '../../test/helpers';
+ 
++/** Drops the publisher's channel so it behaves as if the broker were down; returns an undo. */
++function simulateBrokerDown(publisher: EventPublisher): () => void {
++  const holder = publisher as unknown as { channel: unknown };
++  const saved = holder.channel;
++  holder.channel = undefined;
++  return () => {
++    holder.channel = saved;
++  };
++}
++
+ describe('RoomsService', () => {
+   let roomsService: RoomsService;
+@@
+       await roomsService.joinRoom(other.id, room.id);
+       const before = { ...publisher.stats };
++      // Simulate an unavailable broker: the publisher has no channel (restored afterwards).
++      const restore = simulateBrokerDown(publisher);
++      try {
++        const message = await roomsService.sendMessage(sender.id, room.id, { content: 'offline' });
++
++        expect(message.content).toBe('offline');
++        expect(await prisma.message.findUnique({ where: { id: message.id } })).not.toBeNull();
++        await waitFor(() => publisher.stats.skipped === before.skipped + 1);
++      } finally {
++        restore();
++      }
++    });
++  });
++
++  describe('markRead (message.read event)', () => {
++    let listener: EventListener;
++
++    beforeEach(async () => {
++      await resetExchange();
++      await new Promise((r) => setTimeout(r, 50));
++      listener = await listenForEvents(['message.read']);
++    });
++
++    afterEach(async () => {
++      await listener.close();
++    });
++
++    async function roomWithMessage() {
++      const sender = await createUser('rd-sender@example.com');
++      const reader = await createUser('rd-reader@example.com');
++      const room = await roomsService.createRoom(sender.id, { name: 'Read' });
++      await roomsService.joinRoom(reader.id, room.id);
++      const message = await roomsService.sendMessage(sender.id, room.id, { content: 'read me' });
++      return { sender, reader, room, message };
++    }
++
++    it('publishes message.read with the message position and returns the receipt', async () => {
++      const { reader, room, message } = await roomWithMessage();
++
++      const receipt = await roomsService.markRead(reader.id, room.id, message.id, 'corr-read');
++
++      expect(receipt).toMatchObject({ roomId: room.id, messageId: message.id });
++      expect(new Date(receipt.readAt).toString()).not.toBe('Invalid Date');
++      await waitFor(() => listener.messages.length === 1);
++      const event = JSON.parse(listener.messages[0].content.toString());
++      expect(event).toMatchObject({
++        type: 'message.read',
++        version: 1,
++        correlationId: 'corr-read',
++        data: {
++          roomId: room.id,
++          userId: reader.id,
++          messageId: message.id,
++          messageCreatedAt: message.createdAt.toISOString(),
++          readAt: receipt.readAt,
++        },
++      });
++      expect(listener.messages[0].fields.routingKey).toBe('message.read');
++    });
++
++    it('throws ForbiddenException for a non-member and publishes nothing', async () => {
++      const { room, message } = await roomWithMessage();
++      const outsider = await createUser('rd-out@example.com');
++
++      await expect(roomsService.markRead(outsider.id, room.id, message.id)).rejects.toThrow(
++        ForbiddenException,
++      );
++      await new Promise((r) => setTimeout(r, 300));
++      expect(listener.messages).toHaveLength(0);
++    });
++
++    it('throws NotFoundException for an unknown message', async () => {
++      const { reader, room } = await roomWithMessage();
++
++      await expect(roomsService.markRead(reader.id, room.id, randomUUID())).rejects.toThrow(
++        NotFoundException,
++      );
++    });
++
++    it('throws NotFoundException for a message that belongs to another room', async () => {
++      const { reader, room } = await roomWithMessage();
++      const other = await roomsService.createRoom(reader.id, { name: 'Other' });
++      const foreign = await roomsService.sendMessage(reader.id, other.id, { content: 'elsewhere' });
++
++      await expect(roomsService.markRead(reader.id, room.id, foreign.id)).rejects.toThrow(
++        NotFoundException,
++      );
++      await new Promise((r) => setTimeout(r, 300));
++      expect(listener.messages).toHaveLength(0);
++    });
+-      // Simulate an unavailable broker: the publisher has no channel.
+-      (publisher as unknown as { channel: undefined }).channel = undefined;
+ 
++    it('still succeeds when the broker is unavailable', async () => {
++      const { reader, room, message } = await roomWithMessage();
++      const before = { ...publisher.stats };
++      const restore = simulateBrokerDown(publisher);
++      try {
++        const receipt = await roomsService.markRead(reader.id, room.id, message.id);
+-      const message = await roomsService.sendMessage(sender.id, room.id, { content: 'offline' });
+ 
++        expect(receipt.messageId).toBe(message.id);
++        await waitFor(() => publisher.stats.skipped === before.skipped + 1);
++      } finally {
++        restore();
++      }
+-      expect(message.content).toBe('offline');
+-      expect(await prisma.message.findUnique({ where: { id: message.id } })).not.toBeNull();
+-      await waitFor(() => publisher.stats.skipped === before.skipped + 1);
+     });
+   });
 ```
 
 **Sửa file** `src/rooms/rooms.controller.spec.ts`:
 
-```edit file=src/rooms/rooms.controller.spec.ts
-<<<<<<< SEARCH
-      expect(event.correlationId).toMatch(/^[0-9a-f-]{36}$/);
-    });
-  });
-});
-=======
-      expect(event.correlationId).toMatch(/^[0-9a-f-]{36}$/);
-    });
-  });
-
-  describe('POST /rooms/:roomId/read', () => {
-    function postRead(roomId: string, body: unknown, headers: Record<string, string> = {}) {
-      return fetch(`${app.url}/rooms/${roomId}/read`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...headers },
-        body: JSON.stringify(body),
-      });
-    }
-
-    it('records a read for a member with a real JWT', async () => {
-      const owner = randomUUID();
-      const room = await rooms.createRoom(owner, { name: 'Read room' });
-      const message = await rooms.sendMessage(owner, room.id, { content: 'hi' });
-
-      const res = await postRead(room.id, { messageId: message.id }, {
-        Authorization: `Bearer ${signToken(owner)}`,
-      });
-
-      expect(res.status).toBe(201);
-      expect(await res.json()).toMatchObject({ roomId: room.id, messageId: message.id });
-    });
-
-    it('rejects a body without messageId with 400', async () => {
-      const owner = randomUUID();
-      const room = await rooms.createRoom(owner, { name: 'Bad body' });
-
-      const res = await postRead(room.id, {}, { Authorization: `Bearer ${signToken(owner)}` });
-
-      expect(res.status).toBe(400);
-    });
-
-    it('requires a real JWT: internal headers are not accepted', async () => {
-      const owner = randomUUID();
-      const room = await rooms.createRoom(owner, { name: 'JWT only' });
-      const message = await rooms.sendMessage(owner, room.id, { content: 'hi' });
-
-      const res = await postRead(room.id, { messageId: message.id }, {
-        'x-internal-secret': 'test-internal-secret',
-        'x-internal-user-id': owner,
-      });
-
-      expect(res.status).toBe(401);
-    });
-  });
-});
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.controller.spec.ts
+@@
+     });
+   });
++
++  describe('POST /rooms/:roomId/read', () => {
++    function postRead(roomId: string, body: unknown, headers: Record<string, string> = {}) {
++      return fetch(`${app.url}/rooms/${roomId}/read`, {
++        method: 'POST',
++        headers: { 'Content-Type': 'application/json', ...headers },
++        body: JSON.stringify(body),
++      });
++    }
++
++    it('records a read for a member with a real JWT', async () => {
++      const owner = randomUUID();
++      const room = await rooms.createRoom(owner, { name: 'Read room' });
++      const message = await rooms.sendMessage(owner, room.id, { content: 'hi' });
++
++      const res = await postRead(room.id, { messageId: message.id }, {
++        Authorization: `Bearer ${signToken(owner)}`,
++      });
++
++      expect(res.status).toBe(201);
++      expect(await res.json()).toMatchObject({ roomId: room.id, messageId: message.id });
++    });
++
++    it('rejects a body without messageId with 400', async () => {
++      const owner = randomUUID();
++      const room = await rooms.createRoom(owner, { name: 'Bad body' });
++
++      const res = await postRead(room.id, {}, { Authorization: `Bearer ${signToken(owner)}` });
++
++      expect(res.status).toBe(400);
++    });
++
++    it('requires a real JWT: internal headers are not accepted', async () => {
++      const owner = randomUUID();
++      const room = await rooms.createRoom(owner, { name: 'JWT only' });
++      const message = await rooms.sendMessage(owner, room.id, { content: 'hi' });
++
++      const res = await postRead(room.id, { messageId: message.id }, {
++        'x-internal-secret': 'test-internal-secret',
++        'x-internal-user-id': owner,
++      });
++
++      expect(res.status).toBe(401);
++    });
++  });
+ });
 ```
 
 ```bash run expect=fail match="TS2339"
@@ -867,71 +718,51 @@ export class MarkReadDto {
 
 **Sửa file** `src/rooms/rooms.service.ts`:
 
-```edit file=src/rooms/rooms.service.ts
-<<<<<<< SEARCH
-import { CreateRoomDto } from './dto/create-room.dto';
-import { SendMessageDto } from './dto/send-message.dto';
-import { EventPublisher } from '../messaging/event.publisher';
-import { buildMessageCreatedEvent } from '../messaging/events';
-
-@Injectable()
-export class RoomsService {
-=======
-import { CreateRoomDto } from './dto/create-room.dto';
-import { SendMessageDto } from './dto/send-message.dto';
-import { EventPublisher } from '../messaging/event.publisher';
-import { buildMessageCreatedEvent, buildMessageReadEvent } from '../messaging/events';
-
-@Injectable()
-export class RoomsService {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    }
-  }
-
-  async getMessages(
-    userId: string,
-    roomId: string,
-=======
-    }
-  }
-
-  /**
-   * "I have read this room up to message X". Chat-service keeps no read state: it validates the
-   * request and emits `message.read`; analytics-service owns the (monotonic) read pointer.
-   * Best-effort publish, same as message.created.
-   */
-  async markRead(
-    userId: string,
-    roomId: string,
-    messageId: string,
-    correlationId?: string,
-  ): Promise<{ roomId: string; messageId: string; readAt: string }> {
-    await this.assertMember(userId, roomId);
-    const message = await this.prisma.message.findFirst({
-      where: { id: messageId, roomId },
-      select: { id: true, createdAt: true },
-    });
-    if (!message) {
-      throw new NotFoundException('Message not found in this room');
-    }
-
-    const readAt = new Date();
-    const event = buildMessageReadEvent({
-      roomId,
-      userId,
-      message,
-      readAt,
-      correlationId: correlationId ?? randomUUID(),
-    });
-    void this.events.publishMessageRead(event);
-    return { roomId, messageId, readAt: readAt.toISOString() };
-  }
-
-  async getMessages(
-    userId: string,
-    roomId: string,
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.ts
+@@
+ import { SendMessageDto } from './dto/send-message.dto';
+ import { EventPublisher } from '../messaging/event.publisher';
++import { buildMessageCreatedEvent, buildMessageReadEvent } from '../messaging/events';
+-import { buildMessageCreatedEvent } from '../messaging/events';
+ 
+ @Injectable()
+@@
+   }
+ 
++  /**
++   * "I have read this room up to message X". Chat-service keeps no read state: it validates the
++   * request and emits `message.read`; analytics-service owns the (monotonic) read pointer.
++   * Best-effort publish, same as message.created.
++   */
++  async markRead(
++    userId: string,
++    roomId: string,
++    messageId: string,
++    correlationId?: string,
++  ): Promise<{ roomId: string; messageId: string; readAt: string }> {
++    await this.assertMember(userId, roomId);
++    const message = await this.prisma.message.findFirst({
++      where: { id: messageId, roomId },
++      select: { id: true, createdAt: true },
++    });
++    if (!message) {
++      throw new NotFoundException('Message not found in this room');
++    }
++
++    const readAt = new Date();
++    const event = buildMessageReadEvent({
++      roomId,
++      userId,
++      message,
++      readAt,
++      correlationId: correlationId ?? randomUUID(),
++    });
++    void this.events.publishMessageRead(event);
++    return { roomId, messageId, readAt: readAt.toISOString() };
++  }
++
+   async getMessages(
+     userId: string,
 ```
 
 | Dòng | Vì sao |
@@ -946,50 +777,33 @@ export class RoomsService {
 
 **Sửa file** `src/rooms/rooms.controller.ts`:
 
-```edit file=src/rooms/rooms.controller.ts
-<<<<<<< SEARCH
-import { RoomsService } from './rooms.service';
-import { CreateRoomDto } from './dto/create-room.dto';
-import { SendMessageDto } from './dto/send-message.dto';
-import { sanitizeCorrelationId } from '../messaging/correlation';
-
-@Controller('rooms')
-=======
-import { RoomsService } from './rooms.service';
-import { CreateRoomDto } from './dto/create-room.dto';
-import { SendMessageDto } from './dto/send-message.dto';
-import { MarkReadDto } from './dto/mark-read.dto';
-import { sanitizeCorrelationId } from '../messaging/correlation';
-
-@Controller('rooms')
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  ) {
-    return this.roomsService.sendMessage(req.user.id, roomId, dto, sanitizeCorrelationId(correlationId));
-  }
-}
-=======
-  ) {
-    return this.roomsService.sendMessage(req.user.id, roomId, dto, sanitizeCorrelationId(correlationId));
-  }
-
-  @Post(':roomId/read')
-  @UseGuards(JwtAuthGuard)
-  markRead(
-    @Req() req: { user: { id: string } },
-    @Param('roomId') roomId: string,
-    @Body() dto: MarkReadDto,
-    @Headers('x-correlation-id') correlationId?: string,
-  ) {
-    return this.roomsService.markRead(
-      req.user.id,
-      roomId,
-      dto.messageId,
-      sanitizeCorrelationId(correlationId),
-    );
-  }
-}
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.controller.ts
+@@
+ import { CreateRoomDto } from './dto/create-room.dto';
+ import { SendMessageDto } from './dto/send-message.dto';
++import { MarkReadDto } from './dto/mark-read.dto';
+ import { sanitizeCorrelationId } from '../messaging/correlation';
+ 
+@@
+     return this.roomsService.sendMessage(req.user.id, roomId, dto, sanitizeCorrelationId(correlationId));
+   }
++
++  @Post(':roomId/read')
++  @UseGuards(JwtAuthGuard)
++  markRead(
++    @Req() req: { user: { id: string } },
++    @Param('roomId') roomId: string,
++    @Body() dto: MarkReadDto,
++    @Headers('x-correlation-id') correlationId?: string,
++  ) {
++    return this.roomsService.markRead(
++      req.user.id,
++      roomId,
++      dto.messageId,
++      sanitizeCorrelationId(correlationId),
++    );
++  }
+ }
 ```
 
 `@UseGuards(JwtAuthGuard)` *riêng* cho route này — khác với `sendMessage` dùng `JwtOrInternalAuthGuard` (cho phép gateway gọi hộ bằng header nội bộ). "Đánh dấu đã đọc" là hành động **của một người dùng thật**; không có lý do để đường nội bộ gọi thay, nên test khẳng định chỉ có header nội bộ ⇒ `401`. `X-Correlation-Id` đi qua `sanitizeCorrelationId` như `sendMessage`. **Gateway không cần sửa:** route `rooms/*` đã được proxy sẵn và đã forward `X-Correlation-Id`.
@@ -1033,53 +847,37 @@ Mỗi service có Postgres **riêng** (nguyên tắc microservice: sở hữu d�
 
 **Sửa file** `docker-compose.yml`:
 
-```edit file=docker-compose.yml
-<<<<<<< SEARCH
-      - "5436:5432"
-    volumes:
-      - pgdata_auth_test:/var/lib/postgresql/data
-  redis:
-    image: redis:7-alpine
-    ports:
-=======
-      - "5436:5432"
-    volumes:
-      - pgdata_auth_test:/var/lib/postgresql/data
-  postgres-analytics-dev:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: analytics_dev
-    ports:
-      - "5437:5432"
-    volumes:
-      - pgdata_analytics_dev:/var/lib/postgresql/data
-  postgres-analytics-test:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: analytics_test
-    ports:
-      - "5438:5432"
-    volumes:
-      - pgdata_analytics_test:/var/lib/postgresql/data
-  redis:
-    image: redis:7-alpine
-    ports:
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  pgdata_test:
-  pgdata_auth_dev:
-  pgdata_auth_test:
-=======
-  pgdata_test:
-  pgdata_auth_dev:
-  pgdata_auth_test:
-  pgdata_analytics_dev:
-  pgdata_analytics_test:
->>>>>>> REPLACE
+```diff file=docker-compose.yml
+@@
+     volumes:
+       - pgdata_auth_test:/var/lib/postgresql/data
++  postgres-analytics-dev:
++    image: postgres:16-alpine
++    environment:
++      POSTGRES_USER: postgres
++      POSTGRES_PASSWORD: postgres
++      POSTGRES_DB: analytics_dev
++    ports:
++      - "5437:5432"
++    volumes:
++      - pgdata_analytics_dev:/var/lib/postgresql/data
++  postgres-analytics-test:
++    image: postgres:16-alpine
++    environment:
++      POSTGRES_USER: postgres
++      POSTGRES_PASSWORD: postgres
++      POSTGRES_DB: analytics_test
++    ports:
++      - "5438:5432"
++    volumes:
++      - pgdata_analytics_test:/var/lib/postgresql/data
+   redis:
+     image: redis:7-alpine
+@@
+   pgdata_auth_dev:
+   pgdata_auth_test:
++  pgdata_analytics_dev:
++  pgdata_analytics_test:
 ```
 
 ### Bước 2 — `package.json` với phiên bản **ghim chính xác**
@@ -1221,47 +1019,27 @@ Mở rộng `scripts/test-infra.sh` để (a) tạo thêm hai database và (b) s
 
 **Sửa file** `scripts/test-infra.sh`:
 
-```edit file=scripts/test-infra.sh
-<<<<<<< SEARCH
-fi
-
-su postgres -c "psql -p $PG_PORT -qtc \"ALTER USER postgres PASSWORD 'postgres'\"" >/dev/null
-for db in chat_dev chat_test auth_dev auth_test; do
-  su postgres -c "psql -p $PG_PORT -tAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 \
-    || su postgres -c "createdb -p $PG_PORT $db"
-done
-=======
-fi
-
-su postgres -c "psql -p $PG_PORT -qtc \"ALTER USER postgres PASSWORD 'postgres'\"" >/dev/null
-for db in chat_dev chat_test auth_dev auth_test analytics_dev analytics_test; do
-  su postgres -c "psql -p $PG_PORT -tAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 \
-    || su postgres -c "createdb -p $PG_PORT $db"
-done
->>>>>>> REPLACE
-<<<<<<< SEARCH
-ENV
-fi
-
-if [ ! -f "$ROOT/auth-service/.env.test" ]; then
-  cat > "$ROOT/auth-service/.env.test" <<ENV
-DATABASE_URL="postgresql://postgres:postgres@localhost:${PG_PORT}/auth_test"
-=======
-ENV
-fi
-
-if [ ! -f "$ROOT/analytics-service/.env.test" ]; then
-  cat > "$ROOT/analytics-service/.env.test" <<ENV
-DATABASE_URL="postgresql://postgres:postgres@localhost:${PG_PORT}/analytics_test"
-AMQP_URL="amqp://chat:chat@localhost:5672/chat_test"
-INTERNAL_SECRET="test-internal-secret"
-ENV
-fi
-
-if [ ! -f "$ROOT/auth-service/.env.test" ]; then
-  cat > "$ROOT/auth-service/.env.test" <<ENV
-DATABASE_URL="postgresql://postgres:postgres@localhost:${PG_PORT}/auth_test"
->>>>>>> REPLACE
+```diff file=scripts/test-infra.sh
+@@
+ 
+ su postgres -c "psql -p $PG_PORT -qtc \"ALTER USER postgres PASSWORD 'postgres'\"" >/dev/null
++for db in chat_dev chat_test auth_dev auth_test analytics_dev analytics_test; do
+-for db in chat_dev chat_test auth_dev auth_test; do
+   su postgres -c "psql -p $PG_PORT -tAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 \
+     || su postgres -c "createdb -p $PG_PORT $db"
+@@
+ fi
+ 
++if [ ! -f "$ROOT/analytics-service/.env.test" ]; then
++  cat > "$ROOT/analytics-service/.env.test" <<ENV
++DATABASE_URL="postgresql://postgres:postgres@localhost:${PG_PORT}/analytics_test"
++AMQP_URL="amqp://chat:chat@localhost:5672/chat_test"
++INTERNAL_SECRET="test-internal-secret"
++ENV
++fi
++
+ if [ ! -f "$ROOT/auth-service/.env.test" ]; then
+   cat > "$ROOT/auth-service/.env.test" <<ENV
 ```
 
 ```bash run match="rabbitmq:5672 ready"
@@ -1289,36 +1067,24 @@ npm install
 
 **Sửa file** `tsconfig.json`:
 
-```edit file=tsconfig.json
-<<<<<<< SEARCH
-    "forceConsistentCasingInFileNames": true,
-    "noFallthroughCasesInSwitch": true
-  },
-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service"]
-}
-=======
-    "forceConsistentCasingInFileNames": true,
-    "noFallthroughCasesInSwitch": true
-  },
-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service", "analytics-service"]
-}
->>>>>>> REPLACE
+```diff file=tsconfig.json
+@@
+     "noFallthroughCasesInSwitch": true
+   },
++  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service", "analytics-service"]
+-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service"]
+ }
 ```
 
 **Sửa file** `tsconfig.build.json`:
 
-```edit file=tsconfig.build.json
-<<<<<<< SEARCH
-{
-  "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service", "**/*spec.ts", "test"]
-}
-=======
-{
-  "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service", "analytics-service", "**/*spec.ts", "test"]
-}
->>>>>>> REPLACE
+```diff file=tsconfig.build.json
+@@
+ {
+   "extends": "./tsconfig.json",
++  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service", "analytics-service", "**/*spec.ts", "test"]
+-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service", "**/*spec.ts", "test"]
+ }
 ```
 
 Cả hai file đã loại sẵn `auth-service`, `gateway`, `notification-service` — mỗi service con có `node_modules` và `tsconfig` riêng. Thêm `analytics-service` vào cùng danh sách.

@@ -224,101 +224,68 @@ Thêm hai Postgres cho auth-service vào `docker-compose.yml` (mỗi cái một 
 
 **Sửa file** `docker-compose.yml`:
 
-```edit file=docker-compose.yml
-<<<<<<< SEARCH
-      - "5433:5432"
-    volumes:
-      - pgdata_test:/var/lib/postgresql/data
-  redis:
-    image: redis:7-alpine
-    ports:
-=======
-      - "5433:5432"
-    volumes:
-      - pgdata_test:/var/lib/postgresql/data
-  postgres-auth-dev:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: auth_dev
-    ports:
-      - "5435:5432"
-    volumes:
-      - pgdata_auth_dev:/var/lib/postgresql/data
-  postgres-auth-test:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: auth_test
-    ports:
-      - "5436:5432"
-    volumes:
-      - pgdata_auth_test:/var/lib/postgresql/data
-  redis:
-    image: redis:7-alpine
-    ports:
->>>>>>> REPLACE
-<<<<<<< SEARCH
-volumes:
-  pgdata_dev:
-  pgdata_test:
-=======
-volumes:
-  pgdata_dev:
-  pgdata_test:
-  pgdata_auth_dev:
-  pgdata_auth_test:
->>>>>>> REPLACE
+```diff file=docker-compose.yml
+@@
+     volumes:
+       - pgdata_test:/var/lib/postgresql/data
++  postgres-auth-dev:
++    image: postgres:16-alpine
++    environment:
++      POSTGRES_USER: postgres
++      POSTGRES_PASSWORD: postgres
++      POSTGRES_DB: auth_dev
++    ports:
++      - "5435:5432"
++    volumes:
++      - pgdata_auth_dev:/var/lib/postgresql/data
++  postgres-auth-test:
++    image: postgres:16-alpine
++    environment:
++      POSTGRES_USER: postgres
++      POSTGRES_PASSWORD: postgres
++      POSTGRES_DB: auth_test
++    ports:
++      - "5436:5432"
++    volumes:
++      - pgdata_auth_test:/var/lib/postgresql/data
+   redis:
+     image: redis:7-alpine
+@@
+   pgdata_dev:
+   pgdata_test:
++  pgdata_auth_dev:
++  pgdata_auth_test:
 ```
 
 Mở rộng `scripts/test-infra.sh` (đường native): tạo thêm `auth_dev`, `auth_test`, và ghi `auth-service/.env.test` + `auth-service/.env` *nếu chưa có*. `.env` của auth-service chứa cả private key — script gọi `gen-jwt-keys.sh` để sinh một key riêng cho máy bạn.
 
 **Sửa file** `scripts/test-infra.sh`:
 
-```edit file=scripts/test-infra.sh
-<<<<<<< SEARCH
-fi
-
-su postgres -c "psql -p $PG_PORT -qtc \"ALTER USER postgres PASSWORD 'postgres'\"" >/dev/null
-for db in chat_dev chat_test; do
-  su postgres -c "psql -p $PG_PORT -tAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 \
-    || su postgres -c "createdb -p $PG_PORT $db"
-done
-=======
-fi
-
-su postgres -c "psql -p $PG_PORT -qtc \"ALTER USER postgres PASSWORD 'postgres'\"" >/dev/null
-for db in chat_dev chat_test auth_dev auth_test; do
-  su postgres -c "psql -p $PG_PORT -tAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 \
-    || su postgres -c "createdb -p $PG_PORT $db"
-done
->>>>>>> REPLACE
-<<<<<<< SEARCH
-ENV
-fi
-
-echo "postgres:${PG_PORT} redis:${REDIS_PORT} ready"
-=======
-ENV
-fi
-
-if [ ! -f "$ROOT/auth-service/.env.test" ]; then
-  cat > "$ROOT/auth-service/.env.test" <<ENV
-DATABASE_URL="postgresql://postgres:postgres@localhost:${PG_PORT}/auth_test"
-ENV
-fi
-
-if [ ! -f "$ROOT/auth-service/.env" ]; then
-  {
-    echo "DATABASE_URL=\"postgresql://postgres:postgres@localhost:${PG_PORT}/auth_dev\""
-    "$ROOT/scripts/gen-jwt-keys.sh"
-  } > "$ROOT/auth-service/.env"
-fi
-
-echo "postgres:${PG_PORT} redis:${REDIS_PORT} ready"
->>>>>>> REPLACE
+```diff file=scripts/test-infra.sh
+@@
+ 
+ su postgres -c "psql -p $PG_PORT -qtc \"ALTER USER postgres PASSWORD 'postgres'\"" >/dev/null
++for db in chat_dev chat_test auth_dev auth_test; do
+-for db in chat_dev chat_test; do
+   su postgres -c "psql -p $PG_PORT -tAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 \
+     || su postgres -c "createdb -p $PG_PORT $db"
+@@
+ fi
+ 
++if [ ! -f "$ROOT/auth-service/.env.test" ]; then
++  cat > "$ROOT/auth-service/.env.test" <<ENV
++DATABASE_URL="postgresql://postgres:postgres@localhost:${PG_PORT}/auth_test"
++ENV
++fi
++
++if [ ! -f "$ROOT/auth-service/.env" ]; then
++  {
++    echo "DATABASE_URL=\"postgresql://postgres:postgres@localhost:${PG_PORT}/auth_dev\""
++    "$ROOT/scripts/gen-jwt-keys.sh"
++  } > "$ROOT/auth-service/.env"
++fi
++
+ echo "postgres:${PG_PORT} redis:${REDIS_PORT} ready"
 ```
 
 Vì sao hai DB test (`chat_test`, `auth_test`) mà không dùng chung một? Mỗi service sở hữu DB của mình và test của mỗi bên `cleanDatabase()` (xoá sạch bảng) trước từng case — nếu chung DB thì test của service này xoá dữ liệu của service kia. Tách DB là cách ép ranh giới ngay ở hạ tầng test.
@@ -672,36 +639,24 @@ Chat-service (vốn xanh ở mục 4.3) giờ báo lỗi kiểu `Property 'messa
 
 **Sửa file** `tsconfig.json`:
 
-```edit file=tsconfig.json
-<<<<<<< SEARCH
-    "forceConsistentCasingInFileNames": true,
-    "noFallthroughCasesInSwitch": true
-  },
-  "exclude": ["node_modules", "dist", "web"]
-}
-=======
-    "forceConsistentCasingInFileNames": true,
-    "noFallthroughCasesInSwitch": true
-  },
-  "exclude": ["node_modules", "dist", "web", "auth-service"]
-}
->>>>>>> REPLACE
+```diff file=tsconfig.json
+@@
+     "noFallthroughCasesInSwitch": true
+   },
++  "exclude": ["node_modules", "dist", "web", "auth-service"]
+-  "exclude": ["node_modules", "dist", "web"]
+ }
 ```
 
 **Sửa file** `tsconfig.build.json`:
 
-```edit file=tsconfig.build.json
-<<<<<<< SEARCH
-{
-  "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "dist", "web", "**/*spec.ts", "test"]
-}
-=======
-{
-  "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "dist", "web", "auth-service", "**/*spec.ts", "test"]
-}
->>>>>>> REPLACE
+```diff file=tsconfig.build.json
+@@
+ {
+   "extends": "./tsconfig.json",
++  "exclude": ["node_modules", "dist", "web", "auth-service", "**/*spec.ts", "test"]
+-  "exclude": ["node_modules", "dist", "web", "**/*spec.ts", "test"]
+ }
 ```
 
 ```bash run
@@ -1774,27 +1729,17 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
 **Sửa file** `auth-service/src/app.module.ts`:
 
-```edit file=auth-service/src/app.module.ts
-<<<<<<< SEARCH
-import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
-import { PrismaModule } from './prisma/prisma.module';
-
-@Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule],
-})
-export class AppModule {}
-=======
-import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
-import { PrismaModule } from './prisma/prisma.module';
-import { AuthModule } from './auth/auth.module';
-
-@Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, AuthModule],
-})
-export class AppModule {}
->>>>>>> REPLACE
+```diff file=auth-service/src/app.module.ts
+@@
+ import { ConfigModule } from '@nestjs/config';
+ import { PrismaModule } from './prisma/prisma.module';
++import { AuthModule } from './auth/auth.module';
+ 
+ @Module({
++  imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, AuthModule],
+-  imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule],
+ })
+ export class AppModule {}
 ```
 
 Kiểm tra: toàn bộ test xanh, và các file "chép nguyên văn" thật sự **bằng** bản cũ ở chat-service (so sánh bằng `diff`):
@@ -2681,57 +2626,29 @@ Hai spec cần JWKS server giả đang chạy khi app khởi động (để `AUT
 
 **Sửa file** `test/instance.ts`:
 
-```edit file=test/instance.ts
-<<<<<<< SEARCH
-import { Test } from '@nestjs/testing';
-import { AddressInfo } from 'net';
-import Redis from 'ioredis';
-import { AppModule } from '../src/app.module';
-import { REDIS } from '../src/redis/redis.constants';
-import { RedisIoAdapter } from '../src/redis/redis-io.adapter';
-=======
-import { Test } from '@nestjs/testing';
-import { AddressInfo } from 'net';
-import Redis from 'ioredis';
-import { acquireJwksServer, releaseJwksServer } from './jwt';
-import { AppModule } from '../src/app.module';
-import { REDIS } from '../src/redis/redis.constants';
-import { RedisIoAdapter } from '../src/redis/redis-io.adapter';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-/** Boots a full app instance (real Postgres + real Redis + Redis adapter) on a random port. */
-export async function createInstance(presence: Partial<PresenceOptions> = {}): Promise<TestInstance> {
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-    .overrideProvider(PRESENCE_OPTIONS)
-    .useValue({ ...DEFAULT_PRESENCE_OPTIONS, ...presence })
-=======
-
-/** Boots a full app instance (real Postgres + real Redis + Redis adapter) on a random port. */
-export async function createInstance(presence: Partial<PresenceOptions> = {}): Promise<TestInstance> {
-  await acquireJwksServer();
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-    .overrideProvider(PRESENCE_OPTIONS)
-    .useValue({ ...DEFAULT_PRESENCE_OPTIONS, ...presence })
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    url: `http://localhost:${port}`,
-    redis,
-    get: <T>(token: unknown) => app.get<T>(token as never),
-    close: () => app.close(),
-  };
-}
-=======
-    url: `http://localhost:${port}`,
-    redis,
-    get: <T>(token: unknown) => app.get<T>(token as never),
-    close: async () => {
-      await app.close();
-      await releaseJwksServer();
-    },
-  };
-}
->>>>>>> REPLACE
+```diff file=test/instance.ts
+@@
+ import { AddressInfo } from 'net';
+ import Redis from 'ioredis';
++import { acquireJwksServer, releaseJwksServer } from './jwt';
+ import { AppModule } from '../src/app.module';
+ import { REDIS } from '../src/redis/redis.constants';
+@@
+ /** Boots a full app instance (real Postgres + real Redis + Redis adapter) on a random port. */
+ export async function createInstance(presence: Partial<PresenceOptions> = {}): Promise<TestInstance> {
++  await acquireJwksServer();
+   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+     .overrideProvider(PRESENCE_OPTIONS)
+@@
+     redis,
+     get: <T>(token: unknown) => app.get<T>(token as never),
++    close: async () => {
++      await app.close();
++      await releaseJwksServer();
++    },
+-    close: () => app.close(),
+   };
+ }
 ```
 
 **Tạo file** `src/auth/jwt-auth.spec.ts`:
@@ -3040,40 +2957,20 @@ export class WsTicketController {
 
 **Sửa file** `src/realtime/realtime.module.ts`:
 
-```edit file=src/realtime/realtime.module.ts
-<<<<<<< SEARCH
-import { WsTicketService } from './ws-ticket.service';
-import { EventsGateway } from './events.gateway';
-import { PresenceController } from './presence.controller';
-import {
-  DEFAULT_PRESENCE_OPTIONS,
-  PRESENCE_OPTIONS,
-=======
-import { WsTicketService } from './ws-ticket.service';
-import { EventsGateway } from './events.gateway';
-import { PresenceController } from './presence.controller';
-import { WsTicketController } from './ws-ticket.controller';
-import {
-  DEFAULT_PRESENCE_OPTIONS,
-  PRESENCE_OPTIONS,
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-@Module({
-  imports: [RoomsModule, PassportModule],
-  controllers: [PresenceController],
-  providers: [
-    WsTicketService,
-    EventsGateway,
-=======
-
-@Module({
-  imports: [RoomsModule, PassportModule],
-  controllers: [PresenceController, WsTicketController],
-  providers: [
-    WsTicketService,
-    EventsGateway,
->>>>>>> REPLACE
+```diff file=src/realtime/realtime.module.ts
+@@
+ import { EventsGateway } from './events.gateway';
+ import { PresenceController } from './presence.controller';
++import { WsTicketController } from './ws-ticket.controller';
+ import {
+   DEFAULT_PRESENCE_OPTIONS,
+@@
+ @Module({
+   imports: [RoomsModule, PassportModule],
++  controllers: [PresenceController, WsTicketController],
+-  controllers: [PresenceController],
+   providers: [
+     WsTicketService,
 ```
 
 `@Controller('ws-ticket')` + `@Post()` ⇒ `POST /ws-ticket`; `@UseGuards(JwtAuthGuard)` ⇒ cần access token hợp lệ; trả `{ ticket, expiresIn: WS_TICKET_TTL_SEC }` (30 giây). Route cũ `POST /auth/ws-ticket` biến mất cùng `AuthController` ⇒ 404 (test khoá điều đó). Đây là **thay đổi phá vỡ API công khai** — chấp nhận được vì `web/` được sửa đồng bộ ở Task 8.
@@ -3082,49 +2979,29 @@ import {
 
 **Sửa file** `src/realtime/presence.controller.spec.ts`:
 
-```edit file=src/realtime/presence.controller.spec.ts
-<<<<<<< SEARCH
-import { cleanDatabase } from '../../test/db-cleanup';
-import { cleanRedis } from '../../test/redis-cleanup';
-import { connectSocket } from '../../test/helpers';
-import { AuthService } from '../auth/auth.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { RoomsService } from '../rooms/rooms.service';
-import { WsTicketService } from './ws-ticket.service';
-=======
-import { cleanDatabase } from '../../test/db-cleanup';
-import { cleanRedis } from '../../test/redis-cleanup';
-import { connectSocket } from '../../test/helpers';
-import { signToken } from '../../test/jwt';
-import { PrismaService } from '../prisma/prisma.service';
-import { RoomsService } from '../rooms/rooms.service';
-import { WsTicketService } from './ws-ticket.service';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  });
-
-  async function registerUser(email: string) {
-    const { accessToken } = await app
-      .get<AuthService>(AuthService)
-      .register({ email, password: 'password123', displayName: email });
-    const user = await prisma.user.findUniqueOrThrow({ where: { email } });
-    return { id: user.id, accessToken };
-  }
-
-  async function goOnline(userId: string) {
-=======
-  });
-
-  async function registerUser(email: string) {
-    // Users no longer live in this service: only a user row for the FK (dropped in Task 7) and a signed token.
-    const user = await prisma.user.create({
-      data: { email, passwordHash: 'x', displayName: email },
-    });
-    return { id: user.id, accessToken: signToken(user.id) };
-  }
-
-  async function goOnline(userId: string) {
->>>>>>> REPLACE
+```diff file=src/realtime/presence.controller.spec.ts
+@@
+ import { cleanRedis } from '../../test/redis-cleanup';
+ import { connectSocket } from '../../test/helpers';
++import { signToken } from '../../test/jwt';
+-import { AuthService } from '../auth/auth.service';
+ import { PrismaService } from '../prisma/prisma.service';
+ import { RoomsService } from '../rooms/rooms.service';
+@@
+ 
+   async function registerUser(email: string) {
++    // Users no longer live in this service: only a user row for the FK (dropped in Task 7) and a signed token.
++    const user = await prisma.user.create({
++      data: { email, passwordHash: 'x', displayName: email },
++    });
++    return { id: user.id, accessToken: signToken(user.id) };
+-    const { accessToken } = await app
+-      .get<AuthService>(AuthService)
+-      .register({ email, password: 'password123', displayName: email });
+-    const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+-    return { id: user.id, accessToken };
+   }
+ 
 ```
 
 ```text
@@ -3144,23 +3021,13 @@ import { WsTicketService } from './ws-ticket.service';
 
 **Sửa file** `src/realtime/presence.lifecycle.spec.ts`:
 
-```edit file=src/realtime/presence.lifecycle.spec.ts
-<<<<<<< SEARCH
-  });
-
-  afterAll(async () => {
-    await Promise.all(instances.map((i) => i.close().catch(() => undefined)));
-  });
-
-=======
-  });
-
-  afterAll(async () => {
-    await sleep(200); // let the server finish handling the clients' last disconnects before Redis closes
-    await Promise.all(instances.map((i) => i.close().catch(() => undefined)));
-  });
-
->>>>>>> REPLACE
+```diff file=src/realtime/presence.lifecycle.spec.ts
+@@
+ 
+   afterAll(async () => {
++    await sleep(200); // let the server finish handling the clients' last disconnects before Redis closes
+     await Promise.all(instances.map((i) => i.close().catch(() => undefined)));
+   });
 ```
 
 - **Cách kiểm chứng.** Chạy spec nhiều lần liên tiếp (`for i in 1 2 3; do npx jest src/realtime/presence.lifecycle || exit 1; done`) đều xanh.
@@ -3233,23 +3100,13 @@ test ! -d node_modules/bcrypt && echo "bcrypt removed"
 
 **Sửa file** `scripts/test-infra.sh`:
 
-```edit file=scripts/test-infra.sh
-<<<<<<< SEARCH
-if [ ! -f "$ROOT/.env.test" ]; then
-  cat > "$ROOT/.env.test" <<ENV
-DATABASE_URL="postgresql://postgres:postgres@localhost:${PG_PORT}/chat_test"
-JWT_SECRET="test-secret"
-REDIS_URL="redis://localhost:${REDIS_PORT}/1"
-ENV
-fi
-=======
-if [ ! -f "$ROOT/.env.test" ]; then
-  cat > "$ROOT/.env.test" <<ENV
-DATABASE_URL="postgresql://postgres:postgres@localhost:${PG_PORT}/chat_test"
-REDIS_URL="redis://localhost:${REDIS_PORT}/1"
-ENV
-fi
->>>>>>> REPLACE
+```diff file=scripts/test-infra.sh
+@@
+   cat > "$ROOT/.env.test" <<ENV
+ DATABASE_URL="postgresql://postgres:postgres@localhost:${PG_PORT}/chat_test"
+-JWT_SECRET="test-secret"
+ REDIS_URL="redis://localhost:${REDIS_PORT}/1"
+ ENV
 ```
 
 Với `.env.test` bạn **đã có** từ trước (script không ghi đè file có sẵn), xoá dòng cũ bằng tay:
@@ -3446,173 +3303,93 @@ Các spec từng tạo user bằng `prisma.user.create(...)` (cần vì FK). Gi�
 
 **Sửa file** `src/rooms/rooms.service.spec.ts`:
 
-```edit file=src/rooms/rooms.service.spec.ts
-<<<<<<< SEARCH
-import { Test } from '@nestjs/testing';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { RoomsService } from './rooms.service';
-=======
-import { randomUUID } from 'crypto';
-import { Test } from '@nestjs/testing';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { RoomsService } from './rooms.service';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  });
-
-  async function createUser(email: string) {
-    return prisma.user.create({
-      data: { email, passwordHash: 'x', displayName: email },
-    });
-  }
-
-  describe('createRoom', () => {
-=======
-  });
-
-  async function createUser(email: string) {
-    return { id: randomUUID(), email, displayName: email };
-  }
-
-  describe('createRoom', () => {
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.spec.ts
+@@
++import { randomUUID } from 'crypto';
+ import { Test } from '@nestjs/testing';
+ import { ForbiddenException, NotFoundException } from '@nestjs/common';
+@@
+ 
+   async function createUser(email: string) {
++    return { id: randomUUID(), email, displayName: email };
+-    return prisma.user.create({
+-      data: { email, passwordHash: 'x', displayName: email },
+-    });
+   }
+ 
 ```
 
 **Sửa file** `src/realtime/events.gateway.spec.ts`:
 
-```edit file=src/realtime/events.gateway.spec.ts
-<<<<<<< SEARCH
-import { Test } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
-import { AddressInfo } from 'net';
-=======
-import { randomUUID } from 'crypto';
-import { Test } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
-import { AddressInfo } from 'net';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  });
-
-  async function createUser(email: string) {
-    return prisma.user.create({ data: { email, passwordHash: 'x', displayName: email } });
-  }
-
-  function connectWithTicket(ticket: string): Promise<ClientSocket> {
-=======
-  });
-
-  async function createUser(email: string) {
-    return { id: randomUUID(), email, displayName: email };
-  }
-
-  function connectWithTicket(ticket: string): Promise<ClientSocket> {
->>>>>>> REPLACE
+```diff file=src/realtime/events.gateway.spec.ts
+@@
++import { randomUUID } from 'crypto';
+ import { Test } from '@nestjs/testing';
+ import { INestApplication } from '@nestjs/common';
+@@
+ 
+   async function createUser(email: string) {
++    return { id: randomUUID(), email, displayName: email };
+-    return prisma.user.create({ data: { email, passwordHash: 'x', displayName: email } });
+   }
+ 
 ```
 
 **Sửa file** `src/realtime/multi-instance.spec.ts`:
 
-```edit file=src/realtime/multi-instance.spec.ts
-<<<<<<< SEARCH
-import { Socket as ClientSocket } from 'socket.io-client';
-import { createInstance, TestInstance } from '../../test/instance';
-import { cleanDatabase } from '../../test/db-cleanup';
-=======
-import { randomUUID } from 'crypto';
-import { Socket as ClientSocket } from 'socket.io-client';
-import { createInstance, TestInstance } from '../../test/instance';
-import { cleanDatabase } from '../../test/db-cleanup';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  });
-
-  async function createUser(email: string) {
-    return prisma.user.create({ data: { email, passwordHash: 'x', displayName: email } });
-  }
-
-  async function connectTo(instance: TestInstance, userId: string): Promise<ClientSocket> {
-=======
-  });
-
-  async function createUser(email: string) {
-    return { id: randomUUID(), email, displayName: email };
-  }
-
-  async function connectTo(instance: TestInstance, userId: string): Promise<ClientSocket> {
->>>>>>> REPLACE
+```diff file=src/realtime/multi-instance.spec.ts
+@@
++import { randomUUID } from 'crypto';
+ import { Socket as ClientSocket } from 'socket.io-client';
+ import { createInstance, TestInstance } from '../../test/instance';
+@@
+ 
+   async function createUser(email: string) {
++    return { id: randomUUID(), email, displayName: email };
+-    return prisma.user.create({ data: { email, passwordHash: 'x', displayName: email } });
+   }
+ 
 ```
 
 **Sửa file** `src/realtime/presence.lifecycle.spec.ts`:
 
-```edit file=src/realtime/presence.lifecycle.spec.ts
-<<<<<<< SEARCH
-import { Socket as ClientSocket } from 'socket.io-client';
-import { createInstance, TestInstance } from '../../test/instance';
-import { cleanDatabase } from '../../test/db-cleanup';
-=======
-import { randomUUID } from 'crypto';
-import { Socket as ClientSocket } from 'socket.io-client';
-import { createInstance, TestInstance } from '../../test/instance';
-import { cleanDatabase } from '../../test/db-cleanup';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  }
-
-  async function createUser(email: string) {
-    return prisma.user.create({ data: { email, passwordHash: 'x', displayName: email } });
-  }
-
-  beforeAll(async () => {
-=======
-  }
-
-  async function createUser(email: string) {
-    return { id: randomUUID(), email, displayName: email };
-  }
-
-  beforeAll(async () => {
->>>>>>> REPLACE
+```diff file=src/realtime/presence.lifecycle.spec.ts
+@@
++import { randomUUID } from 'crypto';
+ import { Socket as ClientSocket } from 'socket.io-client';
+ import { createInstance, TestInstance } from '../../test/instance';
+@@
+ 
+   async function createUser(email: string) {
++    return { id: randomUUID(), email, displayName: email };
+-    return prisma.user.create({ data: { email, passwordHash: 'x', displayName: email } });
+   }
+ 
 ```
 
 `presence.controller.spec.ts` ở Task 6 còn tạo một hàng `User` "chỉ để thoả FK" — giờ bỏ hẳn (và `_email` có dấu gạch dưới vì không còn dùng):
 
 **Sửa file** `src/realtime/presence.controller.spec.ts`:
 
-```edit file=src/realtime/presence.controller.spec.ts
-<<<<<<< SEARCH
-import { Socket as ClientSocket } from 'socket.io-client';
-import { createInstance, TestInstance } from '../../test/instance';
-import { cleanDatabase } from '../../test/db-cleanup';
-=======
-import { randomUUID } from 'crypto';
-import { Socket as ClientSocket } from 'socket.io-client';
-import { createInstance, TestInstance } from '../../test/instance';
-import { cleanDatabase } from '../../test/db-cleanup';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    sockets.forEach((s) => s.disconnect());
-  });
-
-  async function registerUser(email: string) {
-    // Users no longer live in this service: only a user row for the FK (dropped in Task 7) and a signed token.
-    const user = await prisma.user.create({
-      data: { email, passwordHash: 'x', displayName: email },
-    });
-    return { id: user.id, accessToken: signToken(user.id) };
-  }
-
-  async function goOnline(userId: string) {
-=======
-    sockets.forEach((s) => s.disconnect());
-  });
-
-  async function registerUser(_email: string) {
-    const id = randomUUID();
-    return { id, accessToken: signToken(id) };
-  }
-
-  async function goOnline(userId: string) {
->>>>>>> REPLACE
+```diff file=src/realtime/presence.controller.spec.ts
+@@
++import { randomUUID } from 'crypto';
+ import { Socket as ClientSocket } from 'socket.io-client';
+ import { createInstance, TestInstance } from '../../test/instance';
+@@
+   });
+ 
++  async function registerUser(_email: string) {
++    const id = randomUUID();
++    return { id, accessToken: signToken(id) };
+-  async function registerUser(email: string) {
+-    // Users no longer live in this service: only a user row for the FK (dropped in Task 7) and a signed token.
+-    const user = await prisma.user.create({
+-      data: { email, passwordHash: 'x', displayName: email },
+-    });
+-    return { id: user.id, accessToken: signToken(user.id) };
+   }
+ 
 ```
 
 - **Vì sao đáng tin?** Số test **không đổi** so với cuối Task 6: đây là refactor chứ không phải bỏ test. Hành vi được kiểm vẫn như cũ (đa instance, presence, gateway, rooms); chỉ *cách dựng dữ liệu* nhẹ hơn.
@@ -3864,116 +3641,68 @@ export const AUTH_URL = process.env.AUTH_URL ?? 'http://localhost:3010';
 
 **Sửa file** `web/app/api/login/route.ts`:
 
-```edit file=web/app/api/login/route.ts
-<<<<<<< SEARCH
-import { NextRequest, NextResponse } from 'next/server';
-import { NEST_URL } from '../../../lib/nest';
-
-export async function POST(request: NextRequest) {
-  const body = await request.json();
-  const nestResponse = await fetch(`${NEST_URL}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-=======
-import { NextRequest, NextResponse } from 'next/server';
-import { AUTH_URL } from '../../../lib/auth';
-
-export async function POST(request: NextRequest) {
-  const body = await request.json();
-  const nestResponse = await fetch(`${AUTH_URL}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
->>>>>>> REPLACE
+```diff file=web/app/api/login/route.ts
+@@
+ import { NextRequest, NextResponse } from 'next/server';
++import { AUTH_URL } from '../../../lib/auth';
+-import { NEST_URL } from '../../../lib/nest';
+ 
+ export async function POST(request: NextRequest) {
+   const body = await request.json();
++  const nestResponse = await fetch(`${AUTH_URL}/auth/login`, {
+-  const nestResponse = await fetch(`${NEST_URL}/auth/login`, {
+     method: 'POST',
+     headers: { 'Content-Type': 'application/json' },
 ```
 
 **Sửa file** `web/app/api/register/route.ts`:
 
-```edit file=web/app/api/register/route.ts
-<<<<<<< SEARCH
-import { NextRequest, NextResponse } from 'next/server';
-import { NEST_URL } from '../../../lib/nest';
-
-export async function POST(request: NextRequest) {
-  const body = await request.json();
-  const nestResponse = await fetch(`${NEST_URL}/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-=======
-import { NextRequest, NextResponse } from 'next/server';
-import { AUTH_URL } from '../../../lib/auth';
-
-export async function POST(request: NextRequest) {
-  const body = await request.json();
-  const nestResponse = await fetch(`${AUTH_URL}/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
->>>>>>> REPLACE
+```diff file=web/app/api/register/route.ts
+@@
+ import { NextRequest, NextResponse } from 'next/server';
++import { AUTH_URL } from '../../../lib/auth';
+-import { NEST_URL } from '../../../lib/nest';
+ 
+ export async function POST(request: NextRequest) {
+   const body = await request.json();
++  const nestResponse = await fetch(`${AUTH_URL}/auth/register`, {
+-  const nestResponse = await fetch(`${NEST_URL}/auth/register`, {
+     method: 'POST',
+     headers: { 'Content-Type': 'application/json' },
 ```
 
 `nestFetch` — hàm mà mọi route proxy dùng — gọi chat-service bằng `NEST_URL`, nhưng khi bị `401` thì làm mới token ở **auth-service**:
 
 **Sửa file** `web/lib/nest-fetch.ts`:
 
-```edit file=web/lib/nest-fetch.ts
-<<<<<<< SEARCH
-import { cookies } from 'next/headers';
-import { NEST_URL } from './nest';
-
-// nestFetch is only ever called from inside Next.js Route Handlers
-// (web/app/api/.../route.ts), where cookies() from next/headers is writable:
-=======
-import { cookies } from 'next/headers';
-import { NEST_URL } from './nest';
-import { AUTH_URL } from './auth';
-
-// nestFetch is only ever called from inside Next.js Route Handlers
-// (web/app/api/.../route.ts), where cookies() from next/headers is writable:
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  let response = await doFetch(accessToken);
-
-  if (response.status === 401 && refreshToken) {
-    const refreshRes = await fetch(`${NEST_URL}/auth/refresh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
-=======
-  let response = await doFetch(accessToken);
-
-  if (response.status === 401 && refreshToken) {
-    const refreshRes = await fetch(`${AUTH_URL}/auth/refresh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
->>>>>>> REPLACE
+```diff file=web/lib/nest-fetch.ts
+@@
+ import { cookies } from 'next/headers';
+ import { NEST_URL } from './nest';
++import { AUTH_URL } from './auth';
+ 
+ // nestFetch is only ever called from inside Next.js Route Handlers
+@@
+ 
+   if (response.status === 401 && refreshToken) {
++    const refreshRes = await fetch(`${AUTH_URL}/auth/refresh`, {
+-    const refreshRes = await fetch(`${NEST_URL}/auth/refresh`, {
+       method: 'POST',
+       headers: { 'Content-Type': 'application/json' },
 ```
 
 Ticket WebSocket nay do chat-service cấp ở `/ws-ticket`:
 
 **Sửa file** `web/app/api/ws-ticket/route.ts`:
 
-```edit file=web/app/api/ws-ticket/route.ts
-<<<<<<< SEARCH
-import { nestFetch } from '../../../lib/nest-fetch';
-
-export async function GET() {
-  const nestResponse = await nestFetch('/auth/ws-ticket', { method: 'POST' });
-  if (!nestResponse.ok) {
-    return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
-  }
-=======
-import { nestFetch } from '../../../lib/nest-fetch';
-
-export async function GET() {
-  const nestResponse = await nestFetch('/ws-ticket', { method: 'POST' });
-  if (!nestResponse.ok) {
-    return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
-  }
->>>>>>> REPLACE
+```diff file=web/app/api/ws-ticket/route.ts
+@@
+ 
+ export async function GET() {
++  const nestResponse = await nestFetch('/ws-ticket', { method: 'POST' });
+-  const nestResponse = await nestFetch('/auth/ws-ticket', { method: 'POST' });
+   if (!nestResponse.ok) {
+     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
 ```
 
 - **Vì sao `nestFetch` vẫn ghi lại cặp token mới vào cookie ngay khi refresh?** (Mã đó có từ Phase 2.) Refresh token là **dùng một lần** (xoay vòng). Nếu không lưu cặp mới, lần gọi kế tiếp sẽ trình lại token cũ đã bị thu hồi → reuse detection (Phase 1) coi là bị đánh cắp và **thu hồi mọi phiên của user**. Việc đổi đích sang auth-service không làm thay đổi ràng buộc này.
@@ -3994,37 +3723,20 @@ export async function GET() {
 
 **Sửa file** `web/middleware.ts`:
 
-```edit file=web/middleware.ts
-<<<<<<< SEARCH
-import { NextRequest, NextResponse } from 'next/server';
-import { NEST_URL } from './lib/nest';
-
-// Protects routes that render via a Server Component reading cookies()
-// directly (e.g. app/chat/page.tsx). Server Components cannot write cookies
-=======
-import { NextRequest, NextResponse } from 'next/server';
-import { AUTH_URL } from './lib/auth';
-
-// Protects routes that render via a Server Component reading cookies()
-// directly (e.g. app/chat/page.tsx). Server Components cannot write cookies
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    return NextResponse.next();
-  }
-
-  const refreshRes = await fetch(`${NEST_URL}/auth/refresh`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken }),
-=======
-    return NextResponse.next();
-  }
-
-  const refreshRes = await fetch(`${AUTH_URL}/auth/refresh`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken }),
->>>>>>> REPLACE
+```diff file=web/middleware.ts
+@@
+ import { NextRequest, NextResponse } from 'next/server';
++import { AUTH_URL } from './lib/auth';
+-import { NEST_URL } from './lib/nest';
+ 
+ // Protects routes that render via a Server Component reading cookies()
+@@
+   }
+ 
++  const refreshRes = await fetch(`${AUTH_URL}/auth/refresh`, {
+-  const refreshRes = await fetch(`${NEST_URL}/auth/refresh`, {
+     method: 'POST',
+     headers: { 'Content-Type': 'application/json' },
 ```
 
 - **Cách kiểm chứng.** Chạy lại kịch bản Bước 1 (xem Bước 4): từ đỏ `redirected-to-login` thành `BFF_REFRESH=ok`.

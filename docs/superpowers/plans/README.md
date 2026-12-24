@@ -104,24 +104,30 @@ Chỉ các khối code có **dấu hiệu máy** mới được replay chạy; c
 | Khối | Ý nghĩa |
 |---|---|
 | ` ```ts file=đường/dẫn.ts ` | Ghi **toàn bộ** file (tạo mới hoặc ghi đè). Thêm cờ `exec` để `chmod +x`, `append` để nối thêm, `noeol` khi file **không** có dấu xuống dòng cuối (ví dụ `migration_lock.toml`). Mặc định nội dung = khối + `\n` cuối. |
-| ` ```edit file=đường/dẫn ` | Sửa file có sẵn bằng một hoặc nhiều hunk (bên dưới). |
+| ` ```diff file=đường/dẫn ` | Sửa file có sẵn, **viết dạng diff dễ đọc**: dòng `-` xoá, dòng `+` thêm, dòng bắt đầu bằng một dấu cách là ngữ cảnh giữ nguyên (bên dưới). **Dạng chuẩn.** |
+| ` ```edit file=đường/dẫn ` | Dạng cũ SEARCH/REPLACE, vẫn chạy được nhưng khó đọc; không dùng cho plan mới. |
 | ` ```delete ` | Mỗi dòng là một đường dẫn bị xoá. |
 | ` ```bash run ` | Chạy lệnh (bash, `-e -o pipefail`). Thuộc tính: `cwd=thư-mục`, `expect=pass\|fail` (mặc định pass), `match="regex"` (output phải khớp), `nomatch="regex"`, `timeout=giây` (mặc định 600). |
 | ` ```bash ` (không `run`) | Chỉ để đọc (ví dụ đường Docker, lệnh tuỳ chọn). |
 | ` ```typescript ` (không `file=`) | Minh hoạ/so sánh (ví dụ code lỗi so với code đúng). Không được áp dụng. |
 
-Hunk của khối `edit`:
+Hunk của khối `diff` (đọc như `git diff`):
 
 ```
-<<<<<<< SEARCH
-đoạn văn bản chính xác cần thay (phải xuất hiện đúng 1 lần trong file)
-=======
-đoạn thay thế
->>>>>>> REPLACE
+@@
+ dòng giữ nguyên (ngữ cảnh, bắt đầu bằng 1 dấu cách)
+-dòng bị xoá
++dòng được thêm
+ dòng giữ nguyên
+@@
+ hunk thứ hai ở chỗ khác trong cùng file
+-...
++...
 ```
 
-- Dùng `edit` khi file đã có từ task trước và chỉ đổi một phần; dùng `file=` khi tạo mới hoặc đổi gần hết.
-- `SEARCH` phải khớp **từng ký tự** (kể cả khoảng trắng) và chỉ xuất hiện **một lần**; nếu không, replay báo lỗi. Chọn đoạn đủ dài để duy nhất.
+- Mỗi `@@` mở một hunk. Replay ghép các dòng ngữ cảnh + dòng `-` thành đoạn cần tìm, ngữ cảnh + dòng `+` thành đoạn thay; đoạn cần tìm phải khớp **từng ký tự** và xuất hiện **đúng một lần** trong file.
+- Dùng `diff` khi file đã có từ task trước và chỉ đổi một phần; dùng `file=` khi tạo mới hoặc đổi gần hết. Mỗi hunk cần ít nhất một dòng ngữ cảnh hoặc dòng `-` để định vị.
+- Chuyển khối `edit` cũ sang `diff` tự động bằng `node scripts/plan-replay/convert-edits.mjs <plan.md>` (tự chọn lượng ngữ cảnh nhỏ nhất vẫn duy nhất và kiểm tra kết quả giống hệt khối cũ).
 - Muốn đưa khối ` ``` ` vào trong nội dung file/markdown, bọc ngoài bằng 4 dấu backtick (` ```` `).
 
 ## 5. Lỗi đã gặp & cách sửa — phần quan trọng nhất của bản viết lại

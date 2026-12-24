@@ -557,35 +557,23 @@ test -f dist/main.js || { echo "dist/main.js is missing; the build layout change
 
 **Sửa file** `tsconfig.json`:
 
-```edit file=tsconfig.json
-<<<<<<< SEARCH
-    "forceConsistentCasingInFileNames": true,
-    "noFallthroughCasesInSwitch": true
-  },
-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service", "analytics-service"]
-}
-=======
-    "forceConsistentCasingInFileNames": true,
-    "noFallthroughCasesInSwitch": true
-  },
-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service", "analytics-service", "search-service"]
-}
->>>>>>> REPLACE
+```diff file=tsconfig.json
+@@
+     "noFallthroughCasesInSwitch": true
+   },
++  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service", "analytics-service", "search-service"]
+-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service", "analytics-service"]
+ }
 ```
 **Sửa file** `tsconfig.build.json`:
 
-```edit file=tsconfig.build.json
-<<<<<<< SEARCH
-{
-  "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service", "analytics-service", "**/*spec.ts", "test"]
-}
-=======
-{
-  "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service", "analytics-service", "search-service", "**/*spec.ts", "test"]
-}
->>>>>>> REPLACE
+```diff file=tsconfig.build.json
+@@
+ {
+   "extends": "./tsconfig.json",
++  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service", "analytics-service", "search-service", "**/*spec.ts", "test"]
+-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service", "analytics-service", "**/*spec.ts", "test"]
+ }
 ```
 
 ```bash run
@@ -636,81 +624,64 @@ Thêm service `elasticsearch` vào compose (đường Docker). Giải thích t�
 
 **Sửa file** `docker-compose.yml`:
 
-```edit file=docker-compose.yml
-<<<<<<< SEARCH
-      interval: 10s
-      timeout: 5s
-      retries: 10
-volumes:
-  pgdata_dev:
-  pgdata_test:
-=======
-      interval: 10s
-      timeout: 5s
-      retries: 10
-  elasticsearch:
-    image: elasticsearch:8.15.0
-    environment:
-      discovery.type: single-node
-      xpack.security.enabled: "false"
-      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
-    ports:
-      - "9200:9200"
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-volumes:
-  pgdata_dev:
-  pgdata_test:
->>>>>>> REPLACE
+```diff file=docker-compose.yml
+@@
+       timeout: 5s
+       retries: 10
++  elasticsearch:
++    image: elasticsearch:8.15.0
++    environment:
++      discovery.type: single-node
++      xpack.security.enabled: "false"
++      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
++    ports:
++      - "9200:9200"
++    healthcheck:
++      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
++      interval: 10s
++      timeout: 5s
++      retries: 12
+ volumes:
+   pgdata_dev:
 ```
 
 `scripts/test-infra.sh` làm hai việc mới: (1) ghi `search-service/.env.test` nếu chưa có (giá trị trỏ vào RabbitMQ vhost `chat_test`, ES local, chat-service 3000, JWKS của auth-service); (2) **kiểm tra** ES. Nếu ES chưa trả lời mà Docker không có, script **dừng với lỗi rõ ràng** thay vì bỏ qua. Lý do (ghi trong comment của script): *nếu bỏ qua im lặng, test của search-service sẽ đỏ với những lỗi kết nối khó hiểu — hoặc tệ hơn, ai đó coi "không chạy được" là "không cần chạy"*. Chạy ES trên đường native là việc của bạn (mục 4.2); script chỉ bảo đảm ES **đang** trả lời.
 
 **Sửa file** `scripts/test-infra.sh`:
 
-```edit file=scripts/test-infra.sh
-<<<<<<< SEARCH
-  } > "$ROOT/auth-service/.env"
-fi
-
-echo "postgres:${PG_PORT} redis:${REDIS_PORT} rabbitmq:5672 ready"
-=======
-  } > "$ROOT/auth-service/.env"
-fi
-
-mkdir -p "$ROOT/search-service"
-if [ ! -f "$ROOT/search-service/.env.test" ]; then
-  cat > "$ROOT/search-service/.env.test" <<ENV
-AMQP_URL="amqp://chat:chat@localhost:5672/chat_test"
-ES_URL="http://localhost:9200"
-ES_INDEX="messages_test"
-INTERNAL_SECRET="test-internal-secret"
-CHAT_SERVICE_URL="http://localhost:3000"
-AUTH_JWKS_URL="http://localhost:3010/.well-known/jwks.json"
-ENV
-fi
-
-# Elasticsearch: Docker only. Specs must fail loudly when it is unavailable.
-ES_URL_CHECK="http://localhost:${ES_PORT:-9200}/_cluster/health"
-if ! curl -fs "$ES_URL_CHECK" >/dev/null 2>&1; then
-  if ! docker info >/dev/null 2>&1; then
-    echo "ERROR: Elasticsearch is not answering on ${ES_URL_CHECK} and Docker is unavailable to start it." >&2
-    exit 1
-  fi
-  docker compose -f "$ROOT/docker-compose.yml" up -d elasticsearch
-  for _ in $(seq 1 60); do curl -fs "$ES_URL_CHECK" >/dev/null 2>&1 && break; sleep 2; done
-  if ! curl -fs "$ES_URL_CHECK" >/dev/null 2>&1; then
-    echo "ERROR: Elasticsearch did not become healthy within 120s." >&2
-    exit 1
-  fi
-fi
-
-echo "elasticsearch:${ES_PORT:-9200} ready"
-echo "postgres:${PG_PORT} redis:${REDIS_PORT} rabbitmq:5672 ready"
->>>>>>> REPLACE
+```diff file=scripts/test-infra.sh
+@@
+ fi
+ 
++mkdir -p "$ROOT/search-service"
++if [ ! -f "$ROOT/search-service/.env.test" ]; then
++  cat > "$ROOT/search-service/.env.test" <<ENV
++AMQP_URL="amqp://chat:chat@localhost:5672/chat_test"
++ES_URL="http://localhost:9200"
++ES_INDEX="messages_test"
++INTERNAL_SECRET="test-internal-secret"
++CHAT_SERVICE_URL="http://localhost:3000"
++AUTH_JWKS_URL="http://localhost:3010/.well-known/jwks.json"
++ENV
++fi
++
++# Elasticsearch: Docker only. Specs must fail loudly when it is unavailable.
++ES_URL_CHECK="http://localhost:${ES_PORT:-9200}/_cluster/health"
++if ! curl -fs "$ES_URL_CHECK" >/dev/null 2>&1; then
++  if ! docker info >/dev/null 2>&1; then
++    echo "ERROR: Elasticsearch is not answering on ${ES_URL_CHECK} and Docker is unavailable to start it." >&2
++    exit 1
++  fi
++  docker compose -f "$ROOT/docker-compose.yml" up -d elasticsearch
++  for _ in $(seq 1 60); do curl -fs "$ES_URL_CHECK" >/dev/null 2>&1 && break; sleep 2; done
++  if ! curl -fs "$ES_URL_CHECK" >/dev/null 2>&1; then
++    echo "ERROR: Elasticsearch did not become healthy within 120s." >&2
++    exit 1
++  fi
++fi
++
++echo "elasticsearch:${ES_PORT:-9200} ready"
+ echo "postgres:${PG_PORT} redis:${REDIS_PORT} rabbitmq:5672 ready"
 ```
 
 ```bash run match="elasticsearch:9200 ready"
@@ -832,108 +803,63 @@ Ba thay đổi test:
 
 **Sửa file** `src/messaging/events.spec.ts`:
 
-```edit file=src/messaging/events.spec.ts
-<<<<<<< SEARCH
-        roomId: 'r1',
-        senderId: 's1',
-        preview: 'hello',
-        recipientIds: ['u1', 'u2'],
-        createdAt: '2026-12-01T10:00:00.123Z',
-      },
-=======
-        roomId: 'r1',
-        senderId: 's1',
-        preview: 'hello',
-        content: 'hello',
-        recipientIds: ['u1', 'u2'],
-        createdAt: '2026-12-01T10:00:00.123Z',
-      },
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    expect(new Date(e.occurredAt).toString()).not.toBe('Invalid Date');
-  });
-
-  it('generates a new eventId every time', () => {
-    const a = buildMessageCreatedEvent({ message, recipientIds: ['u1'], correlationId: 'c' });
-    const b = buildMessageCreatedEvent({ message, recipientIds: ['u1'], correlationId: 'c' });
-=======
-    expect(new Date(e.occurredAt).toString()).not.toBe('Invalid Date');
-  });
-
-  it('carries the full content, cut at 4000 code points', () => {
-    const build = (content: string) =>
-      buildMessageCreatedEvent({ message: { ...message, content }, recipientIds: [], correlationId: 'c' });
-
-    expect(build('hello').data.content).toBe('hello');
-    expect(Array.from(build('a'.repeat(5000)).data.content)).toHaveLength(4000);
-
-    const emoji = build('😀'.repeat(4001)).data.content;
-    expect(emoji).toBe('😀'.repeat(4000));
-    expect(emoji).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
-  });
-
-  it('generates a new eventId every time', () => {
-    const a = buildMessageCreatedEvent({ message, recipientIds: ['u1'], correlationId: 'c' });
-    const b = buildMessageCreatedEvent({ message, recipientIds: ['u1'], correlationId: 'c' });
->>>>>>> REPLACE
+```diff file=src/messaging/events.spec.ts
+@@
+         senderId: 's1',
+         preview: 'hello',
++        content: 'hello',
+         recipientIds: ['u1', 'u2'],
+         createdAt: '2026-12-01T10:00:00.123Z',
+@@
+   });
+ 
++  it('carries the full content, cut at 4000 code points', () => {
++    const build = (content: string) =>
++      buildMessageCreatedEvent({ message: { ...message, content }, recipientIds: [], correlationId: 'c' });
++
++    expect(build('hello').data.content).toBe('hello');
++    expect(Array.from(build('a'.repeat(5000)).data.content)).toHaveLength(4000);
++
++    const emoji = build('😀'.repeat(4001)).data.content;
++    expect(emoji).toBe('😀'.repeat(4000));
++    expect(emoji).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
++  });
++
+   it('generates a new eventId every time', () => {
+     const a = buildMessageCreatedEvent({ message, recipientIds: ['u1'], correlationId: 'c' });
 ```
 **Sửa file** `src/rooms/rooms.service.spec.ts`:
 
-```edit file=src/rooms/rooms.service.spec.ts
-<<<<<<< SEARCH
-      expect(event.data.preview).toBe('a'.repeat(100));
-    });
-
-    it('publishes nothing when the sender is the only member', async () => {
-      const sender = await createUser('ev-solo@example.com');
-      const room = await roomsService.createRoom(sender.id, { name: 'Solo' });
-
-      await roomsService.sendMessage(sender.id, room.id, { content: 'alone' });
-
-      await new Promise((r) => setTimeout(r, 400));
-      expect(listener.messages).toHaveLength(0);
-    });
-
-    it('does not publish when the sender is not a member (send is rejected)', async () => {
-=======
-      expect(event.data.preview).toBe('a'.repeat(100));
-    });
-
-    it('publishes message.created with empty recipientIds when the sender is the only member', async () => {
-      const sender = await createUser('ev-solo@example.com');
-      const room = await roomsService.createRoom(sender.id, { name: 'Solo' });
-
-      await roomsService.sendMessage(sender.id, room.id, { content: 'alone' });
-
-      await waitFor(() => listener.messages.length === 1);
-      const event = JSON.parse(listener.messages[0].content.toString());
-      expect(event.data.recipientIds).toEqual([]);
-      expect(event.data.content).toBe('alone');
-    });
-
-    it('does not publish when the sender is not a member (send is rejected)', async () => {
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.spec.ts
+@@
+     });
+ 
++    it('publishes message.created with empty recipientIds when the sender is the only member', async () => {
+-    it('publishes nothing when the sender is the only member', async () => {
+       const sender = await createUser('ev-solo@example.com');
+       const room = await roomsService.createRoom(sender.id, { name: 'Solo' });
+@@
+       await roomsService.sendMessage(sender.id, room.id, { content: 'alone' });
+ 
++      await waitFor(() => listener.messages.length === 1);
++      const event = JSON.parse(listener.messages[0].content.toString());
++      expect(event.data.recipientIds).toEqual([]);
++      expect(event.data.content).toBe('alone');
+-      await new Promise((r) => setTimeout(r, 400));
+-      expect(listener.messages).toHaveLength(0);
+     });
+ 
 ```
 **Sửa file** `notification-service/src/consumer/notification.consumer.spec.ts`:
 
-```edit file=notification-service/src/consumer/notification.consumer.spec.ts
-<<<<<<< SEARCH
-    expect((await h.counts())['notifications.work']).toBe(0);
-  });
-
-  it('acknowledges an event with no recipients without calling the webhook', async () => {
-    h = await createHarness();
-
-    await h.publish(makeEvent({ recipientIds: [] }));
-=======
-    expect((await h.counts())['notifications.work']).toBe(0);
-  });
-
-  it('acks an event with empty recipientIds and delivers nothing', async () => {
-    h = await createHarness();
-
-    await h.publish(makeEvent({ recipientIds: [] }));
->>>>>>> REPLACE
+```diff file=notification-service/src/consumer/notification.consumer.spec.ts
+@@
+   });
+ 
++  it('acks an event with empty recipientIds and delivers nothing', async () => {
+-  it('acknowledges an event with no recipients without calling the webhook', async () => {
+     h = await createHarness();
+ 
 ```
 
 ```bash run expect=fail match="TS2339"
@@ -948,87 +874,48 @@ npx jest src/messaging/events src/rooms/rooms.service
 
 **Sửa file** `src/messaging/events.ts`:
 
-```edit file=src/messaging/events.ts
-<<<<<<< SEARCH
-    roomId: string;
-    senderId: string;
-    preview: string;
-    recipientIds: string[];
-    /** When the message was stored (ISO). Lets consumers order messages without a lookup. */
-    createdAt: string;
-=======
-    roomId: string;
-    senderId: string;
-    preview: string;
-    /** The message text, cut at CONTENT_CHARS code points. Lets search-service index without a lookup. */
-    content: string;
-    recipientIds: string[];
-    /** When the message was stored (ISO). Lets consumers order messages without a lookup. */
-    createdAt: string;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-export type ChatEvent = MessageCreatedEvent | MessageReadEvent;
-
-const PREVIEW_CHARS = 100;
-
-export function buildMessageCreatedEvent(input: {
-  message: { id: string; roomId: string; senderId: string; content: string; createdAt: Date };
-=======
-export type ChatEvent = MessageCreatedEvent | MessageReadEvent;
-
-const PREVIEW_CHARS = 100;
-const CONTENT_CHARS = 4000;
-
-/** Code points, not UTF-16 units: never cut a surrogate pair in half. */
-function cutCodePoints(text: string, max: number): string {
-  return Array.from(text).slice(0, max).join('');
-}
-
-export function buildMessageCreatedEvent(input: {
-  message: { id: string; roomId: string; senderId: string; content: string; createdAt: Date };
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      messageId: message.id,
-      roomId: message.roomId,
-      senderId: message.senderId,
-      // Code points, not UTF-16 units: never cut a surrogate pair in half.
-      preview: Array.from(message.content).slice(0, PREVIEW_CHARS).join(''),
-      recipientIds,
-      createdAt: message.createdAt.toISOString(),
-    },
-=======
-      messageId: message.id,
-      roomId: message.roomId,
-      senderId: message.senderId,
-      preview: cutCodePoints(message.content, PREVIEW_CHARS),
-      content: cutCodePoints(message.content, CONTENT_CHARS),
-      recipientIds,
-      createdAt: message.createdAt.toISOString(),
-    },
->>>>>>> REPLACE
+```diff file=src/messaging/events.ts
+@@
+     senderId: string;
+     preview: string;
++    /** The message text, cut at CONTENT_CHARS code points. Lets search-service index without a lookup. */
++    content: string;
+     recipientIds: string[];
+     /** When the message was stored (ISO). Lets consumers order messages without a lookup. */
+@@
+ 
+ const PREVIEW_CHARS = 100;
++const CONTENT_CHARS = 4000;
+ 
++/** Code points, not UTF-16 units: never cut a surrogate pair in half. */
++function cutCodePoints(text: string, max: number): string {
++  return Array.from(text).slice(0, max).join('');
++}
++
+ export function buildMessageCreatedEvent(input: {
+   message: { id: string; roomId: string; senderId: string; content: string; createdAt: Date };
+@@
+       roomId: message.roomId,
+       senderId: message.senderId,
++      preview: cutCodePoints(message.content, PREVIEW_CHARS),
++      content: cutCodePoints(message.content, CONTENT_CHARS),
+-      // Code points, not UTF-16 units: never cut a surrogate pair in half.
+-      preview: Array.from(message.content).slice(0, PREVIEW_CHARS).join(''),
+       recipientIds,
+       createdAt: message.createdAt.toISOString(),
 ```
 
 `rooms.service.ts`: bỏ dòng `if (recipientIds.length === 0) return;`. Từ giờ `announceMessageCreated` luôn dựng và `void`-publish event (publish chạy nền, nuốt lỗi — gửi tin không bao giờ thất bại vì RabbitMQ).
 
 **Sửa file** `src/rooms/rooms.service.ts`:
 
-```edit file=src/rooms/rooms.service.ts
-<<<<<<< SEARCH
-    try {
-      const memberIds = await this.listMemberIds(message.roomId);
-      const recipientIds = memberIds.filter((id) => id !== message.senderId);
-      if (recipientIds.length === 0) return;
-
-      const event = buildMessageCreatedEvent({
-        message,
-=======
-    try {
-      const memberIds = await this.listMemberIds(message.roomId);
-      const recipientIds = memberIds.filter((id) => id !== message.senderId);
-
-      const event = buildMessageCreatedEvent({
-        message,
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.ts
+@@
+       const memberIds = await this.listMemberIds(message.roomId);
+       const recipientIds = memberIds.filter((id) => id !== message.senderId);
+-      if (recipientIds.length === 0) return;
+ 
+       const event = buildMessageCreatedEvent({
 ```
 
 ```bash run timeout=300 match="Tests:\s+\d+ passed"
@@ -1445,25 +1332,15 @@ Ba cursor mới, tất cả đều *là mảng đúng 3 phần tử, hai phần 
 
 **Sửa file** `search-service/src/search/cursor.spec.ts`:
 
-```edit file=search-service/src/search/cursor.spec.ts
-<<<<<<< SEARCH
-    ['non-array', b64('{"a":1}')],
-    ['wrong length', b64('[1,2]')],
-    ['wrong element types', b64('["a",2,3]')],
-  ])('rejects %s', (_label, raw) => {
-    expect(() => decodeCursor(raw)).toThrow(InvalidCursorError);
-  });
-=======
-    ['non-array', b64('{"a":1}')],
-    ['wrong length', b64('[1,2]')],
-    ['wrong element types', b64('["a",2,3]')],
-    ['overflowing createdAt', b64('[1,1e30,"x"]')],
-    ['fractional createdAt', b64('[1,1.5,"x"]')],
-    ['non-finite score', b64('[1e999,1,"x"]')],
-  ])('rejects %s', (_label, raw) => {
-    expect(() => decodeCursor(raw)).toThrow(InvalidCursorError);
-  });
->>>>>>> REPLACE
+```diff file=search-service/src/search/cursor.spec.ts
+@@
+     ['wrong length', b64('[1,2]')],
+     ['wrong element types', b64('["a",2,3]')],
++    ['overflowing createdAt', b64('[1,1e30,"x"]')],
++    ['fractional createdAt', b64('[1,1.5,"x"]')],
++    ['non-finite score', b64('[1e999,1,"x"]')],
+   ])('rejects %s', (_label, raw) => {
+     expect(() => decodeCursor(raw)).toThrow(InvalidCursorError);
 ```
 
 ```bash run cwd=search-service expect=fail match="Received function did not throw"
@@ -1476,104 +1353,77 @@ npx jest src/search/cursor
 
 **Sửa file** `search-service/src/search/cursor.ts`:
 
-```edit file=search-service/src/search/cursor.ts
-<<<<<<< SEARCH
-  if (
-    !Array.isArray(parsed) ||
-    parsed.length !== 3 ||
-    typeof parsed[0] !== 'number' ||
-    typeof parsed[1] !== 'number' ||
-    typeof parsed[2] !== 'string'
-  ) {
-    throw new InvalidCursorError();
-=======
-  if (
-    !Array.isArray(parsed) ||
-    parsed.length !== 3 ||
-    !Number.isFinite(parsed[0]) ||
-    !Number.isSafeInteger(parsed[1]) ||
-    typeof parsed[2] !== 'string'
-  ) {
-    throw new InvalidCursorError();
->>>>>>> REPLACE
+```diff file=search-service/src/search/cursor.ts
+@@
+     !Array.isArray(parsed) ||
+     parsed.length !== 3 ||
++    !Number.isFinite(parsed[0]) ||
++    !Number.isSafeInteger(parsed[1]) ||
+-    typeof parsed[0] !== 'number' ||
+-    typeof parsed[1] !== 'number' ||
+     typeof parsed[2] !== 'string'
+   ) {
 ```
 
 Đồng thời `message-index.ts` bọc lệnh `search` trong `try/catch`: nếu *có cursor* mà ES trả **400** (cursor vượt được codec nhưng ES vẫn từ chối làm `search_after`), đổi thành `InvalidCursorError` để API trả 400 thay vì 503. Đây là **lớp phòng thủ thứ hai**: codec không thể biết mọi điều ES chấp nhận.
 
 **Sửa file** `search-service/src/search/message-index.ts`:
 
-```edit file=search-service/src/search/message-index.ts
-<<<<<<< SEARCH
-import { Client } from '@elastic/elasticsearch';
-import { decodeCursor, encodeCursor } from './cursor';
-
-export interface IndexedMessage {
-  messageId: string;
-=======
-import { Client, errors } from '@elastic/elasticsearch';
-import { decodeCursor, encodeCursor, InvalidCursorError } from './cursor';
-
-export interface IndexedMessage {
-  messageId: string;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-  async search(input: SearchInput): Promise<{ items: SearchHit[]; nextCursor: string | null }> {
-    const searchAfter = input.cursor ? decodeCursor(input.cursor) : undefined;
-    const res = await this.client.search<IndexedMessage>({
-      index: this.index,
-      size: input.limit + 1,
-      query: {
-        bool: {
-          must: [{ match: { content: input.q } }],
-          filter: [{ term: { roomId: input.roomId } }],
-        },
-      },
-      sort: [
-        { _score: { order: 'desc' } },
-        { createdAt: 'desc' },
-        { messageId: 'desc' },
-      ],
-      ...(searchAfter ? { search_after: searchAfter as (number | string)[] } : {}),
-      highlight: { fields: { content: {} } },
-    });
-    const hits = res.hits.hits;
-    const page = hits.slice(0, input.limit);
-    const items = page.map((h) => ({
-=======
-
-  async search(input: SearchInput): Promise<{ items: SearchHit[]; nextCursor: string | null }> {
-    const searchAfter = input.cursor ? decodeCursor(input.cursor) : undefined;
-    let res;
-    try {
-      res = await this.client.search<IndexedMessage>({
-        index: this.index,
-        size: input.limit + 1,
-        query: {
-          bool: {
-            must: [{ match: { content: input.q } }],
-            filter: [{ term: { roomId: input.roomId } }],
-          },
-        },
-        sort: [
-          { _score: { order: 'desc' } },
-          { createdAt: 'desc' },
-          { messageId: 'desc' },
-        ],
-        ...(searchAfter ? { search_after: searchAfter as (number | string)[] } : {}),
-        highlight: { fields: { content: {} } },
-      });
-    } catch (err) {
-      // Defensive: a cursor the codec accepts but Elasticsearch refuses as search_after.
-      if (searchAfter && err instanceof errors.ResponseError && err.statusCode === 400) {
-        throw new InvalidCursorError();
-      }
-      throw err;
-    }
-    const hits = res.hits.hits;
-    const page = hits.slice(0, input.limit);
-    const items = page.map((h) => ({
->>>>>>> REPLACE
+```diff file=search-service/src/search/message-index.ts
+@@
++import { Client, errors } from '@elastic/elasticsearch';
++import { decodeCursor, encodeCursor, InvalidCursorError } from './cursor';
+-import { Client } from '@elastic/elasticsearch';
+-import { decodeCursor, encodeCursor } from './cursor';
+ 
+ export interface IndexedMessage {
+@@
+   async search(input: SearchInput): Promise<{ items: SearchHit[]; nextCursor: string | null }> {
+     const searchAfter = input.cursor ? decodeCursor(input.cursor) : undefined;
++    let res;
++    try {
++      res = await this.client.search<IndexedMessage>({
++        index: this.index,
++        size: input.limit + 1,
++        query: {
++          bool: {
++            must: [{ match: { content: input.q } }],
++            filter: [{ term: { roomId: input.roomId } }],
++          },
+-    const res = await this.client.search<IndexedMessage>({
+-      index: this.index,
+-      size: input.limit + 1,
+-      query: {
+-        bool: {
+-          must: [{ match: { content: input.q } }],
+-          filter: [{ term: { roomId: input.roomId } }],
+         },
++        sort: [
++          { _score: { order: 'desc' } },
++          { createdAt: 'desc' },
++          { messageId: 'desc' },
++        ],
++        ...(searchAfter ? { search_after: searchAfter as (number | string)[] } : {}),
++        highlight: { fields: { content: {} } },
++      });
++    } catch (err) {
++      // Defensive: a cursor the codec accepts but Elasticsearch refuses as search_after.
++      if (searchAfter && err instanceof errors.ResponseError && err.statusCode === 400) {
++        throw new InvalidCursorError();
++      }
++      throw err;
++    }
+-      },
+-      sort: [
+-        { _score: { order: 'desc' } },
+-        { createdAt: 'desc' },
+-        { messageId: 'desc' },
+-      ],
+-      ...(searchAfter ? { search_after: searchAfter as (number | string)[] } : {}),
+-      highlight: { fields: { content: {} } },
+-    });
+     const hits = res.hits.hits;
+     const page = hits.slice(0, input.limit);
 ```
 
 ```bash run cwd=search-service match="Tests:\s+\d+ passed"
@@ -2559,44 +2409,38 @@ export class SearchConsumer implements OnModuleInit, BeforeApplicationShutdown {
 
 **Sửa file** `search-service/src/app.module.ts`:
 
-```edit file=search-service/src/app.module.ts
-<<<<<<< SEARCH
-import { Module } from '@nestjs/common';
-import { ConfigModule } from './config.module';
-
-@Module({ imports: [ConfigModule] })
-export class AppModule {}
-=======
-import { Module } from '@nestjs/common';
-import { Client } from '@elastic/elasticsearch';
-import { ConfigModule } from './config.module';
-import { CONFIG, SearchConfig } from './config';
-import { BrokerService } from './broker/broker.service';
-import { SearchConsumer } from './consumer/search.consumer';
-import { ES_CLIENT, EsClientCloser } from './search/es-client';
-import { MessageIndex } from './search/message-index';
-
-@Module({
-  imports: [ConfigModule],
-  providers: [
-    {
-      provide: ES_CLIENT,
-      inject: [CONFIG],
-      // No client-side retries: the retry queue is the single, bounded retry mechanism.
-      useFactory: (c: SearchConfig) => new Client({ node: c.esUrl, maxRetries: 0 }),
-    },
-    {
-      provide: MessageIndex,
-      inject: [ES_CLIENT, CONFIG],
-      useFactory: (client: Client, c: SearchConfig) => new MessageIndex(client, c.esIndex),
-    },
-    EsClientCloser,
-    BrokerService,
-    SearchConsumer,
-  ],
-})
-export class AppModule {}
->>>>>>> REPLACE
+```diff file=search-service/src/app.module.ts
+@@
+ import { Module } from '@nestjs/common';
++import { Client } from '@elastic/elasticsearch';
+ import { ConfigModule } from './config.module';
++import { CONFIG, SearchConfig } from './config';
++import { BrokerService } from './broker/broker.service';
++import { SearchConsumer } from './consumer/search.consumer';
++import { ES_CLIENT, EsClientCloser } from './search/es-client';
++import { MessageIndex } from './search/message-index';
+ 
++@Module({
++  imports: [ConfigModule],
++  providers: [
++    {
++      provide: ES_CLIENT,
++      inject: [CONFIG],
++      // No client-side retries: the retry queue is the single, bounded retry mechanism.
++      useFactory: (c: SearchConfig) => new Client({ node: c.esUrl, maxRetries: 0 }),
++    },
++    {
++      provide: MessageIndex,
++      inject: [ES_CLIENT, CONFIG],
++      useFactory: (client: Client, c: SearchConfig) => new MessageIndex(client, c.esIndex),
++    },
++    EsClientCloser,
++    BrokerService,
++    SearchConsumer,
++  ],
++})
+-@Module({ imports: [ConfigModule] })
+ export class AppModule {}
 ```
 
 ```bash run cwd=search-service timeout=300 match="Tests:\s+\d+ passed"
@@ -2642,141 +2486,79 @@ Harness cũng bỏ hàm `drained()` (dùng bởi test idempotency bản nháp �
 
 **Sửa file** `search-service/src/consumer/search.lifecycle.spec.ts`:
 
-```edit file=search-service/src/consumer/search.lifecycle.spec.ts
-<<<<<<< SEARCH
-import * as amqp from 'amqplib';
-import { Test } from '@nestjs/testing';
-import { AppModule } from '../app.module';
-import { CONFIG, loadConfig, SearchConfig } from '../config';
-import { BrokerService } from '../broker/broker.service';
-import { MessageIndex } from '../search/message-index';
-import { resetBroker } from '../../test/broker';
-import { esClient, refresh, resetIndex } from '../../test/es';
-=======
-import * as amqp from 'amqplib';
-import { Logger } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import { AppModule } from '../app.module';
-import { CONFIG, loadConfig, SearchConfig } from '../config';
-import { BrokerService } from '../broker/broker.service';
-import { SearchConsumer } from './search.consumer';
-import { MessageIndex } from '../search/message-index';
-import { resetBroker } from '../../test/broker';
-import { esClient, refresh, resetIndex } from '../../test/es';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      .compile();
-    const app = moduleRef.createNestApplication();
-    await app.init();
-    await waitFor(() => moduleRef.get(BrokerService).isReady());
-
-    await expect(app.close()).resolves.toBeUndefined();
-    await resetBroker(url);
-  });
-});
-=======
-      .compile();
-    const app = moduleRef.createNestApplication();
-    await app.init();
-    await waitFor(() => moduleRef.get(SearchConsumer).isConsuming());
-
-    await expect(app.close()).resolves.toBeUndefined();
-    await resetBroker(url);
-  });
-
-  it('shuts down cleanly when closed right after init, while the consumer may still be starting', async () => {
-    const url = process.env.AMQP_URL!;
-    await resetBroker(url);
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(CONFIG)
-      .useValue(loadConfig())
-      .compile();
-    const app = moduleRef.createNestApplication();
-    const errors = jest.spyOn(Logger.prototype, 'error');
-    const warns = jest.spyOn(Logger.prototype, 'warn');
-    try {
-      await app.init();
-      await expect(app.close()).resolves.toBeUndefined();
-      expect(errors).not.toHaveBeenCalled();
-      expect(warns).not.toHaveBeenCalled();
-    } finally {
-      jest.restoreAllMocks();
-      await resetBroker(url);
-    }
-  });
-});
->>>>>>> REPLACE
+```diff file=search-service/src/consumer/search.lifecycle.spec.ts
+@@
+ import * as amqp from 'amqplib';
++import { Logger } from '@nestjs/common';
+ import { Test } from '@nestjs/testing';
+ import { AppModule } from '../app.module';
+ import { CONFIG, loadConfig, SearchConfig } from '../config';
+ import { BrokerService } from '../broker/broker.service';
++import { SearchConsumer } from './search.consumer';
+ import { MessageIndex } from '../search/message-index';
+ import { resetBroker } from '../../test/broker';
+@@
+     const app = moduleRef.createNestApplication();
+     await app.init();
++    await waitFor(() => moduleRef.get(SearchConsumer).isConsuming());
+-    await waitFor(() => moduleRef.get(BrokerService).isReady());
+ 
+     await expect(app.close()).resolves.toBeUndefined();
+     await resetBroker(url);
+   });
++
++  it('shuts down cleanly when closed right after init, while the consumer may still be starting', async () => {
++    const url = process.env.AMQP_URL!;
++    await resetBroker(url);
++    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
++      .overrideProvider(CONFIG)
++      .useValue(loadConfig())
++      .compile();
++    const app = moduleRef.createNestApplication();
++    const errors = jest.spyOn(Logger.prototype, 'error');
++    const warns = jest.spyOn(Logger.prototype, 'warn');
++    try {
++      await app.init();
++      await expect(app.close()).resolves.toBeUndefined();
++      expect(errors).not.toHaveBeenCalled();
++      expect(warns).not.toHaveBeenCalled();
++    } finally {
++      jest.restoreAllMocks();
++      await resetBroker(url);
++    }
++  });
+ });
 ```
 **Sửa file** `search-service/test/harness.ts`:
 
-```edit file=search-service/test/harness.ts
-<<<<<<< SEARCH
-import { Test, TestingModule } from '@nestjs/testing';
-import { AppModule } from '../src/app.module';
-import { CONFIG, loadConfig, SearchConfig } from '../src/config';
-import { BrokerService } from '../src/broker/broker.service';
-import { MessageIndex } from '../src/search/message-index';
-import { esClient, refresh, resetIndex } from './es';
-import { resetBroker, withChannel } from './broker';
-=======
-import { Test, TestingModule } from '@nestjs/testing';
-import { AppModule } from '../src/app.module';
-import { CONFIG, loadConfig, SearchConfig } from '../src/config';
-import { SearchConsumer } from '../src/consumer/search.consumer';
-import { MessageIndex } from '../src/search/message-index';
-import { esClient, refresh, resetIndex } from './es';
-import { resetBroker, withChannel } from './broker';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  dlqMessages(): Promise<amqp.GetMessage[]>;
-  /** Number of documents in the test index after a refresh. */
-  docCount(): Promise<number>;
-  /** True once the work queue has no ready messages. */
-  drained(): Promise<boolean>;
-  close(): Promise<void>;
-}
-
-=======
-  dlqMessages(): Promise<amqp.GetMessage[]>;
-  /** Number of documents in the test index after a refresh. */
-  docCount(): Promise<number>;
-  close(): Promise<void>;
-}
-
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    .compile();
-  const app = moduleRef.createNestApplication();
-  await app.init();
-  await waitFor(() => moduleRef.get(BrokerService).isReady());
-
-  const queueCount = (name: string) => withChannel(url, async (ch) => (await ch.checkQueue(name)).messageCount);
-
-=======
-    .compile();
-  const app = moduleRef.createNestApplication();
-  await app.init();
-  await waitFor(() => moduleRef.get(SearchConsumer).isConsuming());
-
-  const queueCount = (name: string) => withChannel(url, async (ch) => (await ch.checkQueue(name)).messageCount);
-
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      await refresh(es, config.esIndex);
-      return (await es.count({ index: config.esIndex })).count;
-    },
-    drained: async () => (await queueCount('search.work')) === 0,
-    close: async () => {
-      await app.close();
-      await resetBroker(url);
-=======
-      await refresh(es, config.esIndex);
-      return (await es.count({ index: config.esIndex })).count;
-    },
-    close: async () => {
-      await app.close();
-      await resetBroker(url);
->>>>>>> REPLACE
+```diff file=search-service/test/harness.ts
+@@
+ import { AppModule } from '../src/app.module';
+ import { CONFIG, loadConfig, SearchConfig } from '../src/config';
++import { SearchConsumer } from '../src/consumer/search.consumer';
+-import { BrokerService } from '../src/broker/broker.service';
+ import { MessageIndex } from '../src/search/message-index';
+ import { esClient, refresh, resetIndex } from './es';
+@@
+   /** Number of documents in the test index after a refresh. */
+   docCount(): Promise<number>;
+-  /** True once the work queue has no ready messages. */
+-  drained(): Promise<boolean>;
+   close(): Promise<void>;
+ }
+@@
+   const app = moduleRef.createNestApplication();
+   await app.init();
++  await waitFor(() => moduleRef.get(SearchConsumer).isConsuming());
+-  await waitFor(() => moduleRef.get(BrokerService).isReady());
+ 
+   const queueCount = (name: string) => withChannel(url, async (ch) => (await ch.checkQueue(name)).messageCount);
+@@
+       return (await es.count({ index: config.esIndex })).count;
+     },
+-    drained: async () => (await queueCount('search.work')) === 0,
+     close: async () => {
+       await app.close();
 ```
 
 ```bash run cwd=search-service expect=fail match="TS2339"
@@ -2789,75 +2571,42 @@ npx jest src/consumer/search.lifecycle
 
 **Sửa file** `search-service/src/consumer/search.consumer.ts`:
 
-```edit file=search-service/src/consumer/search.consumer.ts
-<<<<<<< SEARCH
-export class SearchConsumer implements OnModuleInit, BeforeApplicationShutdown {
-  private readonly logger = new Logger(SearchConsumer.name);
-  private indexReady = false;
-  private current?: { channel: amqp.ConfirmChannel; tag: string };
-  // A Set (not one slot): handlers run concurrently (prefetch > 1) and, after a reconnect, an
-  // old handler may still be running next to a new one.
-=======
-export class SearchConsumer implements OnModuleInit, BeforeApplicationShutdown {
-  private readonly logger = new Logger(SearchConsumer.name);
-  private indexReady = false;
-  private closing = false;
-  // Every start() since boot (one per (re)connect), so shutdown can wait for a start in progress.
-  private readonly starting = new Set<Promise<void>>();
-  private current?: { channel: amqp.ConfirmChannel; tag: string };
-  // A Set (not one slot): handlers run concurrently (prefetch > 1) and, after a reconnect, an
-  // old handler may still be running next to a new one.
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  ) {}
-
-  onModuleInit(): void {
-    this.broker.onReady((channel) => this.start(channel));
-  }
-
-  async beforeApplicationShutdown(): Promise<void> {
-    if (this.current) {
-      await this.current.channel.cancel(this.current.tag).catch(() => undefined);
-      this.current = undefined;
-=======
-  ) {}
-
-  onModuleInit(): void {
-    this.broker.onReady((channel) => {
-      const start = this.start(channel).finally(() => this.starting.delete(start));
-      this.starting.add(start);
-      return start;
-    });
-  }
-
-  /** True once channel.consume has returned, i.e. messages are actually being delivered. */
-  isConsuming(): boolean {
-    return this.current !== undefined;
-  }
-
-  async beforeApplicationShutdown(): Promise<void> {
-    this.closing = true;
-    await Promise.allSettled([...this.starting]);
-    if (this.current) {
-      await this.current.channel.cancel(this.current.tag).catch(() => undefined);
-      this.current = undefined;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    // Index creation must not block or fail startup: on failure it is retried by the first message.
-    await this.ensureIndex().catch((err) => this.logger.warn(`index creation failed, will retry: ${err.message}`));
-    // Several messages in flight on purpose: indexing by messageId is idempotent, so concurrency is safe.
-    await channel.prefetch(this.config.prefetch);
-    const { consumerTag } = await channel.consume(WORK_QUEUE, (msg) => {
-      if (!msg) {
-=======
-    // Index creation must not block or fail startup: on failure it is retried by the first message.
-    await this.ensureIndex().catch((err) => this.logger.warn(`index creation failed, will retry: ${err.message}`));
-    // Several messages in flight on purpose: indexing by messageId is idempotent, so concurrency is safe.
-    if (this.closing) return;
-    await channel.prefetch(this.config.prefetch);
-    const { consumerTag } = await channel.consume(WORK_QUEUE, (msg) => {
-      if (!msg) {
->>>>>>> REPLACE
+```diff file=search-service/src/consumer/search.consumer.ts
+@@
+   private readonly logger = new Logger(SearchConsumer.name);
+   private indexReady = false;
++  private closing = false;
++  // Every start() since boot (one per (re)connect), so shutdown can wait for a start in progress.
++  private readonly starting = new Set<Promise<void>>();
+   private current?: { channel: amqp.ConfirmChannel; tag: string };
+   // A Set (not one slot): handlers run concurrently (prefetch > 1) and, after a reconnect, an
+@@
+ 
+   onModuleInit(): void {
++    this.broker.onReady((channel) => {
++      const start = this.start(channel).finally(() => this.starting.delete(start));
++      this.starting.add(start);
++      return start;
++    });
++  }
++
++  /** True once channel.consume has returned, i.e. messages are actually being delivered. */
++  isConsuming(): boolean {
++    return this.current !== undefined;
+-    this.broker.onReady((channel) => this.start(channel));
+   }
+ 
+   async beforeApplicationShutdown(): Promise<void> {
++    this.closing = true;
++    await Promise.allSettled([...this.starting]);
+     if (this.current) {
+       await this.current.channel.cancel(this.current.tag).catch(() => undefined);
+@@
+     await this.ensureIndex().catch((err) => this.logger.warn(`index creation failed, will retry: ${err.message}`));
+     // Several messages in flight on purpose: indexing by messageId is idempotent, so concurrency is safe.
++    if (this.closing) return;
+     await channel.prefetch(this.config.prefetch);
+     const { consumerTag } = await channel.consume(WORK_QUEUE, (msg) => {
 ```
 
 ```bash run cwd=search-service timeout=300 match="Tests:\s+\d+ passed"
@@ -3868,54 +3617,32 @@ Cuối cùng ráp vào `AppModule` (controller, `AuthModule`, `InternalChatClien
 
 **Sửa file** `search-service/src/app.module.ts`:
 
-```edit file=search-service/src/app.module.ts
-<<<<<<< SEARCH
-import { SearchConsumer } from './consumer/search.consumer';
-import { ES_CLIENT, EsClientCloser } from './search/es-client';
-import { MessageIndex } from './search/message-index';
-
-@Module({
-  imports: [ConfigModule],
-  providers: [
-    {
-      provide: ES_CLIENT,
-=======
-import { SearchConsumer } from './consumer/search.consumer';
-import { ES_CLIENT, EsClientCloser } from './search/es-client';
-import { MessageIndex } from './search/message-index';
-import { AuthModule } from './auth/auth.module';
-import { InternalChatClient } from './chat/internal-chat.client';
-import { MembershipGuard } from './chat/membership.guard';
-import { SearchController } from './search/search.controller';
-
-@Module({
-  imports: [ConfigModule, AuthModule],
-  controllers: [SearchController],
-  providers: [
-    {
-      provide: ES_CLIENT,
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      inject: [ES_CLIENT, CONFIG],
-      useFactory: (client: Client, c: SearchConfig) => new MessageIndex(client, c.esIndex),
-    },
-    EsClientCloser,
-    BrokerService,
-    SearchConsumer,
-=======
-      inject: [ES_CLIENT, CONFIG],
-      useFactory: (client: Client, c: SearchConfig) => new MessageIndex(client, c.esIndex),
-    },
-    {
-      provide: InternalChatClient,
-      inject: [CONFIG],
-      useFactory: (c: SearchConfig) => new InternalChatClient(c.chatServiceUrl, c.internalSecret),
-    },
-    MembershipGuard,
-    EsClientCloser,
-    BrokerService,
-    SearchConsumer,
->>>>>>> REPLACE
+```diff file=search-service/src/app.module.ts
+@@
+ import { ES_CLIENT, EsClientCloser } from './search/es-client';
+ import { MessageIndex } from './search/message-index';
++import { AuthModule } from './auth/auth.module';
++import { InternalChatClient } from './chat/internal-chat.client';
++import { MembershipGuard } from './chat/membership.guard';
++import { SearchController } from './search/search.controller';
+ 
+ @Module({
++  imports: [ConfigModule, AuthModule],
++  controllers: [SearchController],
+-  imports: [ConfigModule],
+   providers: [
+     {
+@@
+       useFactory: (client: Client, c: SearchConfig) => new MessageIndex(client, c.esIndex),
+     },
++    {
++      provide: InternalChatClient,
++      inject: [CONFIG],
++      useFactory: (c: SearchConfig) => new InternalChatClient(c.chatServiceUrl, c.internalSecret),
++    },
++    MembershipGuard,
+     EsClientCloser,
+     BrokerService,
 ```
 
 ```bash run cwd=search-service timeout=600 match="Tests:\s+\d+ passed"
@@ -3944,203 +3671,116 @@ Server giả được dạy thêm chế độ `raw` (`setRaw(status, body)`: tr�
 
 **Sửa file** `search-service/test/chat-stub.ts`:
 
-```edit file=search-service/test/chat-stub.ts
-<<<<<<< SEARCH
-import { createServer, IncomingMessage, ServerResponse } from 'http';
-import { AddressInfo } from 'net';
-
-export type ChatStubMode = 'ok' | 'error500' | 'redirect' | 'hang';
-
-export interface ChatStub {
-  url: string;
-=======
-import { createServer, IncomingMessage, ServerResponse } from 'http';
-import { AddressInfo } from 'net';
-
-export type ChatStubMode = 'ok' | 'error500' | 'redirect' | 'hang' | 'raw';
-
-export interface ChatStub {
-  url: string;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  setMember(roomId: string, userId: string, isMember: boolean): void;
-  /** ok: normal answers; error500: 500; redirect: 302; hang: never answers. */
-  setDown(mode: ChatStubMode): void;
-  /** Raw request path (still percent-encoded) of the most recent request. */
-  lastPath(): string | undefined;
-  /** Decoded `userId` path segment of the most recent members request. */
-=======
-  setMember(roomId: string, userId: string, isMember: boolean): void;
-  /** ok: normal answers; error500: 500; redirect: 302; hang: never answers. */
-  setDown(mode: ChatStubMode): void;
-  /** Switches to 'raw' mode: every request answers with this status and body verbatim. */
-  setRaw(status: number, body: string): void;
-  /** Raw request path (still percent-encoded) of the most recent request. */
-  lastPath(): string | undefined;
-  /** Decoded `userId` path segment of the most recent members request. */
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  let lastUserId: string | undefined;
-  let lastSecret: string | undefined;
-  let hits = 0;
-
-  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-    hits++;
-=======
-  let lastUserId: string | undefined;
-  let lastSecret: string | undefined;
-  let hits = 0;
-  let raw = { status: 200, body: '' };
-
-  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-    hits++;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    lastSecret = req.headers['x-internal-secret'] as string | undefined;
-
-    if (mode === 'hang') return;
-    if (mode === 'error500') {
-      res.statusCode = 500;
-      res.end();
-=======
-    lastSecret = req.headers['x-internal-secret'] as string | undefined;
-
-    if (mode === 'hang') return;
-    if (mode === 'raw') {
-      res.statusCode = raw.status;
-      res.end(raw.body);
-      return;
-    }
-    if (mode === 'error500') {
-      res.statusCode = 500;
-      res.end();
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    setDown: (next) => {
-      mode = next;
-    },
-    lastPath: () => lastPath,
-    lastUserId: () => lastUserId,
-    lastSecret: () => lastSecret,
-=======
-    setDown: (next) => {
-      mode = next;
-    },
-    setRaw: (status, body) => {
-      mode = 'raw';
-      raw = { status, body };
-    },
-    lastPath: () => lastPath,
-    lastUserId: () => lastUserId,
-    lastSecret: () => lastSecret,
->>>>>>> REPLACE
+```diff file=search-service/test/chat-stub.ts
+@@
+ import { AddressInfo } from 'net';
+ 
++export type ChatStubMode = 'ok' | 'error500' | 'redirect' | 'hang' | 'raw';
+-export type ChatStubMode = 'ok' | 'error500' | 'redirect' | 'hang';
+ 
+ export interface ChatStub {
+@@
+   /** ok: normal answers; error500: 500; redirect: 302; hang: never answers. */
+   setDown(mode: ChatStubMode): void;
++  /** Switches to 'raw' mode: every request answers with this status and body verbatim. */
++  setRaw(status: number, body: string): void;
+   /** Raw request path (still percent-encoded) of the most recent request. */
+   lastPath(): string | undefined;
+@@
+   let lastSecret: string | undefined;
+   let hits = 0;
++  let raw = { status: 200, body: '' };
+ 
+   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+@@
+ 
+     if (mode === 'hang') return;
++    if (mode === 'raw') {
++      res.statusCode = raw.status;
++      res.end(raw.body);
++      return;
++    }
+     if (mode === 'error500') {
+       res.statusCode = 500;
+@@
+       mode = next;
+     },
++    setRaw: (status, body) => {
++      mode = 'raw';
++      raw = { status, body };
++    },
+     lastPath: () => lastPath,
+     lastUserId: () => lastUserId,
 ```
 **Sửa file** `search-service/src/chat/internal-chat.client.spec.ts`:
 
-```edit file=search-service/src/chat/internal-chat.client.spec.ts
-<<<<<<< SEARCH
-    expect(stub.hits()).toBe(before + 1);
-  });
-
-  it('maps a network error (closed port) to ChatUnavailableError', async () => {
-    const dead = new InternalChatClient('http://127.0.0.1:1', 'sekret', 200);
-    await expect(dead.checkMembership('r1', 'u1')).rejects.toBeInstanceOf(ChatUnavailableError);
-=======
-    expect(stub.hits()).toBe(before + 1);
-  });
-
-  it.each([
-    ['string "true"', '{"isMember":"true"}'],
-    ['missing field', '{}'],
-    ['number 1', '{"isMember":1}'],
-    ['null', '{"isMember":null}'],
-    ['not json', 'not json'],
-    ['empty body', ''],
-  ])('fails closed on a 200 with a malformed isMember (%s)', async (_name, body) => {
-    stub.setRaw(200, body);
-    await expect(client.checkMembership('r1', 'u1')).rejects.toBeInstanceOf(ChatUnavailableError);
-  });
-
-  it('maps a network error (closed port) to ChatUnavailableError', async () => {
-    const dead = new InternalChatClient('http://127.0.0.1:1', 'sekret', 200);
-    await expect(dead.checkMembership('r1', 'u1')).rejects.toBeInstanceOf(ChatUnavailableError);
->>>>>>> REPLACE
+```diff file=search-service/src/chat/internal-chat.client.spec.ts
+@@
+   });
+ 
++  it.each([
++    ['string "true"', '{"isMember":"true"}'],
++    ['missing field', '{}'],
++    ['number 1', '{"isMember":1}'],
++    ['null', '{"isMember":null}'],
++    ['not json', 'not json'],
++    ['empty body', ''],
++  ])('fails closed on a 200 with a malformed isMember (%s)', async (_name, body) => {
++    stub.setRaw(200, body);
++    await expect(client.checkMembership('r1', 'u1')).rejects.toBeInstanceOf(ChatUnavailableError);
++  });
++
+   it('maps a network error (closed port) to ChatUnavailableError', async () => {
+     const dead = new InternalChatClient('http://127.0.0.1:1', 'sekret', 200);
 ```
 **Sửa file** `search-service/src/search/search.controller.spec.ts`:
 
-```edit file=search-service/src/search/search.controller.spec.ts
-<<<<<<< SEARCH
-import { Client } from '@elastic/elasticsearch';
-import { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import { AppModule } from '../app.module';
-import { CONFIG, loadConfig } from '../config';
-=======
-import { Client } from '@elastic/elasticsearch';
-import { INestApplication, Logger } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import { AppModule } from '../app.module';
-import { CONFIG, loadConfig } from '../config';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      expect(spy).not.toHaveBeenCalled();
-    });
-
-    it('does not let an encoded roomId reach another stub path', async () => {
-      const res = await search('?q=hello', 'a/b');
-      expect(res.status).toBe(403);
-=======
-      expect(spy).not.toHaveBeenCalled();
-    });
-
-    it('503 and no search when chat-service answers a non-boolean isMember', async () => {
-      stub.setRaw(200, '{"isMember":"true"}');
-      const spy = jest.spyOn(index, 'search');
-      expect((await search('?q=hello')).status).toBe(503);
-      expect(spy).not.toHaveBeenCalled();
-    });
-
-    it('logs a warning with the reason when chat-service is unavailable', async () => {
-      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-      stub.setDown('error500');
-      expect((await search('?q=hello')).status).toBe(503);
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('responded 500'));
-    });
-
-    it('does not let an encoded roomId reach another stub path', async () => {
-      const res = await search('?q=hello', 'a/b');
-      expect(res.status).toBe(403);
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      await dead.close();
-    });
-
-    it('503 when Elasticsearch answers with an error status', async () => {
-      const wrong = new MessageIndex(es, 'index_that_does_not_exist');
-      jest.spyOn(index, 'search').mockImplementation((input) => wrong.search(input));
-=======
-      await dead.close();
-    });
-
-    it('logs a warning when Elasticsearch is unavailable', async () => {
-      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-      const wrong = new MessageIndex(es, 'index_that_does_not_exist');
-      jest.spyOn(index, 'search').mockImplementation((input) => wrong.search(input));
-      expect((await search('?q=hello')).status).toBe(503);
-      expect(warn).toHaveBeenCalledTimes(1);
-    });
-
-    it('logs an error and still answers 503 on an unexpected (non-ES) failure', async () => {
-      const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-      jest.spyOn(index, 'search').mockRejectedValue(new TypeError('boom internal'));
-      expect((await search('?q=hello')).status).toBe(503);
-      expect(error).toHaveBeenCalledWith(expect.stringContaining('boom internal'));
-    });
-
-    it('503 when Elasticsearch answers with an error status', async () => {
-      const wrong = new MessageIndex(es, 'index_that_does_not_exist');
-      jest.spyOn(index, 'search').mockImplementation((input) => wrong.search(input));
->>>>>>> REPLACE
+```diff file=search-service/src/search/search.controller.spec.ts
+@@
+ import { Client } from '@elastic/elasticsearch';
++import { INestApplication, Logger } from '@nestjs/common';
+-import { INestApplication } from '@nestjs/common';
+ import { Test } from '@nestjs/testing';
+ import { AppModule } from '../app.module';
+@@
+     });
+ 
++    it('503 and no search when chat-service answers a non-boolean isMember', async () => {
++      stub.setRaw(200, '{"isMember":"true"}');
++      const spy = jest.spyOn(index, 'search');
++      expect((await search('?q=hello')).status).toBe(503);
++      expect(spy).not.toHaveBeenCalled();
++    });
++
++    it('logs a warning with the reason when chat-service is unavailable', async () => {
++      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
++      stub.setDown('error500');
++      expect((await search('?q=hello')).status).toBe(503);
++      expect(warn).toHaveBeenCalledWith(expect.stringContaining('responded 500'));
++    });
++
+     it('does not let an encoded roomId reach another stub path', async () => {
+       const res = await search('?q=hello', 'a/b');
+@@
+     });
+ 
++    it('logs a warning when Elasticsearch is unavailable', async () => {
++      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
++      const wrong = new MessageIndex(es, 'index_that_does_not_exist');
++      jest.spyOn(index, 'search').mockImplementation((input) => wrong.search(input));
++      expect((await search('?q=hello')).status).toBe(503);
++      expect(warn).toHaveBeenCalledTimes(1);
++    });
++
++    it('logs an error and still answers 503 on an unexpected (non-ES) failure', async () => {
++      const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
++      jest.spyOn(index, 'search').mockRejectedValue(new TypeError('boom internal'));
++      expect((await search('?q=hello')).status).toBe(503);
++      expect(error).toHaveBeenCalledWith(expect.stringContaining('boom internal'));
++    });
++
+     it('503 when Elasticsearch answers with an error status', async () => {
+       const wrong = new MessageIndex(es, 'index_that_does_not_exist');
 ```
 
 ```bash run cwd=search-service expect=fail match="Number of calls: 0"
@@ -4155,125 +3795,61 @@ Hai guard/controller bắt lỗi rồi ném 503 nhưng **không ghi gì**: `Memb
 
 **Sửa file** `search-service/src/chat/membership.guard.ts`:
 
-```edit file=search-service/src/chat/membership.guard.ts
-<<<<<<< SEARCH
-  ExecutionContext,
-  ForbiddenException,
-  Injectable,
-  ServiceUnavailableException,
-} from '@nestjs/common';
-import { ChatUnavailableError, InternalChatClient } from './internal-chat.client';
-
-@Injectable()
-export class MembershipGuard implements CanActivate {
-  constructor(private readonly chat: InternalChatClient) {}
-
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-=======
-  ExecutionContext,
-  ForbiddenException,
-  Injectable,
-  Logger,
-  ServiceUnavailableException,
-} from '@nestjs/common';
-import { ChatUnavailableError, InternalChatClient } from './internal-chat.client';
-
-@Injectable()
-export class MembershipGuard implements CanActivate {
-  private readonly logger = new Logger(MembershipGuard.name);
-
-  constructor(private readonly chat: InternalChatClient) {}
-
-  async canActivate(context: ExecutionContext): Promise<boolean> {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      isMember = await this.chat.checkMembership(req.params.roomId, req.user.id);
-    } catch (err) {
-      if (err instanceof ChatUnavailableError) {
-        throw new ServiceUnavailableException('Membership check unavailable');
-      }
-      throw err;
-=======
-      isMember = await this.chat.checkMembership(req.params.roomId, req.user.id);
-    } catch (err) {
-      if (err instanceof ChatUnavailableError) {
-        this.logger.warn(`membership check failed for room=${req.params.roomId} user=${req.user.id}: ${err.message}`);
-        throw new ServiceUnavailableException('Membership check unavailable');
-      }
-      throw err;
->>>>>>> REPLACE
+```diff file=search-service/src/chat/membership.guard.ts
+@@
+   ForbiddenException,
+   Injectable,
++  Logger,
+   ServiceUnavailableException,
+ } from '@nestjs/common';
+@@
+ @Injectable()
+ export class MembershipGuard implements CanActivate {
++  private readonly logger = new Logger(MembershipGuard.name);
++
+   constructor(private readonly chat: InternalChatClient) {}
+ 
+@@
+     } catch (err) {
+       if (err instanceof ChatUnavailableError) {
++        this.logger.warn(`membership check failed for room=${req.params.roomId} user=${req.user.id}: ${err.message}`);
+         throw new ServiceUnavailableException('Membership check unavailable');
+       }
 ```
 **Sửa file** `search-service/src/search/search.controller.ts`:
 
-```edit file=search-service/src/search/search.controller.ts
-<<<<<<< SEARCH
-  BadRequestException,
-  Controller,
-  Get,
-  Param,
-  Query,
-  ServiceUnavailableException,
-  UseGuards,
-  ValidationPipe,
-} from '@nestjs/common';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { MembershipGuard } from '../chat/membership.guard';
-import { InvalidCursorError } from './cursor';
-=======
-  BadRequestException,
-  Controller,
-  Get,
-  Logger,
-  Param,
-  Query,
-  ServiceUnavailableException,
-  UseGuards,
-  ValidationPipe,
-} from '@nestjs/common';
-import { errors } from '@elastic/elasticsearch';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { MembershipGuard } from '../chat/membership.guard';
-import { InvalidCursorError } from './cursor';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-@Controller('rooms/:roomId/search')
-@UseGuards(JwtAuthGuard, MembershipGuard)
-export class SearchController {
-  constructor(private readonly index: MessageIndex) {}
-
-  @Get()
-=======
-@Controller('rooms/:roomId/search')
-@UseGuards(JwtAuthGuard, MembershipGuard)
-export class SearchController {
-  private readonly logger = new Logger(SearchController.name);
-
-  constructor(private readonly index: MessageIndex) {}
-
-  @Get()
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      if (err instanceof InvalidCursorError) {
-        throw new BadRequestException('Invalid cursor');
-      }
-      throw new ServiceUnavailableException('Search unavailable');
-    }
-  }
-=======
-      if (err instanceof InvalidCursorError) {
-        throw new BadRequestException('Invalid cursor');
-      }
-      const reason = err instanceof Error ? err.message : String(err);
-      const ctx = `room=${roomId}`;
-      if (err instanceof errors.ElasticsearchClientError) {
-        this.logger.warn(`search unavailable for ${ctx}: ${reason}`);
-      } else {
-        this.logger.error(`unexpected search failure for ${ctx}: ${reason}`);
-      }
-      throw new ServiceUnavailableException('Search unavailable');
-    }
-  }
->>>>>>> REPLACE
+```diff file=search-service/src/search/search.controller.ts
+@@
+   Controller,
+   Get,
++  Logger,
+   Param,
+   Query,
+@@
+   ValidationPipe,
+ } from '@nestjs/common';
++import { errors } from '@elastic/elasticsearch';
+ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+ import { MembershipGuard } from '../chat/membership.guard';
+@@
+ @UseGuards(JwtAuthGuard, MembershipGuard)
+ export class SearchController {
++  private readonly logger = new Logger(SearchController.name);
++
+   constructor(private readonly index: MessageIndex) {}
+ 
+@@
+         throw new BadRequestException('Invalid cursor');
+       }
++      const reason = err instanceof Error ? err.message : String(err);
++      const ctx = `room=${roomId}`;
++      if (err instanceof errors.ElasticsearchClientError) {
++        this.logger.warn(`search unavailable for ${ctx}: ${reason}`);
++      } else {
++        this.logger.error(`unexpected search failure for ${ctx}: ${reason}`);
++      }
+       throw new ServiceUnavailableException('Search unavailable');
+     }
 ```
 
 ```bash run cwd=search-service timeout=600 match="Tests:\s+\d+ passed"
@@ -4324,134 +3900,81 @@ Test dùng backend giả HTTP thật (đã có từ Phase 5): thêm một `searc
 
 **Sửa file** `gateway/src/proxy/proxy.controller.spec.ts`:
 
-```edit file=gateway/src/proxy/proxy.controller.spec.ts
-<<<<<<< SEARCH
-interface FakeBackend {
-  url: string;
-  lastAuth?: string;
-  server: HttpServer;
-}
-
-=======
-interface FakeBackend {
-  url: string;
-  lastAuth?: string;
-  lastUrl?: string;
-  lastMethod?: string;
-  lastCorrelationId?: string;
-  server: HttpServer;
-}
-
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  const backend: FakeBackend = { url: '', server: null as unknown as HttpServer };
-  const server = createServer((req, res) => {
-    backend.lastAuth = req.headers.authorization;
-    res.statusCode = statusCode;
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify(body));
-=======
-  const backend: FakeBackend = { url: '', server: null as unknown as HttpServer };
-  const server = createServer((req, res) => {
-    backend.lastAuth = req.headers.authorization;
-    backend.lastUrl = req.url;
-    backend.lastMethod = req.method;
-    backend.lastCorrelationId = req.headers['x-correlation-id'] as string | undefined;
-    res.statusCode = statusCode;
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify(body));
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  let baseUrl: string;
-  let authBackend: FakeBackend;
-  let chatBackend: FakeBackend;
-
-  beforeAll(async () => {
-    authBackend = await startFakeBackend(200, { ok: 'from-auth' });
-    chatBackend = await startFakeBackend(403, { message: 'Not a member of this room' });
-    process.env.AUTH_SERVICE_URL = authBackend.url;
-    process.env.CHAT_SERVICE_URL = chatBackend.url;
-
-    const moduleRef = await Test.createTestingModule({
-      imports: [HttpModule],
-=======
-  let baseUrl: string;
-  let authBackend: FakeBackend;
-  let chatBackend: FakeBackend;
-  let searchBackend: FakeBackend;
-
-  beforeAll(async () => {
-    authBackend = await startFakeBackend(200, { ok: 'from-auth' });
-    chatBackend = await startFakeBackend(403, { message: 'Not a member of this room' });
-    searchBackend = await startFakeBackend(200, { items: [], nextCursor: null });
-    process.env.AUTH_SERVICE_URL = authBackend.url;
-    process.env.CHAT_SERVICE_URL = chatBackend.url;
-    process.env.SEARCH_SERVICE_URL = searchBackend.url;
-
-    const moduleRef = await Test.createTestingModule({
-      imports: [HttpModule],
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    await app.close();
-    await new Promise((r) => authBackend.server.close(r));
-    await new Promise((r) => chatBackend.server.close(r));
-  });
-
-  it('forwards /auth/* to AUTH_SERVICE_URL and returns its body/status', async () => {
-=======
-    await app.close();
-    await new Promise((r) => authBackend.server.close(r));
-    await new Promise((r) => chatBackend.server.close(r));
-    await new Promise((r) => searchBackend.server.close(r));
-  });
-
-  it('forwards /auth/* to AUTH_SERVICE_URL and returns its body/status', async () => {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    expect(await res.json()).toEqual({ message: 'Not a member of this room' });
-    expect(chatBackend.lastAuth).toBe('Bearer xyz');
-  });
-});
-=======
-    expect(await res.json()).toEqual({ message: 'Not a member of this room' });
-    expect(chatBackend.lastAuth).toBe('Bearer xyz');
-  });
-
-  it('forwards GET /rooms/:roomId/search to SEARCH_SERVICE_URL with auth, exact query and correlation id', async () => {
-    const res = await fetch(`${baseUrl}/rooms/r1/search?q=hello&limit=5`, {
-      headers: { Authorization: 'Bearer s1', 'X-Correlation-Id': 'corr-search-1' },
-    });
-
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ items: [], nextCursor: null });
-    expect(searchBackend.lastUrl).toBe('/rooms/r1/search?q=hello&limit=5');
-    expect(searchBackend.lastAuth).toBe('Bearer s1');
-    expect(searchBackend.lastCorrelationId).toBe('corr-search-1');
-  });
-
-  it('still routes GET /rooms/:roomId/messages to chat-service', async () => {
-    searchBackend.lastUrl = undefined;
-    const res = await fetch(`${baseUrl}/rooms/r1/messages`, { headers: { Authorization: 'Bearer m1' } });
-
-    expect(res.status).toBe(403);
-    expect(chatBackend.lastUrl).toBe('/rooms/r1/messages');
-    expect(searchBackend.lastUrl).toBeUndefined();
-  });
-
-  it('routes POST /rooms/:roomId/search to chat-service, not search-service', async () => {
-    searchBackend.lastUrl = undefined;
-    await fetch(`${baseUrl}/rooms/r1/search`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer p1' },
-      body: JSON.stringify({}),
-    });
-
-    expect(chatBackend.lastMethod).toBe('POST');
-    expect(chatBackend.lastUrl).toBe('/rooms/r1/search');
-    expect(searchBackend.lastUrl).toBeUndefined();
-  });
-});
->>>>>>> REPLACE
+```diff file=gateway/src/proxy/proxy.controller.spec.ts
+@@
+   url: string;
+   lastAuth?: string;
++  lastUrl?: string;
++  lastMethod?: string;
++  lastCorrelationId?: string;
+   server: HttpServer;
+ }
+@@
+   const server = createServer((req, res) => {
+     backend.lastAuth = req.headers.authorization;
++    backend.lastUrl = req.url;
++    backend.lastMethod = req.method;
++    backend.lastCorrelationId = req.headers['x-correlation-id'] as string | undefined;
+     res.statusCode = statusCode;
+     res.setHeader('Content-Type', 'application/json');
+@@
+   let authBackend: FakeBackend;
+   let chatBackend: FakeBackend;
++  let searchBackend: FakeBackend;
+ 
+   beforeAll(async () => {
+     authBackend = await startFakeBackend(200, { ok: 'from-auth' });
+     chatBackend = await startFakeBackend(403, { message: 'Not a member of this room' });
++    searchBackend = await startFakeBackend(200, { items: [], nextCursor: null });
+     process.env.AUTH_SERVICE_URL = authBackend.url;
+     process.env.CHAT_SERVICE_URL = chatBackend.url;
++    process.env.SEARCH_SERVICE_URL = searchBackend.url;
+ 
+     const moduleRef = await Test.createTestingModule({
+@@
+     await new Promise((r) => authBackend.server.close(r));
+     await new Promise((r) => chatBackend.server.close(r));
++    await new Promise((r) => searchBackend.server.close(r));
+   });
+ 
+@@
+     expect(chatBackend.lastAuth).toBe('Bearer xyz');
+   });
++
++  it('forwards GET /rooms/:roomId/search to SEARCH_SERVICE_URL with auth, exact query and correlation id', async () => {
++    const res = await fetch(`${baseUrl}/rooms/r1/search?q=hello&limit=5`, {
++      headers: { Authorization: 'Bearer s1', 'X-Correlation-Id': 'corr-search-1' },
++    });
++
++    expect(res.status).toBe(200);
++    expect(await res.json()).toEqual({ items: [], nextCursor: null });
++    expect(searchBackend.lastUrl).toBe('/rooms/r1/search?q=hello&limit=5');
++    expect(searchBackend.lastAuth).toBe('Bearer s1');
++    expect(searchBackend.lastCorrelationId).toBe('corr-search-1');
++  });
++
++  it('still routes GET /rooms/:roomId/messages to chat-service', async () => {
++    searchBackend.lastUrl = undefined;
++    const res = await fetch(`${baseUrl}/rooms/r1/messages`, { headers: { Authorization: 'Bearer m1' } });
++
++    expect(res.status).toBe(403);
++    expect(chatBackend.lastUrl).toBe('/rooms/r1/messages');
++    expect(searchBackend.lastUrl).toBeUndefined();
++  });
++
++  it('routes POST /rooms/:roomId/search to chat-service, not search-service', async () => {
++    searchBackend.lastUrl = undefined;
++    await fetch(`${baseUrl}/rooms/r1/search`, {
++      method: 'POST',
++      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer p1' },
++      body: JSON.stringify({}),
++    });
++
++    expect(chatBackend.lastMethod).toBe('POST');
++    expect(chatBackend.lastUrl).toBe('/rooms/r1/search');
++    expect(searchBackend.lastUrl).toBeUndefined();
++  });
+ });
 ```
 
 ```bash run cwd=gateway expect=fail match="Received: 403"
@@ -4464,39 +3987,23 @@ npx jest src/proxy/proxy.controller
 
 **Sửa file** `gateway/src/proxy/proxy.controller.ts`:
 
-```edit file=gateway/src/proxy/proxy.controller.ts
-<<<<<<< SEARCH
-import { All, Controller, Req, Res } from '@nestjs/common';
-import { HttpService } from '@nestjs/axios';
-import { Request, Response } from 'express';
-import { firstValueFrom } from 'rxjs';
-=======
-import { All, Controller, Get, Req, Res } from '@nestjs/common';
-import { HttpService } from '@nestjs/axios';
-import { Request, Response } from 'express';
-import { firstValueFrom } from 'rxjs';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    return this.forward(req, res, process.env.AUTH_SERVICE_URL ?? 'http://localhost:3010');
-  }
-
-  @All(['rooms', 'rooms/*'])
-  proxyRooms(@Req() req: Request, @Res() res: Response) {
-    return this.forward(req, res, process.env.CHAT_SERVICE_URL ?? 'http://localhost:3000');
-=======
-    return this.forward(req, res, process.env.AUTH_SERVICE_URL ?? 'http://localhost:3010');
-  }
-
-  // Must stay above proxyRooms: Nest matches routes in declaration order.
-  @Get('rooms/:roomId/search')
-  proxySearch(@Req() req: Request, @Res() res: Response) {
-    return this.forward(req, res, process.env.SEARCH_SERVICE_URL ?? 'http://localhost:3040');
-  }
-
-  @All(['rooms', 'rooms/*'])
-  proxyRooms(@Req() req: Request, @Res() res: Response) {
-    return this.forward(req, res, process.env.CHAT_SERVICE_URL ?? 'http://localhost:3000');
->>>>>>> REPLACE
+```diff file=gateway/src/proxy/proxy.controller.ts
+@@
++import { All, Controller, Get, Req, Res } from '@nestjs/common';
+-import { All, Controller, Req, Res } from '@nestjs/common';
+ import { HttpService } from '@nestjs/axios';
+ import { Request, Response } from 'express';
+@@
+   }
+ 
++  // Must stay above proxyRooms: Nest matches routes in declaration order.
++  @Get('rooms/:roomId/search')
++  proxySearch(@Req() req: Request, @Res() res: Response) {
++    return this.forward(req, res, process.env.SEARCH_SERVICE_URL ?? 'http://localhost:3040');
++  }
++
+   @All(['rooms', 'rooms/*'])
+   proxyRooms(@Req() req: Request, @Res() res: Response) {
 ```
 
 ```bash run cwd=gateway timeout=300 match="Tests:\s+\d+ passed"
@@ -4698,265 +4205,192 @@ Bổ sung vào `rooms.service.spec.ts` một nhóm `first-page cache` (có sẵn
 
 **Sửa file** `src/rooms/rooms.service.spec.ts`:
 
-```edit file=src/rooms/rooms.service.spec.ts
-<<<<<<< SEARCH
-import { randomUUID } from 'crypto';
-import { Test, TestingModule } from '@nestjs/testing';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import Redis from 'ioredis';
-import { RoomsService } from './rooms.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { REDIS } from '../redis/redis.constants';
-import { cleanDatabase } from '../../test/db-cleanup';
-import { MessagingModule } from '../messaging/messaging.module';
-import { EventPublisher } from '../messaging/event.publisher';
-import { listenForEvents, resetExchange, EventListener } from '../../test/amqp';
-import { waitFor } from '../../test/helpers';
-
-/** Drops the publisher's channel so it behaves as if the broker were down; returns an undo. */
-function simulateBrokerDown(publisher: EventPublisher): () => void {
-  const holder = publisher as unknown as { channel: unknown };
-  const saved = holder.channel;
-=======
-import { randomUUID } from 'crypto';
-import { Test, TestingModule } from '@nestjs/testing';
-import { ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
-import Redis from 'ioredis';
-import { RoomsService } from './rooms.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { REDIS } from '../redis/redis.constants';
-import { cleanDatabase } from '../../test/db-cleanup';
-import { MessagingModule } from '../messaging/messaging.module';
-import { EventPublisher } from '../messaging/event.publisher';
-import { listenForEvents, resetExchange, EventListener } from '../../test/amqp';
-import { waitFor } from '../../test/helpers';
-import { cleanRedis } from '../../test/redis-cleanup';
-import { MessagePageCache } from './message-page-cache';
-
-/** Drops the publisher's channel so it behaves as if the broker were down; returns an undo. */
-function simulateBrokerDown(publisher: EventPublisher): () => void {
-  const holder = publisher as unknown as { channel: unknown };
-  const saved = holder.channel;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  beforeAll(async () => {
-    moduleRef = await Test.createTestingModule({
-      imports: [MessagingModule],
-      providers: [
-        RoomsService,
-        PrismaService,
-        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
-      ],
-    }).compile();
-    await moduleRef.init();
-=======
-  beforeAll(async () => {
-    moduleRef = await Test.createTestingModule({
-      imports: [MessagingModule],
-      providers: [
-        RoomsService,
-        MessagePageCache,
-        PrismaService,
-        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
-      ],
-    }).compile();
-    await moduleRef.init();
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      ).rejects.toThrow(ForbiddenException);
-    });
-  });
-
-  describe('getMessages', () => {
-    async function seedMessages(roomId: string, senderId: string, count: number) {
-      const messages = [];
-      for (let i = 0; i < count; i++) {
-        const message = await prisma.message.create({
-          data: {
-            roomId,
-            senderId,
-            content: `message-${i}`,
-            createdAt: new Date(Date.now() + i * 1000), // strictly increasing
-          },
-        });
-        messages.push(message);
-      }
-      return messages;
-=======
-      ).rejects.toThrow(ForbiddenException);
-    });
-  });
-
-  describe('getMessages', () => {
-    async function seedMessages(
-      roomId: string,
-      senderId: string,
-      count: number,
-      startMs = Date.now(),
-    ) {
-      const messages = [];
-      for (let i = 0; i < count; i++) {
-        const message = await prisma.message.create({
-          data: {
-            roomId,
-            senderId,
-            content: `message-${i}`,
-            createdAt: new Date(startMs + i * 1000), // strictly increasing
-          },
-        });
-        messages.push(message);
-      }
-      return messages;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      });
-
-      const page2 = await roomsService.getMessages(user.id, room.id, page1.nextCursor!, 2);
-      expect(page2.items.map((m) => m.content)).toEqual(['message-0', 'message-1']);
-    });
-  });
-
-  describe('assertMember', () => {
-    it('resolves when the user is a member', async () => {
-      const user = await createUser('member@example.com');
-=======
-      });
-
-      const page2 = await roomsService.getMessages(user.id, room.id, page1.nextCursor!, 2);
-      expect(page2.items.map((m) => m.content)).toEqual(['message-0', 'message-1']);
-    });
-
-    describe('first-page cache', () => {
-      let redisClient: Redis;
-      let findMany: jest.SpyInstance;
-
-      async function cacheKeys(): Promise<string[]> {
-        return redisClient.keys('chat:msgs:*');
-      }
-
-      beforeEach(async () => {
-        redisClient = injectedRedis;
-        await cleanRedis(redisClient);
-        findMany = jest.spyOn(prisma.message, 'findMany');
-      });
-
-      afterEach(() => {
-        findMany.mockRestore();
-      });
-
-      it('serves a repeat call from the cache with an identical body and no second query', async () => {
-        const user = await createUser('cachehit@example.com');
-        const room = await roomsService.createRoom(user.id, { name: 'Cached' });
-        await seedMessages(room.id, user.id, 3);
-
-        const first = await roomsService.getMessages(user.id, room.id);
-        const second = await roomsService.getMessages(user.id, room.id);
-
-        expect(second).toEqual(first);
-        expect(JSON.stringify(second)).toBe(JSON.stringify(first));
-        expect(findMany).toHaveBeenCalledTimes(1);
-      });
-
-      it('shows a newly sent message at the end of the page (invalidation)', async () => {
-        const user = await createUser('cacheinv@example.com');
-        const room = await roomsService.createRoom(user.id, { name: 'Inv' });
-        await seedMessages(room.id, user.id, 2, Date.now() - 60_000);
-        await roomsService.getMessages(user.id, room.id); // warm
-
-        const sent = await roomsService.sendMessage(user.id, room.id, { content: 'fresh' });
-        const page = await roomsService.getMessages(user.id, room.id);
-
-        expect(page.items[page.items.length - 1].id).toBe(sent.id);
-      });
-
-      it('still rejects a non-member when the cache is warm', async () => {
-        const owner = await createUser('cacheowner@example.com');
-        const outsider = await createUser('cacheoutsider@example.com');
-        const room = await roomsService.createRoom(owner.id, { name: 'Warm' });
-        await roomsService.getMessages(owner.id, room.id);
-
-        await expect(roomsService.getMessages(outsider.id, room.id)).rejects.toThrow(
-          ForbiddenException,
-        );
-      });
-
-      it('does not cache when a cursor is given or the limit exceeds 50', async () => {
-        const user = await createUser('cachebypass@example.com');
-        const room = await roomsService.createRoom(user.id, { name: 'Bypass' });
-        await seedMessages(room.id, user.id, 3);
-
-        await roomsService.getMessages(user.id, room.id, '2999-01-01T00:00:00.000Z|zzz', 2);
-        await roomsService.getMessages(user.id, room.id, undefined, 51);
-
-        expect(await cacheKeys()).toEqual([]);
-      });
-
-      it('shares one entry between the default limit and an explicit limit of 20', async () => {
-        const user = await createUser('cachelimit@example.com');
-        const room = await roomsService.createRoom(user.id, { name: 'Limit' });
-        await seedMessages(room.id, user.id, 2);
-
-        await roomsService.getMessages(user.id, room.id);
-        await roomsService.getMessages(user.id, room.id, undefined, 20);
-
-        expect(findMany).toHaveBeenCalledTimes(1);
-        const dataKeys = (await cacheKeys()).filter((k) => !k.includes(':ver:'));
-        expect(dataKeys).toEqual([`chat:msgs:${room.id}:v0:first:20`]);
-      });
-
-      it('keeps getMessages and sendMessage working when Redis commands fail', async () => {
-        const user = await createUser('cachefail@example.com');
-        const room = await roomsService.createRoom(user.id, { name: 'Down' });
-        await seedMessages(room.id, user.id, 2, Date.now() - 60_000);
-        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
-
-        const reject = () => Promise.reject(new Error('redis down'));
-        const spies = (['get', 'incr', 'set', 'expire'] as const).map((cmd) =>
-          jest.spyOn(redisClient, cmd).mockImplementation(reject as never),
-        );
-        try {
-          const before = await roomsService.getMessages(user.id, room.id);
-          expect(before.items).toHaveLength(2);
-
-          const sent = await roomsService.sendMessage(user.id, room.id, { content: 'still ok' });
-          const after = await roomsService.getMessages(user.id, room.id);
-          expect(after.items[after.items.length - 1].id).toBe(sent.id);
-        } finally {
-          spies.forEach((s) => s.mockRestore());
-          warn.mockRestore();
-        }
-      });
-    });
-  });
-
-  describe('assertMember', () => {
-    it('resolves when the user is a member', async () => {
-      const user = await createUser('member@example.com');
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [MessagingModule],
-      providers: [
-        RoomsService,
-        PrismaService,
-        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
-      ],
-    }).compile();
-
-=======
-  beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [MessagingModule],
-      providers: [
-        RoomsService,
-        MessagePageCache,
-        PrismaService,
-        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
-      ],
-    }).compile();
-
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.spec.ts
+@@
+ import { randomUUID } from 'crypto';
+ import { Test, TestingModule } from '@nestjs/testing';
++import { ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
+-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+ import Redis from 'ioredis';
+ import { RoomsService } from './rooms.service';
+ import { PrismaService } from '../prisma/prisma.service';
+ import { REDIS } from '../redis/redis.constants';
+ import { cleanDatabase } from '../../test/db-cleanup';
+ import { MessagingModule } from '../messaging/messaging.module';
+ import { EventPublisher } from '../messaging/event.publisher';
+ import { listenForEvents, resetExchange, EventListener } from '../../test/amqp';
+ import { waitFor } from '../../test/helpers';
++import { cleanRedis } from '../../test/redis-cleanup';
++import { MessagePageCache } from './message-page-cache';
+ 
+ /** Drops the publisher's channel so it behaves as if the broker were down; returns an undo. */
+ function simulateBrokerDown(publisher: EventPublisher): () => void {
+   const holder = publisher as unknown as { channel: unknown };
+   const saved = holder.channel;
+@@
+   beforeAll(async () => {
+     moduleRef = await Test.createTestingModule({
+       imports: [MessagingModule],
+       providers: [
+         RoomsService,
++        MessagePageCache,
+         PrismaService,
+         { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
+       ],
+     }).compile();
+     await moduleRef.init();
+@@
+       ).rejects.toThrow(ForbiddenException);
+     });
+   });
+ 
+   describe('getMessages', () => {
++    async function seedMessages(
++      roomId: string,
++      senderId: string,
++      count: number,
++      startMs = Date.now(),
++    ) {
+-    async function seedMessages(roomId: string, senderId: string, count: number) {
+       const messages = [];
+       for (let i = 0; i < count; i++) {
+         const message = await prisma.message.create({
+           data: {
+             roomId,
+             senderId,
+             content: `message-${i}`,
++            createdAt: new Date(startMs + i * 1000), // strictly increasing
+-            createdAt: new Date(Date.now() + i * 1000), // strictly increasing
+           },
+         });
+         messages.push(message);
+       }
+       return messages;
+@@
+       });
+ 
+       const page2 = await roomsService.getMessages(user.id, room.id, page1.nextCursor!, 2);
+       expect(page2.items.map((m) => m.content)).toEqual(['message-0', 'message-1']);
+     });
++
++    describe('first-page cache', () => {
++      let redisClient: Redis;
++      let findMany: jest.SpyInstance;
++
++      async function cacheKeys(): Promise<string[]> {
++        return redisClient.keys('chat:msgs:*');
++      }
++
++      beforeEach(async () => {
++        redisClient = injectedRedis;
++        await cleanRedis(redisClient);
++        findMany = jest.spyOn(prisma.message, 'findMany');
++      });
++
++      afterEach(() => {
++        findMany.mockRestore();
++      });
++
++      it('serves a repeat call from the cache with an identical body and no second query', async () => {
++        const user = await createUser('cachehit@example.com');
++        const room = await roomsService.createRoom(user.id, { name: 'Cached' });
++        await seedMessages(room.id, user.id, 3);
++
++        const first = await roomsService.getMessages(user.id, room.id);
++        const second = await roomsService.getMessages(user.id, room.id);
++
++        expect(second).toEqual(first);
++        expect(JSON.stringify(second)).toBe(JSON.stringify(first));
++        expect(findMany).toHaveBeenCalledTimes(1);
++      });
++
++      it('shows a newly sent message at the end of the page (invalidation)', async () => {
++        const user = await createUser('cacheinv@example.com');
++        const room = await roomsService.createRoom(user.id, { name: 'Inv' });
++        await seedMessages(room.id, user.id, 2, Date.now() - 60_000);
++        await roomsService.getMessages(user.id, room.id); // warm
++
++        const sent = await roomsService.sendMessage(user.id, room.id, { content: 'fresh' });
++        const page = await roomsService.getMessages(user.id, room.id);
++
++        expect(page.items[page.items.length - 1].id).toBe(sent.id);
++      });
++
++      it('still rejects a non-member when the cache is warm', async () => {
++        const owner = await createUser('cacheowner@example.com');
++        const outsider = await createUser('cacheoutsider@example.com');
++        const room = await roomsService.createRoom(owner.id, { name: 'Warm' });
++        await roomsService.getMessages(owner.id, room.id);
++
++        await expect(roomsService.getMessages(outsider.id, room.id)).rejects.toThrow(
++          ForbiddenException,
++        );
++      });
++
++      it('does not cache when a cursor is given or the limit exceeds 50', async () => {
++        const user = await createUser('cachebypass@example.com');
++        const room = await roomsService.createRoom(user.id, { name: 'Bypass' });
++        await seedMessages(room.id, user.id, 3);
++
++        await roomsService.getMessages(user.id, room.id, '2999-01-01T00:00:00.000Z|zzz', 2);
++        await roomsService.getMessages(user.id, room.id, undefined, 51);
++
++        expect(await cacheKeys()).toEqual([]);
++      });
++
++      it('shares one entry between the default limit and an explicit limit of 20', async () => {
++        const user = await createUser('cachelimit@example.com');
++        const room = await roomsService.createRoom(user.id, { name: 'Limit' });
++        await seedMessages(room.id, user.id, 2);
++
++        await roomsService.getMessages(user.id, room.id);
++        await roomsService.getMessages(user.id, room.id, undefined, 20);
++
++        expect(findMany).toHaveBeenCalledTimes(1);
++        const dataKeys = (await cacheKeys()).filter((k) => !k.includes(':ver:'));
++        expect(dataKeys).toEqual([`chat:msgs:${room.id}:v0:first:20`]);
++      });
++
++      it('keeps getMessages and sendMessage working when Redis commands fail', async () => {
++        const user = await createUser('cachefail@example.com');
++        const room = await roomsService.createRoom(user.id, { name: 'Down' });
++        await seedMessages(room.id, user.id, 2, Date.now() - 60_000);
++        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
++
++        const reject = () => Promise.reject(new Error('redis down'));
++        const spies = (['get', 'incr', 'set', 'expire'] as const).map((cmd) =>
++          jest.spyOn(redisClient, cmd).mockImplementation(reject as never),
++        );
++        try {
++          const before = await roomsService.getMessages(user.id, room.id);
++          expect(before.items).toHaveLength(2);
++
++          const sent = await roomsService.sendMessage(user.id, room.id, { content: 'still ok' });
++          const after = await roomsService.getMessages(user.id, room.id);
++          expect(after.items[after.items.length - 1].id).toBe(sent.id);
++        } finally {
++          spies.forEach((s) => s.mockRestore());
++          warn.mockRestore();
++        }
++      });
++    });
+   });
+ 
+   describe('assertMember', () => {
+     it('resolves when the user is a member', async () => {
+       const user = await createUser('member@example.com');
+@@
+   beforeAll(async () => {
+     const moduleRef = await Test.createTestingModule({
+       imports: [MessagingModule],
+       providers: [
+         RoomsService,
++        MessagePageCache,
+         PrismaService,
+         { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
+       ],
+     }).compile();
+ 
 ```
 
 ```bash run expect=fail match="Cannot find module './message-page-cache'"
@@ -5047,203 +4481,103 @@ export class MessagePageCache {
 
 **Sửa file** `src/rooms/rooms.service.ts`:
 
-```edit file=src/rooms/rooms.service.ts
-<<<<<<< SEARCH
-import { CreateRoomDto } from './dto/create-room.dto';
-import { SendMessageDto } from './dto/send-message.dto';
-import { EventPublisher } from '../messaging/event.publisher';
-import { buildMessageCreatedEvent, buildMessageReadEvent } from '../messaging/events';
-
-@Injectable()
-=======
-import { CreateRoomDto } from './dto/create-room.dto';
-import { SendMessageDto } from './dto/send-message.dto';
-import { EventPublisher } from '../messaging/event.publisher';
-import { MessagePageCache } from './message-page-cache';
-import { buildMessageCreatedEvent, buildMessageReadEvent } from '../messaging/events';
-
-@Injectable()
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    private readonly prisma: PrismaService,
-    @Inject(REDIS) private readonly redis: Redis,
-    private readonly events: EventPublisher,
-  ) {}
-
-  async createRoom(userId: string, dto: CreateRoomDto): Promise<Room> {
-=======
-    private readonly prisma: PrismaService,
-    @Inject(REDIS) private readonly redis: Redis,
-    private readonly events: EventPublisher,
-    private readonly pageCache: MessagePageCache,
-  ) {}
-
-  async createRoom(userId: string, dto: CreateRoomDto): Promise<Room> {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    const message = await this.prisma.message.create({
-      data: { roomId, senderId: userId, content: dto.content },
-    });
-    await this.redis.publish('chat:message:new', JSON.stringify({ roomId, message }));
-    await this.announceMessageCreated(message, correlationId);
-    return message;
-=======
-    const message = await this.prisma.message.create({
-      data: { roomId, senderId: userId, content: dto.content },
-    });
-    await this.pageCache.invalidate(roomId);
-    await this.redis.publish('chat:message:new', JSON.stringify({ roomId, message }));
-    await this.announceMessageCreated(message, correlationId);
-    return message;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  ): Promise<{ items: Message[]; nextCursor: string | null }> {
-    await this.assertMember(userId, roomId);
-
-    const where: {
-      roomId: string;
-      OR?: Array<{ createdAt: { lt: Date } } | { createdAt: Date; id: { lt: string } }>;
-=======
-  ): Promise<{ items: Message[]; nextCursor: string | null }> {
-    await this.assertMember(userId, roomId);
-
-    const cacheable = !cursor && Number.isInteger(limit) && limit >= 1 && limit <= 50;
-    if (!cacheable) {
-      return this.queryMessages(roomId, cursor, limit);
-    }
-
-    const cached = await this.pageCache.lookup(roomId, limit);
-    if ('hit' in cached) {
-      return cached.hit;
-    }
-    const page = await this.queryMessages(roomId, cursor, limit);
-    // Round-trip through JSON so a hit and a miss return identical bodies (dates as strings).
-    const plain = JSON.parse(JSON.stringify(page)) as typeof page;
-    await this.pageCache.store(cached.miss, plain);
-    return plain;
-  }
-
-  private async queryMessages(
-    roomId: string,
-    cursor: string | undefined,
-    limit: number,
-  ): Promise<{ items: Message[]; nextCursor: string | null }> {
-    const where: {
-      roomId: string;
-      OR?: Array<{ createdAt: { lt: Date } } | { createdAt: Date; id: { lt: string } }>;
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.ts
+@@
+ import { SendMessageDto } from './dto/send-message.dto';
+ import { EventPublisher } from '../messaging/event.publisher';
++import { MessagePageCache } from './message-page-cache';
+ import { buildMessageCreatedEvent, buildMessageReadEvent } from '../messaging/events';
+ 
+@@
+     @Inject(REDIS) private readonly redis: Redis,
+     private readonly events: EventPublisher,
++    private readonly pageCache: MessagePageCache,
+   ) {}
+ 
+@@
+       data: { roomId, senderId: userId, content: dto.content },
+     });
++    await this.pageCache.invalidate(roomId);
+     await this.redis.publish('chat:message:new', JSON.stringify({ roomId, message }));
+     await this.announceMessageCreated(message, correlationId);
+@@
+     await this.assertMember(userId, roomId);
+ 
++    const cacheable = !cursor && Number.isInteger(limit) && limit >= 1 && limit <= 50;
++    if (!cacheable) {
++      return this.queryMessages(roomId, cursor, limit);
++    }
++
++    const cached = await this.pageCache.lookup(roomId, limit);
++    if ('hit' in cached) {
++      return cached.hit;
++    }
++    const page = await this.queryMessages(roomId, cursor, limit);
++    // Round-trip through JSON so a hit and a miss return identical bodies (dates as strings).
++    const plain = JSON.parse(JSON.stringify(page)) as typeof page;
++    await this.pageCache.store(cached.miss, plain);
++    return plain;
++  }
++
++  private async queryMessages(
++    roomId: string,
++    cursor: string | undefined,
++    limit: number,
++  ): Promise<{ items: Message[]; nextCursor: string | null }> {
+     const where: {
+       roomId: string;
 ```
 
 Đăng ký provider (`RoomsModule`) và khai báo thêm `MessagePageCache` ở hai spec dựng module thủ công — chúng tạo `RoomsService` nên cần đủ dependency:
 
 **Sửa file** `src/rooms/rooms.module.ts`:
 
-```edit file=src/rooms/rooms.module.ts
-<<<<<<< SEARCH
-import { AuthModule } from '../auth/auth.module';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { JwtOrInternalAuthGuard } from '../auth/jwt-or-internal-auth.guard';
-import { RoomsService } from './rooms.service';
-import { RoomsController } from './rooms.controller';
-import { InternalController } from './internal.controller';
-=======
-import { AuthModule } from '../auth/auth.module';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { JwtOrInternalAuthGuard } from '../auth/jwt-or-internal-auth.guard';
-import { MessagePageCache } from './message-page-cache';
-import { RoomsService } from './rooms.service';
-import { RoomsController } from './rooms.controller';
-import { InternalController } from './internal.controller';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-@Module({
-  imports: [PassportModule, AuthModule],
-  controllers: [RoomsController, InternalController],
-  providers: [RoomsService, JwtAuthGuard, JwtOrInternalAuthGuard],
-  exports: [RoomsService],
-})
-export class RoomsModule {}
-=======
-@Module({
-  imports: [PassportModule, AuthModule],
-  controllers: [RoomsController, InternalController],
-  providers: [RoomsService, MessagePageCache, JwtAuthGuard, JwtOrInternalAuthGuard],
-  exports: [RoomsService],
-})
-export class RoomsModule {}
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.module.ts
+@@
+ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+ import { JwtOrInternalAuthGuard } from '../auth/jwt-or-internal-auth.guard';
++import { MessagePageCache } from './message-page-cache';
+ import { RoomsService } from './rooms.service';
+ import { RoomsController } from './rooms.controller';
+@@
+   imports: [PassportModule, AuthModule],
+   controllers: [RoomsController, InternalController],
++  providers: [RoomsService, MessagePageCache, JwtAuthGuard, JwtOrInternalAuthGuard],
+-  providers: [RoomsService, JwtAuthGuard, JwtOrInternalAuthGuard],
+   exports: [RoomsService],
+ })
 ```
 **Sửa file** `src/rooms/internal.controller.spec.ts`:
 
-```edit file=src/rooms/internal.controller.spec.ts
-<<<<<<< SEARCH
-import { INestApplication } from '@nestjs/common';
-import { AddressInfo } from 'net';
-import Redis from 'ioredis';
-import { RoomsService } from './rooms.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { InternalController } from './internal.controller';
-=======
-import { INestApplication } from '@nestjs/common';
-import { AddressInfo } from 'net';
-import Redis from 'ioredis';
-import { MessagePageCache } from './message-page-cache';
-import { RoomsService } from './rooms.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { InternalController } from './internal.controller';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      controllers: [InternalController],
-      providers: [
-        RoomsService,
-        PrismaService,
-        InternalAuthGuard,
-        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
-=======
-      controllers: [InternalController],
-      providers: [
-        RoomsService,
-        MessagePageCache,
-        PrismaService,
-        InternalAuthGuard,
-        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
->>>>>>> REPLACE
+```diff file=src/rooms/internal.controller.spec.ts
+@@
+ import { AddressInfo } from 'net';
+ import Redis from 'ioredis';
++import { MessagePageCache } from './message-page-cache';
+ import { RoomsService } from './rooms.service';
+ import { PrismaService } from '../prisma/prisma.service';
+@@
+       providers: [
+         RoomsService,
++        MessagePageCache,
+         PrismaService,
+         InternalAuthGuard,
 ```
 **Sửa file** `src/realtime/presence.controller.spec.ts`:
 
-```edit file=src/realtime/presence.controller.spec.ts
-<<<<<<< SEARCH
-import { PresenceController } from './presence.controller';
-import { PresenceService } from './presence.service';
-import { MessagingModule } from '../messaging/messaging.module';
-import { RoomsService } from '../rooms/rooms.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-=======
-import { PresenceController } from './presence.controller';
-import { PresenceService } from './presence.service';
-import { MessagingModule } from '../messaging/messaging.module';
-import { MessagePageCache } from '../rooms/message-page-cache';
-import { RoomsService } from '../rooms/rooms.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      controllers: [PresenceController],
-      providers: [
-        RoomsService,
-        PrismaService,
-        PresenceService,
-        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
-=======
-      controllers: [PresenceController],
-      providers: [
-        RoomsService,
-        MessagePageCache,
-        PrismaService,
-        PresenceService,
-        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
->>>>>>> REPLACE
+```diff file=src/realtime/presence.controller.spec.ts
+@@
+ import { PresenceService } from './presence.service';
+ import { MessagingModule } from '../messaging/messaging.module';
++import { MessagePageCache } from '../rooms/message-page-cache';
+ import { RoomsService } from '../rooms/rooms.service';
+ import { PrismaService } from '../prisma/prisma.service';
+@@
+       providers: [
+         RoomsService,
++        MessagePageCache,
+         PrismaService,
+         PresenceService,
 ```
 
 ```bash run timeout=900 match="Tests:\s+\d+ passed"
@@ -5303,198 +4637,152 @@ Ba nhóm test mới:
 
 **Sửa file** `src/rooms/message-page-cache.spec.ts`:
 
-```edit file=src/rooms/message-page-cache.spec.ts
-<<<<<<< SEARCH
-import { randomUUID } from 'crypto';
-import Redis from 'ioredis';
-import { cleanRedis } from '../../test/redis-cleanup';
-import { MessagePage, MessagePageCache } from './message-page-cache';
-
-function pageOf(content: string): MessagePage {
-  return {
-=======
-import { randomUUID } from 'crypto';
-import { Logger } from '@nestjs/common';
-import Redis from 'ioredis';
-import { cleanRedis } from '../../test/redis-cleanup';
-import { CACHE_REDIS_TIMEOUT_MS, MessagePage, MessagePageCache } from './message-page-cache';
-
-function pageOf(content: string): MessagePage {
-  return {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      await expect(broken.invalidate('room')).resolves.toBeUndefined();
-    });
-  });
-});
-=======
-      await expect(broken.invalidate('room')).resolves.toBeUndefined();
-    });
-  });
-
-  describe('single failing command (real Redis)', () => {
-    let warn: jest.SpyInstance;
-    beforeEach(() => {
-      warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
-    });
-    afterEach(() => {
-      jest.restoreAllMocks();
-    });
-
-    it('get failing: lookup returns a miss and store is a no-op', async () => {
-      const roomId = randomUUID();
-      jest.spyOn(redis, 'get').mockRejectedValue(new Error('boom'));
-      const result = await cache.lookup(roomId, 20);
-      if (!('miss' in result)) throw new Error('expected miss');
-      await cache.store(result.miss, pageOf('x'));
-      jest.restoreAllMocks();
-      expect(await redis.keys(`chat:msgs:${roomId}:*`)).toEqual([]);
-      expect(warn).toHaveBeenCalled();
-    });
-
-    it('set failing: store does not throw and the next lookup misses', async () => {
-      const roomId = randomUUID();
-      const first = await cache.lookup(roomId, 20);
-      if (!('miss' in first)) throw new Error('expected miss');
-      jest.spyOn(redis, 'set').mockRejectedValue(new Error('boom'));
-      await expect(cache.store(first.miss, pageOf('x'))).resolves.toBeUndefined();
-      jest.restoreAllMocks();
-      expect(await cache.lookup(roomId, 20)).toHaveProperty('miss');
-    });
-
-    it('incr failing: invalidate does not throw and the version is unchanged', async () => {
-      const roomId = randomUUID();
-      jest.spyOn(redis, 'incr').mockRejectedValue(new Error('boom'));
-      await expect(cache.invalidate(roomId)).resolves.toBeUndefined();
-      jest.restoreAllMocks();
-      expect(await redis.get(`chat:msgs:ver:${roomId}`)).toBeNull();
-    });
-
-    it('expire failing: invalidate does not throw and the version WAS bumped', async () => {
-      const roomId = randomUUID();
-      const reader = await cache.lookup(roomId, 20);
-      if (!('miss' in reader)) throw new Error('expected miss');
-      jest.spyOn(redis, 'expire').mockRejectedValue(new Error('boom'));
-      await expect(cache.invalidate(roomId)).resolves.toBeUndefined();
-      jest.restoreAllMocks();
-      expect(await redis.get(`chat:msgs:ver:${roomId}`)).toBe('1');
-      await cache.store(reader.miss, pageOf('stale'));
-      expect(await cache.lookup(roomId, 20)).toHaveProperty('miss');
-    });
-  });
-
-  describe('hung Redis', () => {
-    beforeEach(() => {
-      jest.spyOn(Logger.prototype, 'warn').mockImplementation();
-    });
-    afterEach(() => {
-      jest.restoreAllMocks();
-    });
-    const never = () => new Promise<never>(() => undefined);
-
-    it('exports a 250 ms timeout', () => {
-      expect(CACHE_REDIS_TIMEOUT_MS).toBe(250);
-    });
-
-    it('lookup resolves to a miss quickly when get never resolves', async () => {
-      const hung = new MessagePageCache({ get: never } as unknown as Redis);
-      const started = Date.now();
-      const result = await hung.lookup('room', 20);
-      expect(Date.now() - started).toBeLessThan(1000);
-      expect(result).toHaveProperty('miss');
-    });
-
-    it('invalidate resolves quickly when incr never resolves', async () => {
-      const hung = new MessagePageCache({ incr: never, expire: never } as unknown as Redis);
-      const started = Date.now();
-      await expect(hung.invalidate('room')).resolves.toBeUndefined();
-      expect(Date.now() - started).toBeLessThan(1000);
-    });
-  });
-});
->>>>>>> REPLACE
+```diff file=src/rooms/message-page-cache.spec.ts
+@@
+ import { randomUUID } from 'crypto';
++import { Logger } from '@nestjs/common';
+ import Redis from 'ioredis';
+ import { cleanRedis } from '../../test/redis-cleanup';
++import { CACHE_REDIS_TIMEOUT_MS, MessagePage, MessagePageCache } from './message-page-cache';
+-import { MessagePage, MessagePageCache } from './message-page-cache';
+ 
+ function pageOf(content: string): MessagePage {
+@@
+     });
+   });
++
++  describe('single failing command (real Redis)', () => {
++    let warn: jest.SpyInstance;
++    beforeEach(() => {
++      warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
++    });
++    afterEach(() => {
++      jest.restoreAllMocks();
++    });
++
++    it('get failing: lookup returns a miss and store is a no-op', async () => {
++      const roomId = randomUUID();
++      jest.spyOn(redis, 'get').mockRejectedValue(new Error('boom'));
++      const result = await cache.lookup(roomId, 20);
++      if (!('miss' in result)) throw new Error('expected miss');
++      await cache.store(result.miss, pageOf('x'));
++      jest.restoreAllMocks();
++      expect(await redis.keys(`chat:msgs:${roomId}:*`)).toEqual([]);
++      expect(warn).toHaveBeenCalled();
++    });
++
++    it('set failing: store does not throw and the next lookup misses', async () => {
++      const roomId = randomUUID();
++      const first = await cache.lookup(roomId, 20);
++      if (!('miss' in first)) throw new Error('expected miss');
++      jest.spyOn(redis, 'set').mockRejectedValue(new Error('boom'));
++      await expect(cache.store(first.miss, pageOf('x'))).resolves.toBeUndefined();
++      jest.restoreAllMocks();
++      expect(await cache.lookup(roomId, 20)).toHaveProperty('miss');
++    });
++
++    it('incr failing: invalidate does not throw and the version is unchanged', async () => {
++      const roomId = randomUUID();
++      jest.spyOn(redis, 'incr').mockRejectedValue(new Error('boom'));
++      await expect(cache.invalidate(roomId)).resolves.toBeUndefined();
++      jest.restoreAllMocks();
++      expect(await redis.get(`chat:msgs:ver:${roomId}`)).toBeNull();
++    });
++
++    it('expire failing: invalidate does not throw and the version WAS bumped', async () => {
++      const roomId = randomUUID();
++      const reader = await cache.lookup(roomId, 20);
++      if (!('miss' in reader)) throw new Error('expected miss');
++      jest.spyOn(redis, 'expire').mockRejectedValue(new Error('boom'));
++      await expect(cache.invalidate(roomId)).resolves.toBeUndefined();
++      jest.restoreAllMocks();
++      expect(await redis.get(`chat:msgs:ver:${roomId}`)).toBe('1');
++      await cache.store(reader.miss, pageOf('stale'));
++      expect(await cache.lookup(roomId, 20)).toHaveProperty('miss');
++    });
++  });
++
++  describe('hung Redis', () => {
++    beforeEach(() => {
++      jest.spyOn(Logger.prototype, 'warn').mockImplementation();
++    });
++    afterEach(() => {
++      jest.restoreAllMocks();
++    });
++    const never = () => new Promise<never>(() => undefined);
++
++    it('exports a 250 ms timeout', () => {
++      expect(CACHE_REDIS_TIMEOUT_MS).toBe(250);
++    });
++
++    it('lookup resolves to a miss quickly when get never resolves', async () => {
++      const hung = new MessagePageCache({ get: never } as unknown as Redis);
++      const started = Date.now();
++      const result = await hung.lookup('room', 20);
++      expect(Date.now() - started).toBeLessThan(1000);
++      expect(result).toHaveProperty('miss');
++    });
++
++    it('invalidate resolves quickly when incr never resolves', async () => {
++      const hung = new MessagePageCache({ incr: never, expire: never } as unknown as Redis);
++      const started = Date.now();
++      await expect(hung.invalidate('room')).resolves.toBeUndefined();
++      expect(Date.now() - started).toBeLessThan(1000);
++    });
++  });
+ });
 ```
 **Sửa file** `src/rooms/rooms.service.spec.ts`:
 
-```edit file=src/rooms/rooms.service.spec.ts
-<<<<<<< SEARCH
-        expect(dataKeys).toEqual([`chat:msgs:${room.id}:v0:first:20`]);
-      });
-
-      it('keeps getMessages and sendMessage working when Redis commands fail', async () => {
-        const user = await createUser('cachefail@example.com');
-        const room = await roomsService.createRoom(user.id, { name: 'Down' });
-=======
-        expect(dataKeys).toEqual([`chat:msgs:${room.id}:v0:first:20`]);
-      });
-
-      it('getMessages falls back to the DB page when only get fails', async () => {
-        const user = await createUser('getfail@example.com');
-        const room = await roomsService.createRoom(user.id, { name: 'GetFail' });
-        await seedMessages(room.id, user.id, 2, Date.now() - 60_000);
-        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
-        const spy = jest.spyOn(redisClient, 'get').mockRejectedValue(new Error('boom'));
-        try {
-          const page = await roomsService.getMessages(user.id, room.id);
-          expect(page.items.map((m) => m.content)).toEqual(['message-0', 'message-1']);
-        } finally {
-          spy.mockRestore();
-          warn.mockRestore();
-        }
-      });
-
-      it('sendMessage still succeeds when only incr fails', async () => {
-        const user = await createUser('incrfail@example.com');
-        const room = await roomsService.createRoom(user.id, { name: 'IncrFail' });
-        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
-        const spy = jest.spyOn(redisClient, 'incr').mockRejectedValue(new Error('boom'));
-        try {
-          const sent = await roomsService.sendMessage(user.id, room.id, { content: 'ok' });
-          expect(sent.content).toBe('ok');
-        } finally {
-          spy.mockRestore();
-          warn.mockRestore();
-        }
-      });
-
-      it('keeps getMessages and sendMessage working when Redis commands fail', async () => {
-        const user = await createUser('cachefail@example.com');
-        const room = await roomsService.createRoom(user.id, { name: 'Down' });
->>>>>>> REPLACE
-<<<<<<< SEARCH
-        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
-
-        const reject = () => Promise.reject(new Error('redis down'));
-        const spies = (['get', 'incr', 'set', 'expire'] as const).map((cmd) =>
-          jest.spyOn(redisClient, cmd).mockImplementation(reject as never),
-        );
-        try {
-=======
-        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
-
-        const reject = () => Promise.reject(new Error('redis down'));
-        const spies = (['get', 'incr', 'set', 'expire', 'publish'] as const).map((cmd) =>
-          jest.spyOn(redisClient, cmd).mockImplementation(reject as never),
-        );
-        try {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-          expect(before.items).toHaveLength(2);
-
-          const sent = await roomsService.sendMessage(user.id, room.id, { content: 'still ok' });
-          const after = await roomsService.getMessages(user.id, room.id);
-          expect(after.items[after.items.length - 1].id).toBe(sent.id);
-        } finally {
-=======
-          expect(before.items).toHaveLength(2);
-
-          const sent = await roomsService.sendMessage(user.id, room.id, { content: 'still ok' });
-          expect(sent.content).toBe('still ok');
-          expect(await prisma.message.findUnique({ where: { id: sent.id } })).not.toBeNull();
-          const after = await roomsService.getMessages(user.id, room.id);
-          expect(after.items[after.items.length - 1].id).toBe(sent.id);
-        } finally {
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.spec.ts
+@@
+       });
+ 
++      it('getMessages falls back to the DB page when only get fails', async () => {
++        const user = await createUser('getfail@example.com');
++        const room = await roomsService.createRoom(user.id, { name: 'GetFail' });
++        await seedMessages(room.id, user.id, 2, Date.now() - 60_000);
++        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
++        const spy = jest.spyOn(redisClient, 'get').mockRejectedValue(new Error('boom'));
++        try {
++          const page = await roomsService.getMessages(user.id, room.id);
++          expect(page.items.map((m) => m.content)).toEqual(['message-0', 'message-1']);
++        } finally {
++          spy.mockRestore();
++          warn.mockRestore();
++        }
++      });
++
++      it('sendMessage still succeeds when only incr fails', async () => {
++        const user = await createUser('incrfail@example.com');
++        const room = await roomsService.createRoom(user.id, { name: 'IncrFail' });
++        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
++        const spy = jest.spyOn(redisClient, 'incr').mockRejectedValue(new Error('boom'));
++        try {
++          const sent = await roomsService.sendMessage(user.id, room.id, { content: 'ok' });
++          expect(sent.content).toBe('ok');
++        } finally {
++          spy.mockRestore();
++          warn.mockRestore();
++        }
++      });
++
+       it('keeps getMessages and sendMessage working when Redis commands fail', async () => {
+         const user = await createUser('cachefail@example.com');
+@@
+ 
+         const reject = () => Promise.reject(new Error('redis down'));
++        const spies = (['get', 'incr', 'set', 'expire', 'publish'] as const).map((cmd) =>
+-        const spies = (['get', 'incr', 'set', 'expire'] as const).map((cmd) =>
+           jest.spyOn(redisClient, cmd).mockImplementation(reject as never),
+         );
+@@
+ 
+           const sent = await roomsService.sendMessage(user.id, room.id, { content: 'still ok' });
++          expect(sent.content).toBe('still ok');
++          expect(await prisma.message.findUnique({ where: { id: sent.id } })).not.toBeNull();
+           const after = await roomsService.getMessages(user.id, room.id);
+           expect(after.items[after.items.length - 1].id).toBe(sent.id);
 ```
 
 ```bash run expect=fail match="has no exported member 'CACHE_REDIS_TIMEOUT_MS'"
@@ -5522,143 +4810,86 @@ Ngoài ra `invalidate` có comment về chặn trên của sai lệch: nếu `IN
 
 **Sửa file** `src/rooms/message-page-cache.ts`:
 
-```edit file=src/rooms/message-page-cache.ts
-<<<<<<< SEARCH
-/** Opaque handle from a cache miss; carries the versioned key the page must be stored under. */
-export type CacheTicket = { readonly key: string | null };
-
-const PAGE_TTL_SECONDS = 60;
-const VERSION_TTL_SECONDS = 24 * 60 * 60;
-
-=======
-/** Opaque handle from a cache miss; carries the versioned key the page must be stored under. */
-export type CacheTicket = { readonly key: string | null };
-
-/** Upper bound on any single cache Redis call, so a dead or hung Redis never stalls requests. */
-export const CACHE_REDIS_TIMEOUT_MS = 250;
-
-const PAGE_TTL_SECONDS = 60;
-const VERSION_TTL_SECONDS = 24 * 60 * 60;
-
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-  constructor(@Inject(REDIS) private readonly redis: Redis) {}
-
-  private versionKey(roomId: string): string {
-    return `chat:msgs:ver:${roomId}`;
-  }
-
-  async lookup(roomId: string, limit: number): Promise<{ hit: MessagePage } | { miss: CacheTicket }> {
-    try {
-      const version = (await this.redis.get(this.versionKey(roomId))) ?? '0';
-      const key = `chat:msgs:${roomId}:v${version}:first:${limit}`;
-      const raw = await this.redis.get(key);
-      if (raw !== null) {
-        return { hit: JSON.parse(raw) as MessagePage };
-      }
-=======
-
-  constructor(@Inject(REDIS) private readonly redis: Redis) {}
-
-  private async withTimeout<T>(call: Promise<T>): Promise<T> {
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error(`redis call timed out after ${CACHE_REDIS_TIMEOUT_MS}ms`)),
-        CACHE_REDIS_TIMEOUT_MS,
-      );
-    });
-    try {
-      return await Promise.race([call, timeout]);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  private versionKey(roomId: string): string {
-    return `chat:msgs:ver:${roomId}`;
-  }
-
-  async lookup(roomId: string, limit: number): Promise<{ hit: MessagePage } | { miss: CacheTicket }> {
-    try {
-      const version = (await this.withTimeout(this.redis.get(this.versionKey(roomId)))) ?? '0';
-      const key = `chat:msgs:${roomId}:v${version}:first:${limit}`;
-      const raw = await this.withTimeout(this.redis.get(key));
-      if (raw !== null) {
-        return { hit: JSON.parse(raw) as MessagePage };
-      }
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  async store(ticket: CacheTicket, page: MessagePage): Promise<void> {
-    if (ticket.key === null) return;
-    try {
-      await this.redis.set(ticket.key, JSON.stringify(page), 'EX', PAGE_TTL_SECONDS);
-    } catch (err) {
-      this.logger.warn(`cache store failed for ${ticket.key}: ${(err as Error).message}`);
-    }
-  }
-
-  async invalidate(roomId: string): Promise<void> {
-    const key = this.versionKey(roomId);
-    try {
-      await this.redis.incr(key);
-      // Data keys live 60s, so a version key that expires and restarts at 0 cannot resurrect one.
-      await this.redis.expire(key, VERSION_TTL_SECONDS);
-    } catch (err) {
-      this.logger.warn(`cache invalidate failed for room ${roomId}: ${(err as Error).message}`);
-    }
-=======
-  async store(ticket: CacheTicket, page: MessagePage): Promise<void> {
-    if (ticket.key === null) return;
-    try {
-      await this.withTimeout(
-        this.redis.set(ticket.key, JSON.stringify(page), 'EX', PAGE_TTL_SECONDS),
-      );
-    } catch (err) {
-      this.logger.warn(`cache store failed for ${ticket.key}: ${(err as Error).message}`);
-    }
-  }
-
-  /**
-   * If INCR fails (or times out) the page may be stale for up to the 60 s data-key TTL, which is
-   * the upper bound of staleness; the failure is logged and deliberately not retried.
-   */
-  async invalidate(roomId: string): Promise<void> {
-    const key = this.versionKey(roomId);
-    try {
-      await this.withTimeout(this.redis.incr(key));
-      // Data keys live 60s, so a version key that expires and restarts at 0 cannot resurrect one.
-      await this.withTimeout(this.redis.expire(key, VERSION_TTL_SECONDS));
-    } catch (err) {
-      this.logger.warn(`cache invalidate failed for room ${roomId}: ${(err as Error).message}`);
-    }
->>>>>>> REPLACE
+```diff file=src/rooms/message-page-cache.ts
+@@
+ export type CacheTicket = { readonly key: string | null };
+ 
++/** Upper bound on any single cache Redis call, so a dead or hung Redis never stalls requests. */
++export const CACHE_REDIS_TIMEOUT_MS = 250;
++
+ const PAGE_TTL_SECONDS = 60;
+ const VERSION_TTL_SECONDS = 24 * 60 * 60;
+@@
+   constructor(@Inject(REDIS) private readonly redis: Redis) {}
+ 
++  private async withTimeout<T>(call: Promise<T>): Promise<T> {
++    let timer: NodeJS.Timeout | undefined;
++    const timeout = new Promise<never>((_, reject) => {
++      timer = setTimeout(
++        () => reject(new Error(`redis call timed out after ${CACHE_REDIS_TIMEOUT_MS}ms`)),
++        CACHE_REDIS_TIMEOUT_MS,
++      );
++    });
++    try {
++      return await Promise.race([call, timeout]);
++    } finally {
++      clearTimeout(timer);
++    }
++  }
++
+   private versionKey(roomId: string): string {
+     return `chat:msgs:ver:${roomId}`;
+@@
+   async lookup(roomId: string, limit: number): Promise<{ hit: MessagePage } | { miss: CacheTicket }> {
+     try {
++      const version = (await this.withTimeout(this.redis.get(this.versionKey(roomId)))) ?? '0';
+-      const version = (await this.redis.get(this.versionKey(roomId))) ?? '0';
+       const key = `chat:msgs:${roomId}:v${version}:first:${limit}`;
++      const raw = await this.withTimeout(this.redis.get(key));
+-      const raw = await this.redis.get(key);
+       if (raw !== null) {
+         return { hit: JSON.parse(raw) as MessagePage };
+@@
+     if (ticket.key === null) return;
+     try {
++      await this.withTimeout(
++        this.redis.set(ticket.key, JSON.stringify(page), 'EX', PAGE_TTL_SECONDS),
++      );
+-      await this.redis.set(ticket.key, JSON.stringify(page), 'EX', PAGE_TTL_SECONDS);
+     } catch (err) {
+       this.logger.warn(`cache store failed for ${ticket.key}: ${(err as Error).message}`);
+@@
+   }
+ 
++  /**
++   * If INCR fails (or times out) the page may be stale for up to the 60 s data-key TTL, which is
++   * the upper bound of staleness; the failure is logged and deliberately not retried.
++   */
+   async invalidate(roomId: string): Promise<void> {
+     const key = this.versionKey(roomId);
+     try {
++      await this.withTimeout(this.redis.incr(key));
+-      await this.redis.incr(key);
+       // Data keys live 60s, so a version key that expires and restarts at 0 cannot resurrect one.
++      await this.withTimeout(this.redis.expire(key, VERSION_TTL_SECONDS));
+-      await this.redis.expire(key, VERSION_TTL_SECONDS);
+     } catch (err) {
+       this.logger.warn(`cache invalidate failed for room ${roomId}: ${(err as Error).message}`);
 ```
 **Sửa file** `src/rooms/rooms.service.ts`:
 
-```edit file=src/rooms/rooms.service.ts
-<<<<<<< SEARCH
-      data: { roomId, senderId: userId, content: dto.content },
-    });
-    await this.pageCache.invalidate(roomId);
-    await this.redis.publish('chat:message:new', JSON.stringify({ roomId, message }));
-    await this.announceMessageCreated(message, correlationId);
-    return message;
-  }
-=======
-      data: { roomId, senderId: userId, content: dto.content },
-    });
-    await this.pageCache.invalidate(roomId);
-    try {
-      await this.redis.publish('chat:message:new', JSON.stringify({ roomId, message }));
-    } catch (err) {
-      this.logger.warn(`could not publish chat:message:new for room ${roomId}: ${(err as Error).message}`);
-    }
-    await this.announceMessageCreated(message, correlationId);
-    return message;
-  }
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.ts
+@@
+     });
+     await this.pageCache.invalidate(roomId);
++    try {
++      await this.redis.publish('chat:message:new', JSON.stringify({ roomId, message }));
++    } catch (err) {
++      this.logger.warn(`could not publish chat:message:new for room ${roomId}: ${(err as Error).message}`);
++    }
+-    await this.redis.publish('chat:message:new', JSON.stringify({ roomId, message }));
+     await this.announceMessageCreated(message, correlationId);
+     return message;
 ```
 
 ```bash run timeout=900 match="Tests:\s+\d+ passed"
@@ -5711,61 +4942,41 @@ Hai test mới:
 
 **Sửa file** `search-service/src/search/message-index.spec.ts`:
 
-```edit file=search-service/src/search/message-index.spec.ts
-<<<<<<< SEARCH
-    }
-  });
-
-  it('isolates rooms', async () => {
-    await seed(msg({ messageId: 'a1' }), msg({ messageId: 'b1', roomId: 'B' }));
-    const r = await index.search({ roomId: 'A', q: 'xin chào', limit: 10 });
-=======
-    }
-  });
-
-  it('returns HTML-encoded highlight fragments so message markup cannot execute', async () => {
-    await seed(msg({ messageId: 'm1', content: '<b>hi</b> hello' }));
-    const r = await index.search({ roomId: 'A', q: 'hello', limit: 10 });
-    const fragments = r.items[0].highlight.join(' ');
-    expect(fragments).toContain('&lt;b&gt;');
-    expect(fragments).toContain('<em>hello</em>');
-    expect(fragments).not.toContain('<b>');
-  });
-
-  it('isolates rooms', async () => {
-    await seed(msg({ messageId: 'a1' }), msg({ messageId: 'b1', roomId: 'B' }));
-    const r = await index.search({ roomId: 'A', q: 'xin chào', limit: 10 });
->>>>>>> REPLACE
+```diff file=search-service/src/search/message-index.spec.ts
+@@
+   });
+ 
++  it('returns HTML-encoded highlight fragments so message markup cannot execute', async () => {
++    await seed(msg({ messageId: 'm1', content: '<b>hi</b> hello' }));
++    const r = await index.search({ roomId: 'A', q: 'hello', limit: 10 });
++    const fragments = r.items[0].highlight.join(' ');
++    expect(fragments).toContain('&lt;b&gt;');
++    expect(fragments).toContain('<em>hello</em>');
++    expect(fragments).not.toContain('<b>');
++  });
++
+   it('isolates rooms', async () => {
+     await seed(msg({ messageId: 'a1' }), msg({ messageId: 'b1', roomId: 'B' }));
 ```
 **Sửa file** `search-service/src/consumer/search.consumer.spec.ts`:
 
-```edit file=search-service/src/consumer/search.consumer.spec.ts
-<<<<<<< SEARCH
-    expect((await search('budget'))[0]).toMatchObject({ messageId: 'm1', roomId: 'room-1', senderId: 'sender-1' });
-  });
-
-  it('indexes a message in a room with no recipients', async () => {
-    h = await createHarness();
-    await h.publish(createdEvent({ messageId: 'solo', content: 'note to self', recipientIds: [] }));
-=======
-    expect((await search('budget'))[0]).toMatchObject({ messageId: 'm1', roomId: 'room-1', senderId: 'sender-1' });
-  });
-
-  it('indexes a 4000-code-point emoji message and finds a word inside it', async () => {
-    h = await createHarness();
-    // chat-service cuts content to 4000 code points before publishing; non-BMP chars are 2 UTF-16 units.
-    const content = `zebrafinch ${'\u{1F600}'.repeat(3989)}`;
-    expect(Array.from(content)).toHaveLength(4000);
-    await h.publish(createdEvent({ messageId: 'emoji', content }));
-
-    await waitFor(async () => (await search('zebrafinch')).length === 1);
-    expect((await search('zebrafinch'))[0]).toMatchObject({ messageId: 'emoji', roomId: 'room-1' });
-  });
-
-  it('indexes a message in a room with no recipients', async () => {
-    h = await createHarness();
-    await h.publish(createdEvent({ messageId: 'solo', content: 'note to self', recipientIds: [] }));
->>>>>>> REPLACE
+```diff file=search-service/src/consumer/search.consumer.spec.ts
+@@
+   });
+ 
++  it('indexes a 4000-code-point emoji message and finds a word inside it', async () => {
++    h = await createHarness();
++    // chat-service cuts content to 4000 code points before publishing; non-BMP chars are 2 UTF-16 units.
++    const content = `zebrafinch ${'\u{1F600}'.repeat(3989)}`;
++    expect(Array.from(content)).toHaveLength(4000);
++    await h.publish(createdEvent({ messageId: 'emoji', content }));
++
++    await waitFor(async () => (await search('zebrafinch')).length === 1);
++    expect((await search('zebrafinch'))[0]).toMatchObject({ messageId: 'emoji', roomId: 'room-1' });
++  });
++
+   it('indexes a message in a room with no recipients', async () => {
+     h = await createHarness();
 ```
 
 ```bash run cwd=search-service expect=fail match="Tests:\s+1 failed"
@@ -5784,109 +4995,59 @@ Ba chỗ code và hai chỗ comment:
 
 **Sửa file** `search-service/src/search/message-index.ts`:
 
-```edit file=search-service/src/search/message-index.ts
-<<<<<<< SEARCH
-          { messageId: 'desc' },
-        ],
-        ...(searchAfter ? { search_after: searchAfter as (number | string)[] } : {}),
-        highlight: { fields: { content: {} } },
-      });
-    } catch (err) {
-      // Defensive: a cursor the codec accepts but Elasticsearch refuses as search_after.
-=======
-          { messageId: 'desc' },
-        ],
-        ...(searchAfter ? { search_after: searchAfter as (number | string)[] } : {}),
-        // `highlight` is HTML-safe (encoded, only <em> is added) while `content` is plain text.
-        highlight: { encoder: 'html', fields: { content: {} } },
-      });
-    } catch (err) {
-      // Defensive: a cursor the codec accepts but Elasticsearch refuses as search_after.
->>>>>>> REPLACE
+```diff file=search-service/src/search/message-index.ts
+@@
+         ],
+         ...(searchAfter ? { search_after: searchAfter as (number | string)[] } : {}),
++        // `highlight` is HTML-safe (encoded, only <em> is added) while `content` is plain text.
++        highlight: { encoder: 'html', fields: { content: {} } },
+-        highlight: { fields: { content: {} } },
+       });
+     } catch (err) {
 ```
 **Sửa file** `search-service/src/app.module.ts`:
 
-```edit file=search-service/src/app.module.ts
-<<<<<<< SEARCH
-import { MembershipGuard } from './chat/membership.guard';
-import { SearchController } from './search/search.controller';
-
-@Module({
-  imports: [ConfigModule, AuthModule],
-  controllers: [SearchController],
-=======
-import { MembershipGuard } from './chat/membership.guard';
-import { SearchController } from './search/search.controller';
-
-// Bounds a hung Elasticsearch so it cannot hold a search request or startup ensureIndex for 30 s.
-const ES_REQUEST_TIMEOUT_MS = 5000;
-
-@Module({
-  imports: [ConfigModule, AuthModule],
-  controllers: [SearchController],
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      provide: ES_CLIENT,
-      inject: [CONFIG],
-      // No client-side retries: the retry queue is the single, bounded retry mechanism.
-      useFactory: (c: SearchConfig) => new Client({ node: c.esUrl, maxRetries: 0 }),
-    },
-    {
-      provide: MessageIndex,
-=======
-      provide: ES_CLIENT,
-      inject: [CONFIG],
-      // No client-side retries: the retry queue is the single, bounded retry mechanism.
-      useFactory: (c: SearchConfig) => new Client({ node: c.esUrl, maxRetries: 0, requestTimeout: ES_REQUEST_TIMEOUT_MS }),
-    },
-    {
-      provide: MessageIndex,
->>>>>>> REPLACE
+```diff file=search-service/src/app.module.ts
+@@
+ import { SearchController } from './search/search.controller';
+ 
++// Bounds a hung Elasticsearch so it cannot hold a search request or startup ensureIndex for 30 s.
++const ES_REQUEST_TIMEOUT_MS = 5000;
++
+ @Module({
+   imports: [ConfigModule, AuthModule],
+@@
+       inject: [CONFIG],
+       // No client-side retries: the retry queue is the single, bounded retry mechanism.
++      useFactory: (c: SearchConfig) => new Client({ node: c.esUrl, maxRetries: 0, requestTimeout: ES_REQUEST_TIMEOUT_MS }),
+-      useFactory: (c: SearchConfig) => new Client({ node: c.esUrl, maxRetries: 0 }),
+     },
+     {
 ```
 **Sửa file** `src/rooms/message-page-cache.ts`:
 
-```edit file=src/rooms/message-page-cache.ts
-<<<<<<< SEARCH
-    const key = this.versionKey(roomId);
-    try {
-      await this.withTimeout(this.redis.incr(key));
-      // Data keys live 60s, so a version key that expires and restarts at 0 cannot resurrect one.
-      await this.withTimeout(this.redis.expire(key, VERSION_TTL_SECONDS));
-    } catch (err) {
-      this.logger.warn(`cache invalidate failed for room ${roomId}: ${(err as Error).message}`);
-=======
-    const key = this.versionKey(roomId);
-    try {
-      await this.withTimeout(this.redis.incr(key));
-      // Under TTL expiry alone a version key that restarts at 0 cannot resurrect an old page (data
-      // keys live 60s). Redis evicting the version key (eviction policy) while data keys from the
-      // last 60s are still alive could.
-      await this.withTimeout(this.redis.expire(key, VERSION_TTL_SECONDS));
-    } catch (err) {
-      this.logger.warn(`cache invalidate failed for room ${roomId}: ${(err as Error).message}`);
->>>>>>> REPLACE
+```diff file=src/rooms/message-page-cache.ts
+@@
+     try {
+       await this.withTimeout(this.redis.incr(key));
++      // Under TTL expiry alone a version key that restarts at 0 cannot resurrect an old page (data
++      // keys live 60s). Redis evicting the version key (eviction policy) while data keys from the
++      // last 60s are still alive could.
+-      // Data keys live 60s, so a version key that expires and restarts at 0 cannot resurrect one.
+       await this.withTimeout(this.redis.expire(key, VERSION_TTL_SECONDS));
+     } catch (err) {
 ```
 **Sửa file** `src/rooms/rooms.service.ts`:
 
-```edit file=src/rooms/rooms.service.ts
-<<<<<<< SEARCH
-      return this.queryMessages(roomId, cursor, limit);
-    }
-
-    const cached = await this.pageCache.lookup(roomId, limit);
-    if ('hit' in cached) {
-      return cached.hit;
-=======
-      return this.queryMessages(roomId, cursor, limit);
-    }
-
-    // On both the hit and the miss path the returned page is the JSON round-tripped copy, so
-    // createdAt is a string at runtime although typed Message[]; the only caller
-    // (rooms.controller.ts) serialises it straight to HTTP.
-    const cached = await this.pageCache.lookup(roomId, limit);
-    if ('hit' in cached) {
-      return cached.hit;
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.ts
+@@
+     }
+ 
++    // On both the hit and the miss path the returned page is the JSON round-tripped copy, so
++    // createdAt is a string at runtime although typed Message[]; the only caller
++    // (rooms.controller.ts) serialises it straight to HTTP.
+     const cached = await this.pageCache.lookup(roomId, limit);
+     if ('hit' in cached) {
 ```
 
 ```bash run cwd=search-service timeout=900 match="Tests:\s+\d+ passed"

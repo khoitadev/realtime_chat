@@ -344,36 +344,26 @@ Cho người dùng Docker thay vì cài RabbitMQ native.
 
 **Sửa file** `docker-compose.yml`:
 
-```edit file=docker-compose.yml
-<<<<<<< SEARCH
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-volumes:
-  pgdata_dev:
-  pgdata_test:
-=======
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-  rabbitmq:
-    image: rabbitmq:3-management
-    environment:
-      RABBITMQ_DEFAULT_USER: chat
-      RABBITMQ_DEFAULT_PASS: chat
-      RABBITMQ_DEFAULT_VHOST: chat_test
-    ports:
-      - "5672:5672"
-      - "15672:15672"
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-volumes:
-  pgdata_dev:
-  pgdata_test:
->>>>>>> REPLACE
+```diff file=docker-compose.yml
+@@
+     ports:
+       - "6379:6379"
++  rabbitmq:
++    image: rabbitmq:3-management
++    environment:
++      RABBITMQ_DEFAULT_USER: chat
++      RABBITMQ_DEFAULT_PASS: chat
++      RABBITMQ_DEFAULT_VHOST: chat_test
++    ports:
++      - "5672:5672"
++      - "15672:15672"
++    healthcheck:
++      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
++      interval: 10s
++      timeout: 5s
++      retries: 10
+ volumes:
+   pgdata_dev:
 ```
 
 Image `rabbitmq:3-management` có UI ở cổng 15672; user và vhost đặt qua biến môi trường; `healthcheck` (`rabbitmq-diagnostics -q ping`) để service khác biết khi nào broker sẵn sàng. (Container này không có Docker nên replay không chạy đường này — nó đứng ở đây để người dùng Docker làm được cùng một thứ.)
@@ -384,55 +374,37 @@ Thêm hai dependency vào `package.json` gốc, **ghim chính xác** (không `^`
 
 **Sửa file** `package.json`:
 
-```edit file=package.json
-<<<<<<< SEARCH
-    "@prisma/client": "^5.20.0",
-=======
-    "@prisma/client": "^5.20.0",
-    "amqplib": "0.10.9",
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    "@types/express": "^4.17.21",
-=======
-    "@types/amqplib": "0.10.8",
-    "@types/express": "^4.17.21",
->>>>>>> REPLACE
+```diff file=package.json
+@@
+     "@prisma/client": "^5.20.0",
++    "amqplib": "0.10.9",
+@@
++    "@types/amqplib": "0.10.8",
+     "@types/express": "^4.17.21",
 ```
 
 Repo gồm nhiều project độc lập nằm chung thư mục (`gateway`, `auth-service`, `web`, …). `tsconfig.json` ở gốc là của chat-service; nếu không `exclude`, `tsc` của chat-service sẽ cố biên dịch cả code của service mới. Làm như các project anh em:
 
 **Sửa file** `tsconfig.json`:
 
-```edit file=tsconfig.json
-<<<<<<< SEARCH
-    "forceConsistentCasingInFileNames": true,
-    "noFallthroughCasesInSwitch": true
-  },
-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway"]
-}
-=======
-    "forceConsistentCasingInFileNames": true,
-    "noFallthroughCasesInSwitch": true
-  },
-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service"]
-}
->>>>>>> REPLACE
+```diff file=tsconfig.json
+@@
+     "noFallthroughCasesInSwitch": true
+   },
++  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service"]
+-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway"]
+ }
 ```
 
 **Sửa file** `tsconfig.build.json`:
 
-```edit file=tsconfig.build.json
-<<<<<<< SEARCH
-{
-  "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "**/*spec.ts", "test"]
-}
-=======
-{
-  "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service", "**/*spec.ts", "test"]
-}
->>>>>>> REPLACE
+```diff file=tsconfig.build.json
+@@
+ {
+   "extends": "./tsconfig.json",
++  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "notification-service", "**/*spec.ts", "test"]
+-  "exclude": ["node_modules", "dist", "web", "auth-service", "gateway", "**/*spec.ts", "test"]
+ }
 ```
 
 ### Bước 4 — Helper test RabbitMQ cho chat-service
@@ -441,19 +413,13 @@ Repo gồm nhiều project độc lập nằm chung thư mục (`gateway`, `auth
 
 **Sửa file** `test/jest.env.ts`:
 
-```edit file=test/jest.env.ts
-<<<<<<< SEARCH
-
-// Tests always use Redis database 1 so they can never touch dev data in db 0.
-process.env.REDIS_URL ??= 'redis://localhost:6379/1';
-=======
-
-// Tests always use Redis database 1 so they can never touch dev data in db 0.
-process.env.REDIS_URL ??= 'redis://localhost:6379/1';
-
-// Real RabbitMQ (vhost chat_test) unless configured otherwise.
-process.env.AMQP_URL ??= 'amqp://chat:chat@localhost:5672/chat_test';
->>>>>>> REPLACE
+```diff file=test/jest.env.ts
+@@
+ // Tests always use Redis database 1 so they can never touch dev data in db 0.
+ process.env.REDIS_URL ??= 'redis://localhost:6379/1';
++
++// Real RabbitMQ (vhost chat_test) unless configured otherwise.
++process.env.AMQP_URL ??= 'amqp://chat:chat@localhost:5672/chat_test';
 ```
 
 **Tạo file** `test/amqp.ts`:
@@ -2875,57 +2841,27 @@ npx jest src/consumer/notification.lifecycle --forceExit
 
 **Sửa file** `notification-service/test/harness.ts`:
 
-```edit file=notification-service/test/harness.ts
-<<<<<<< SEARCH
-import { CONFIG, loadConfig, NotificationConfig } from '../src/config';
-import { MessageCreatedEvent } from '../src/broker/event.schema';
-import { BrokerService } from '../src/broker/broker.service';
-import { REDIS } from '../src/redis/redis.module';
-import { cleanRedis } from './redis-cleanup';
-import { resetBroker, withChannel } from './broker';
-import { startWebhookSink, WebhookSink } from './webhook-sink';
-=======
-import { CONFIG, loadConfig, NotificationConfig } from '../src/config';
-import { MessageCreatedEvent } from '../src/broker/event.schema';
-import { BrokerService } from '../src/broker/broker.service';
-import { cleanRedis } from './redis-cleanup';
-import { resetBroker, withChannel } from './broker';
-import { startWebhookSink, WebhookSink } from './webhook-sink';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    .overrideProvider(CONFIG)
-    .useValue(config)
-    .compile();
-  const redis = moduleRef.get<Redis>(REDIS);
-  await cleanRedis(redis);
-  await moduleRef.init();
-
-=======
-    .overrideProvider(CONFIG)
-    .useValue(config)
-    .compile();
-  // Independent client for assertions: the app's own client is closed by closeApp().
-  const redis = new Redis(config.redisUrl);
-  await cleanRedis(redis);
-  await moduleRef.init();
-
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    closeApp,
-    close: async () => {
-      await closeApp();
-      await sink.close();
-      await resetBroker(url);
-    },
-=======
-    closeApp,
-    close: async () => {
-      await closeApp();
-      await redis.quit();
-      await sink.close();
-      await resetBroker(url);
-    },
->>>>>>> REPLACE
+```diff file=notification-service/test/harness.ts
+@@
+ import { MessageCreatedEvent } from '../src/broker/event.schema';
+ import { BrokerService } from '../src/broker/broker.service';
+-import { REDIS } from '../src/redis/redis.module';
+ import { cleanRedis } from './redis-cleanup';
+ import { resetBroker, withChannel } from './broker';
+@@
+     .useValue(config)
+     .compile();
++  // Independent client for assertions: the app's own client is closed by closeApp().
++  const redis = new Redis(config.redisUrl);
+-  const redis = moduleRef.get<Redis>(REDIS);
+   await cleanRedis(redis);
+   await moduleRef.init();
+@@
+     close: async () => {
+       await closeApp();
++      await redis.quit();
+       await sink.close();
+       await resetBroker(url);
 ```
 
 - **Cách kiểm chứng.** Chạy lại spec vòng đời ở Bước 2 (xanh), và `rabbitmqctl list_connections -q -p chat_test` rỗng sau khi chạy.
@@ -2945,35 +2881,25 @@ Hai điều đáng đọc trong spec vòng đời:
 
 **Sửa file** `notification-service/src/main.ts`:
 
-```edit file=notification-service/src/main.ts
-<<<<<<< SEARCH
-import 'reflect-metadata';
-import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module';
-
-async function bootstrap() {
-  const app = await NestFactory.createApplicationContext(AppModule);
-  app.enableShutdownHooks();
-}
-bootstrap();
-=======
-import 'reflect-metadata';
-import { Logger } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module';
-
-async function bootstrap() {
-  const app = await NestFactory.createApplicationContext(AppModule);
-  // SIGTERM/SIGINT: finish the in-flight message, then close the channel and Redis.
-  app.enableShutdownHooks();
-  new Logger('Bootstrap').log('notification-service started');
-}
-
-bootstrap().catch((err) => {
-  new Logger('Bootstrap').error(err instanceof Error ? err.message : String(err));
-  process.exit(1);
-});
->>>>>>> REPLACE
+```diff file=notification-service/src/main.ts
+@@
+ import 'reflect-metadata';
++import { Logger } from '@nestjs/common';
+ import { NestFactory } from '@nestjs/core';
+ import { AppModule } from './app.module';
+@@
+ async function bootstrap() {
+   const app = await NestFactory.createApplicationContext(AppModule);
++  // SIGTERM/SIGINT: finish the in-flight message, then close the channel and Redis.
+   app.enableShutdownHooks();
++  new Logger('Bootstrap').log('notification-service started');
+ }
++
++bootstrap().catch((err) => {
++  new Logger('Bootstrap').error(err instanceof Error ? err.message : String(err));
++  process.exit(1);
++});
+-bootstrap();
 ```
 
 1. *Nghĩa là gì:* `createApplicationContext` dựng DI **không mở HTTP** (service này chỉ là consumer); `enableShutdownHooks()` bắt `SIGTERM`/`SIGINT` và chạy chuỗi shutdown của Nest; `bootstrap().catch(...)` log lỗi rồi `process.exit(1)`.
@@ -3506,39 +3432,19 @@ Nối module vào ứng dụng:
 
 **Sửa file** `src/app.module.ts`:
 
-```edit file=src/app.module.ts
-<<<<<<< SEARCH
-import { RoomsModule } from './rooms/rooms.module';
-import { PresenceModule } from './realtime/presence.module';
-import { RedisModule } from './redis/redis.module';
-
-@Module({
-  imports: [
-=======
-import { RoomsModule } from './rooms/rooms.module';
-import { PresenceModule } from './realtime/presence.module';
-import { RedisModule } from './redis/redis.module';
-import { MessagingModule } from './messaging/messaging.module';
-
-@Module({
-  imports: [
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    AuthModule,
-    RoomsModule,
-    PresenceModule,
-  ],
-})
-export class AppModule {}
-=======
-    AuthModule,
-    RoomsModule,
-    PresenceModule,
-    MessagingModule,
-  ],
-})
-export class AppModule {}
->>>>>>> REPLACE
+```diff file=src/app.module.ts
+@@
+ import { PresenceModule } from './realtime/presence.module';
+ import { RedisModule } from './redis/redis.module';
++import { MessagingModule } from './messaging/messaging.module';
+ 
+ @Module({
+@@
+     RoomsModule,
+     PresenceModule,
++    MessagingModule,
+   ],
+ })
 ```
 
 ```bash run timeout=300 match="Tests:.*passed"
@@ -3589,311 +3495,214 @@ Các spec này dựng module với `imports: [MessagingModule]` và gọi `modul
 
 **Sửa file** `src/rooms/rooms.service.spec.ts`:
 
-```edit file=src/rooms/rooms.service.spec.ts
-<<<<<<< SEARCH
-import { randomUUID } from 'crypto';
-import { Test } from '@nestjs/testing';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import Redis from 'ioredis';
-import { RoomsService } from './rooms.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { REDIS } from '../redis/redis.constants';
-import { cleanDatabase } from '../../test/db-cleanup';
-
-describe('RoomsService', () => {
-  let roomsService: RoomsService;
-  let prisma: PrismaService;
-  let injectedRedis: Redis;
-
-  beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      providers: [
-        RoomsService,
-        PrismaService,
-        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
-      ],
-    }).compile();
-
-    roomsService = moduleRef.get(RoomsService);
-    prisma = moduleRef.get(PrismaService);
-    injectedRedis = moduleRef.get(REDIS);
-    await prisma.$connect();
-  });
-
-  afterAll(async () => {
-    await prisma.$disconnect();
-    await injectedRedis.quit();
-  });
-
-  beforeEach(async () => {
-    await cleanDatabase(prisma);
-  });
-=======
-import { randomUUID } from 'crypto';
-import { Test, TestingModule } from '@nestjs/testing';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import Redis from 'ioredis';
-import { RoomsService } from './rooms.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { REDIS } from '../redis/redis.constants';
-import { cleanDatabase } from '../../test/db-cleanup';
-import { MessagingModule } from '../messaging/messaging.module';
-import { EventPublisher } from '../messaging/event.publisher';
-import { listenForEvents, resetExchange, EventListener } from '../../test/amqp';
-import { waitFor } from '../../test/helpers';
-
-describe('RoomsService', () => {
-  let roomsService: RoomsService;
-  let prisma: PrismaService;
-  let injectedRedis: Redis;
-  let publisher: EventPublisher;
-  let moduleRef: TestingModule;
-
-  beforeAll(async () => {
-    moduleRef = await Test.createTestingModule({
-      imports: [MessagingModule],
-      providers: [
-        RoomsService,
-        PrismaService,
-        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
-      ],
-    }).compile();
-    await moduleRef.init();
-    publisher = moduleRef.get(EventPublisher);
-
-    roomsService = moduleRef.get(RoomsService);
-    prisma = moduleRef.get(PrismaService);
-    injectedRedis = moduleRef.get(REDIS);
-    await prisma.$connect();
-  });
-
-  afterAll(async () => {
-    await prisma.$disconnect();
-    await injectedRedis.quit();
-    await moduleRef.close();
-  });
-
-  beforeEach(async () => {
-    await cleanDatabase(prisma);
-  });
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    it('returns empty arrays for unknown ids', async () => {
-      expect(await roomsService.listMemberIds('00000000-0000-0000-0000-000000000000')).toEqual([]);
-      expect(await roomsService.listRoomIdsOf('00000000-0000-0000-0000-000000000000')).toEqual([]);
-    });
-  });
-});
-
-describe('sendMessage Redis publish', () => {
-  let service: RoomsService;
-  let prisma: PrismaService;
-  let injectedRedis: Redis;
-  let redis: Redis;
-
-  beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      providers: [
-        RoomsService,
-        PrismaService,
-        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
-      ],
-=======
-    it('returns empty arrays for unknown ids', async () => {
-      expect(await roomsService.listMemberIds('00000000-0000-0000-0000-000000000000')).toEqual([]);
-      expect(await roomsService.listRoomIdsOf('00000000-0000-0000-0000-000000000000')).toEqual([]);
-    });
-  });
-
-  describe('message.created event', () => {
-    let listener: EventListener;
-
-    beforeEach(async () => {
-      await resetExchange();
-      await new Promise((r) => setTimeout(r, 50));
-      listener = await listenForEvents();
-    });
-
-    afterEach(async () => {
-      await listener.close();
-    });
-
-    it('publishes one event with the other members as recipients and the given correlation id', async () => {
-      const sender = await createUser('ev-sender@example.com');
-      const a = await createUser('ev-a@example.com');
-      const b = await createUser('ev-b@example.com');
-      const room = await roomsService.createRoom(sender.id, { name: 'Ev' });
-      await roomsService.joinRoom(a.id, room.id);
-      await roomsService.joinRoom(b.id, room.id);
-
-      const message = await roomsService.sendMessage(
-        sender.id,
-        room.id,
-        { content: 'hi everyone' },
-        'corr-abc',
-      );
-
-      await waitFor(() => listener.messages.length === 1);
-      const event = JSON.parse(listener.messages[0].content.toString());
-      expect(event).toMatchObject({
-        type: 'message.created',
-        version: 1,
-        correlationId: 'corr-abc',
-        data: { messageId: message.id, roomId: room.id, senderId: sender.id, preview: 'hi everyone' },
-      });
-      expect(event.data.recipientIds.sort()).toEqual([a.id, b.id].sort());
-      expect(event.data.recipientIds).not.toContain(sender.id);
-    });
-
-    it('generates a correlation id when none is given', async () => {
-      const sender = await createUser('ev-gen@example.com');
-      const other = await createUser('ev-gen2@example.com');
-      const room = await roomsService.createRoom(sender.id, { name: 'Gen' });
-      await roomsService.joinRoom(other.id, room.id);
-
-      await roomsService.sendMessage(sender.id, room.id, { content: 'x' });
-
-      await waitFor(() => listener.messages.length === 1);
-      const event = JSON.parse(listener.messages[0].content.toString());
-      expect(event.correlationId).toMatch(/^[0-9a-f-]{36}$/);
-    });
-
-    it('cuts a long message preview at 100 characters', async () => {
-      const sender = await createUser('ev-long@example.com');
-      const other = await createUser('ev-long2@example.com');
-      const room = await roomsService.createRoom(sender.id, { name: 'Long' });
-      await roomsService.joinRoom(other.id, room.id);
-
-      await roomsService.sendMessage(sender.id, room.id, { content: 'a'.repeat(300) });
-
-      await waitFor(() => listener.messages.length === 1);
-      const event = JSON.parse(listener.messages[0].content.toString());
-      expect(event.data.preview).toBe('a'.repeat(100));
-    });
-
-    it('publishes nothing when the sender is the only member', async () => {
-      const sender = await createUser('ev-solo@example.com');
-      const room = await roomsService.createRoom(sender.id, { name: 'Solo' });
-
-      await roomsService.sendMessage(sender.id, room.id, { content: 'alone' });
-
-      await new Promise((r) => setTimeout(r, 400));
-      expect(listener.messages).toHaveLength(0);
-    });
-
-    it('does not publish when the sender is not a member (send is rejected)', async () => {
-      const owner = await createUser('ev-owner@example.com');
-      const outsider = await createUser('ev-out@example.com');
-      const room = await roomsService.createRoom(owner.id, { name: 'Closed' });
-
-      await expect(
-        roomsService.sendMessage(outsider.id, room.id, { content: 'nope' }),
-      ).rejects.toThrow(ForbiddenException);
-
-      await new Promise((r) => setTimeout(r, 300));
-      expect(listener.messages).toHaveLength(0);
-    });
-
-    it('still saves and returns the message when the broker is unavailable', async () => {
-      const sender = await createUser('ev-down@example.com');
-      const other = await createUser('ev-down2@example.com');
-      const room = await roomsService.createRoom(sender.id, { name: 'Down' });
-      await roomsService.joinRoom(other.id, room.id);
-      const before = { ...publisher.stats };
-      // Simulate an unavailable broker: the publisher has no channel.
-      (publisher as unknown as { channel: undefined }).channel = undefined;
-
-      const message = await roomsService.sendMessage(sender.id, room.id, { content: 'offline' });
-
-      expect(message.content).toBe('offline');
-      expect(await prisma.message.findUnique({ where: { id: message.id } })).not.toBeNull();
-      await waitFor(() => publisher.stats.skipped === before.skipped + 1);
-    });
-  });
-});
-
-describe('sendMessage Redis publish', () => {
-  let service: RoomsService;
-  let prisma: PrismaService;
-  let injectedRedis: Redis;
-  let redis: Redis;
-
-  beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [MessagingModule],
-      providers: [
-        RoomsService,
-        PrismaService,
-        { provide: REDIS, useFactory: () => new Redis(process.env.REDIS_URL!) },
-      ],
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.spec.ts
+@@
+ import { randomUUID } from 'crypto';
++import { Test, TestingModule } from '@nestjs/testing';
+-import { Test } from '@nestjs/testing';
+ import { ForbiddenException, NotFoundException } from '@nestjs/common';
+ import Redis from 'ioredis';
+@@
+ import { REDIS } from '../redis/redis.constants';
+ import { cleanDatabase } from '../../test/db-cleanup';
++import { MessagingModule } from '../messaging/messaging.module';
++import { EventPublisher } from '../messaging/event.publisher';
++import { listenForEvents, resetExchange, EventListener } from '../../test/amqp';
++import { waitFor } from '../../test/helpers';
+ 
+ describe('RoomsService', () => {
+@@
+   let prisma: PrismaService;
+   let injectedRedis: Redis;
++  let publisher: EventPublisher;
++  let moduleRef: TestingModule;
+ 
+   beforeAll(async () => {
++    moduleRef = await Test.createTestingModule({
++      imports: [MessagingModule],
+-    const moduleRef = await Test.createTestingModule({
+       providers: [
+         RoomsService,
+@@
+       ],
+     }).compile();
++    await moduleRef.init();
++    publisher = moduleRef.get(EventPublisher);
+ 
+     roomsService = moduleRef.get(RoomsService);
+@@
+     await prisma.$disconnect();
+     await injectedRedis.quit();
++    await moduleRef.close();
+   });
+ 
+@@
+     });
+   });
++
++  describe('message.created event', () => {
++    let listener: EventListener;
++
++    beforeEach(async () => {
++      await resetExchange();
++      await new Promise((r) => setTimeout(r, 50));
++      listener = await listenForEvents();
++    });
++
++    afterEach(async () => {
++      await listener.close();
++    });
++
++    it('publishes one event with the other members as recipients and the given correlation id', async () => {
++      const sender = await createUser('ev-sender@example.com');
++      const a = await createUser('ev-a@example.com');
++      const b = await createUser('ev-b@example.com');
++      const room = await roomsService.createRoom(sender.id, { name: 'Ev' });
++      await roomsService.joinRoom(a.id, room.id);
++      await roomsService.joinRoom(b.id, room.id);
++
++      const message = await roomsService.sendMessage(
++        sender.id,
++        room.id,
++        { content: 'hi everyone' },
++        'corr-abc',
++      );
++
++      await waitFor(() => listener.messages.length === 1);
++      const event = JSON.parse(listener.messages[0].content.toString());
++      expect(event).toMatchObject({
++        type: 'message.created',
++        version: 1,
++        correlationId: 'corr-abc',
++        data: { messageId: message.id, roomId: room.id, senderId: sender.id, preview: 'hi everyone' },
++      });
++      expect(event.data.recipientIds.sort()).toEqual([a.id, b.id].sort());
++      expect(event.data.recipientIds).not.toContain(sender.id);
++    });
++
++    it('generates a correlation id when none is given', async () => {
++      const sender = await createUser('ev-gen@example.com');
++      const other = await createUser('ev-gen2@example.com');
++      const room = await roomsService.createRoom(sender.id, { name: 'Gen' });
++      await roomsService.joinRoom(other.id, room.id);
++
++      await roomsService.sendMessage(sender.id, room.id, { content: 'x' });
++
++      await waitFor(() => listener.messages.length === 1);
++      const event = JSON.parse(listener.messages[0].content.toString());
++      expect(event.correlationId).toMatch(/^[0-9a-f-]{36}$/);
++    });
++
++    it('cuts a long message preview at 100 characters', async () => {
++      const sender = await createUser('ev-long@example.com');
++      const other = await createUser('ev-long2@example.com');
++      const room = await roomsService.createRoom(sender.id, { name: 'Long' });
++      await roomsService.joinRoom(other.id, room.id);
++
++      await roomsService.sendMessage(sender.id, room.id, { content: 'a'.repeat(300) });
++
++      await waitFor(() => listener.messages.length === 1);
++      const event = JSON.parse(listener.messages[0].content.toString());
++      expect(event.data.preview).toBe('a'.repeat(100));
++    });
++
++    it('publishes nothing when the sender is the only member', async () => {
++      const sender = await createUser('ev-solo@example.com');
++      const room = await roomsService.createRoom(sender.id, { name: 'Solo' });
++
++      await roomsService.sendMessage(sender.id, room.id, { content: 'alone' });
++
++      await new Promise((r) => setTimeout(r, 400));
++      expect(listener.messages).toHaveLength(0);
++    });
++
++    it('does not publish when the sender is not a member (send is rejected)', async () => {
++      const owner = await createUser('ev-owner@example.com');
++      const outsider = await createUser('ev-out@example.com');
++      const room = await roomsService.createRoom(owner.id, { name: 'Closed' });
++
++      await expect(
++        roomsService.sendMessage(outsider.id, room.id, { content: 'nope' }),
++      ).rejects.toThrow(ForbiddenException);
++
++      await new Promise((r) => setTimeout(r, 300));
++      expect(listener.messages).toHaveLength(0);
++    });
++
++    it('still saves and returns the message when the broker is unavailable', async () => {
++      const sender = await createUser('ev-down@example.com');
++      const other = await createUser('ev-down2@example.com');
++      const room = await roomsService.createRoom(sender.id, { name: 'Down' });
++      await roomsService.joinRoom(other.id, room.id);
++      const before = { ...publisher.stats };
++      // Simulate an unavailable broker: the publisher has no channel.
++      (publisher as unknown as { channel: undefined }).channel = undefined;
++
++      const message = await roomsService.sendMessage(sender.id, room.id, { content: 'offline' });
++
++      expect(message.content).toBe('offline');
++      expect(await prisma.message.findUnique({ where: { id: message.id } })).not.toBeNull();
++      await waitFor(() => publisher.stats.skipped === before.skipped + 1);
++    });
++  });
+ });
+ 
+@@
+   beforeAll(async () => {
+     const moduleRef = await Test.createTestingModule({
++      imports: [MessagingModule],
+       providers: [
+         RoomsService,
 ```
 
 **Sửa file** `src/rooms/rooms.controller.spec.ts`:
 
-```edit file=src/rooms/rooms.controller.spec.ts
-<<<<<<< SEARCH
-import { signToken } from '../../test/jwt';
-import { PrismaService } from '../prisma/prisma.service';
-import { RoomsService } from './rooms.service';
-
-describe('POST /rooms/:roomId/messages (HTTP, real guards composed)', () => {
-  let app: TestInstance;
-=======
-import { signToken } from '../../test/jwt';
-import { PrismaService } from '../prisma/prisma.service';
-import { RoomsService } from './rooms.service';
-import { listenForEvents, resetExchange } from '../../test/amqp';
-import { waitFor } from '../../test/helpers';
-
-describe('POST /rooms/:roomId/messages (HTTP, real guards composed)', () => {
-  let app: TestInstance;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      expect(res.status).toBe(401);
-    });
-  });
-});
-=======
-      expect(res.status).toBe(401);
-    });
-  });
-
-  describe('X-Correlation-Id', () => {
-    async function sendWithHeader(headerValue: string) {
-      const sender = randomUUID();
-      const other = randomUUID();
-      const room = await rooms.createRoom(sender, { name: 'Corr room' });
-      await rooms.joinRoom(other, room.id);
-      await resetExchange();
-      await new Promise((r) => setTimeout(r, 50));
-      const listener = await listenForEvents();
-      try {
-        const res = await postMessage(room.id, { content: 'corr test' }, {
-          Authorization: `Bearer ${signToken(sender)}`,
-          'X-Correlation-Id': headerValue,
-        });
-        expect(res.status).toBeLessThan(300);
-        await waitFor(() => listener.messages.length === 1);
-        return JSON.parse(listener.messages[0].content.toString());
-      } finally {
-        await listener.close();
-      }
-    }
-
-    it('propagates a valid X-Correlation-Id into the event', async () => {
-      const event = await sendWithHeader('ctrl-corr-1');
-      expect(event.correlationId).toBe('ctrl-corr-1');
-    });
-
-    it('replaces an invalid X-Correlation-Id with a generated UUID', async () => {
-      const event = await sendWithHeader('bad value with spaces');
-      expect(event.correlationId).not.toBe('bad value with spaces');
-      expect(event.correlationId).toMatch(/^[0-9a-f-]{36}$/);
-    });
-  });
-});
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.controller.spec.ts
+@@
+ import { PrismaService } from '../prisma/prisma.service';
+ import { RoomsService } from './rooms.service';
++import { listenForEvents, resetExchange } from '../../test/amqp';
++import { waitFor } from '../../test/helpers';
+ 
+ describe('POST /rooms/:roomId/messages (HTTP, real guards composed)', () => {
+@@
+     });
+   });
++
++  describe('X-Correlation-Id', () => {
++    async function sendWithHeader(headerValue: string) {
++      const sender = randomUUID();
++      const other = randomUUID();
++      const room = await rooms.createRoom(sender, { name: 'Corr room' });
++      await rooms.joinRoom(other, room.id);
++      await resetExchange();
++      await new Promise((r) => setTimeout(r, 50));
++      const listener = await listenForEvents();
++      try {
++        const res = await postMessage(room.id, { content: 'corr test' }, {
++          Authorization: `Bearer ${signToken(sender)}`,
++          'X-Correlation-Id': headerValue,
++        });
++        expect(res.status).toBeLessThan(300);
++        await waitFor(() => listener.messages.length === 1);
++        return JSON.parse(listener.messages[0].content.toString());
++      } finally {
++        await listener.close();
++      }
++    }
++
++    it('propagates a valid X-Correlation-Id into the event', async () => {
++      const event = await sendWithHeader('ctrl-corr-1');
++      expect(event.correlationId).toBe('ctrl-corr-1');
++    });
++
++    it('replaces an invalid X-Correlation-Id with a generated UUID', async () => {
++      const event = await sendWithHeader('bad value with spaces');
++      expect(event.correlationId).not.toBe('bad value with spaces');
++      expect(event.correlationId).toMatch(/^[0-9a-f-]{36}$/);
++    });
++  });
+ });
 ```
 
 ```bash run expect=fail match="waitFor timed out" timeout=300
@@ -3906,109 +3715,72 @@ npx jest src/rooms/rooms.service src/rooms/rooms.controller
 
 **Sửa file** `src/rooms/rooms.service.ts`:
 
-```edit file=src/rooms/rooms.service.ts
-<<<<<<< SEARCH
-import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { Message, Room, RoomMember } from '@prisma/client';
-import Redis from 'ioredis';
-import { PrismaService } from '../prisma/prisma.service';
-import { REDIS } from '../redis/redis.constants';
-import { CreateRoomDto } from './dto/create-room.dto';
-import { SendMessageDto } from './dto/send-message.dto';
-
-@Injectable()
-export class RoomsService {
-  constructor(
-    private readonly prisma: PrismaService,
-    @Inject(REDIS) private readonly redis: Redis,
-  ) {}
-
-  async createRoom(userId: string, dto: CreateRoomDto): Promise<Room> {
-=======
-import { randomUUID } from 'crypto';
-import { ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { Message, Room, RoomMember } from '@prisma/client';
-import Redis from 'ioredis';
-import { PrismaService } from '../prisma/prisma.service';
-import { REDIS } from '../redis/redis.constants';
-import { CreateRoomDto } from './dto/create-room.dto';
-import { SendMessageDto } from './dto/send-message.dto';
-import { EventPublisher } from '../messaging/event.publisher';
-import { buildMessageCreatedEvent } from '../messaging/events';
-
-@Injectable()
-export class RoomsService {
-  private readonly logger = new Logger(RoomsService.name);
-
-  constructor(
-    private readonly prisma: PrismaService,
-    @Inject(REDIS) private readonly redis: Redis,
-    private readonly events: EventPublisher,
-  ) {}
-
-  async createRoom(userId: string, dto: CreateRoomDto): Promise<Room> {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    }
-  }
-
-  async sendMessage(userId: string, roomId: string, dto: SendMessageDto): Promise<Message> {
-    await this.assertMember(userId, roomId);
-    const message = await this.prisma.message.create({
-      data: { roomId, senderId: userId, content: dto.content },
-    });
-    await this.redis.publish('chat:message:new', JSON.stringify({ roomId, message }));
-    return message;
-  }
-
-  async getMessages(
-    userId: string,
-    roomId: string,
-=======
-    }
-  }
-
-  async sendMessage(
-    userId: string,
-    roomId: string,
-    dto: SendMessageDto,
-    correlationId?: string,
-  ): Promise<Message> {
-    await this.assertMember(userId, roomId);
-    const message = await this.prisma.message.create({
-      data: { roomId, senderId: userId, content: dto.content },
-    });
-    await this.redis.publish('chat:message:new', JSON.stringify({ roomId, message }));
-    await this.announceMessageCreated(message, correlationId);
-    return message;
-  }
-
-  /**
-   * Best-effort `message.created` event for notification-service. Never fails the send and is
-   * not awaited by the caller beyond preparing the event (the publish itself runs in the
-   * background and swallows its own errors).
-   */
-  private async announceMessageCreated(message: Message, correlationId?: string): Promise<void> {
-    try {
-      const memberIds = await this.listMemberIds(message.roomId);
-      const recipientIds = memberIds.filter((id) => id !== message.senderId);
-      if (recipientIds.length === 0) return;
-
-      const event = buildMessageCreatedEvent({
-        message,
-        recipientIds,
-        correlationId: correlationId ?? randomUUID(),
-      });
-      void this.events.publishMessageCreated(event);
-    } catch (err) {
-      this.logger.warn(`could not prepare message.created for ${message.id}: ${(err as Error).message}`);
-    }
-  }
-
-  async getMessages(
-    userId: string,
-    roomId: string,
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.service.ts
+@@
++import { randomUUID } from 'crypto';
++import { ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+-import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+ import { Message, Room, RoomMember } from '@prisma/client';
+ import Redis from 'ioredis';
+@@
+ import { CreateRoomDto } from './dto/create-room.dto';
+ import { SendMessageDto } from './dto/send-message.dto';
++import { EventPublisher } from '../messaging/event.publisher';
++import { buildMessageCreatedEvent } from '../messaging/events';
+ 
+ @Injectable()
+ export class RoomsService {
++  private readonly logger = new Logger(RoomsService.name);
++
+   constructor(
+     private readonly prisma: PrismaService,
+     @Inject(REDIS) private readonly redis: Redis,
++    private readonly events: EventPublisher,
+   ) {}
+ 
+@@
+   }
+ 
++  async sendMessage(
++    userId: string,
++    roomId: string,
++    dto: SendMessageDto,
++    correlationId?: string,
++  ): Promise<Message> {
+-  async sendMessage(userId: string, roomId: string, dto: SendMessageDto): Promise<Message> {
+     await this.assertMember(userId, roomId);
+     const message = await this.prisma.message.create({
+@@
+     });
+     await this.redis.publish('chat:message:new', JSON.stringify({ roomId, message }));
++    await this.announceMessageCreated(message, correlationId);
+     return message;
+   }
+ 
++  /**
++   * Best-effort `message.created` event for notification-service. Never fails the send and is
++   * not awaited by the caller beyond preparing the event (the publish itself runs in the
++   * background and swallows its own errors).
++   */
++  private async announceMessageCreated(message: Message, correlationId?: string): Promise<void> {
++    try {
++      const memberIds = await this.listMemberIds(message.roomId);
++      const recipientIds = memberIds.filter((id) => id !== message.senderId);
++      if (recipientIds.length === 0) return;
++
++      const event = buildMessageCreatedEvent({
++        message,
++        recipientIds,
++        correlationId: correlationId ?? randomUUID(),
++      });
++      void this.events.publishMessageCreated(event);
++    } catch (err) {
++      this.logger.warn(`could not prepare message.created for ${message.id}: ${(err as Error).message}`);
++    }
++  }
++
+   async getMessages(
+     userId: string,
 ```
 
 1. *Nghĩa là gì:* sau khi lưu tin và publish Redis, `announceMessageCreated` đọc danh sách thành viên, bỏ người gửi, và (nếu còn ai) dựng event rồi gọi `void this.events.publishMessageCreated(event)`.
@@ -4018,47 +3790,27 @@ export class RoomsService {
 
 **Sửa file** `src/rooms/rooms.controller.ts`:
 
-```edit file=src/rooms/rooms.controller.ts
-<<<<<<< SEARCH
-import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { JwtOrInternalAuthGuard } from '../auth/jwt-or-internal-auth.guard';
-import { RoomsService } from './rooms.service';
-import { CreateRoomDto } from './dto/create-room.dto';
-import { SendMessageDto } from './dto/send-message.dto';
-
-@Controller('rooms')
-export class RoomsController {
-=======
-import { Body, Controller, Get, Headers, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { JwtOrInternalAuthGuard } from '../auth/jwt-or-internal-auth.guard';
-import { RoomsService } from './rooms.service';
-import { CreateRoomDto } from './dto/create-room.dto';
-import { SendMessageDto } from './dto/send-message.dto';
-import { sanitizeCorrelationId } from '../messaging/correlation';
-
-@Controller('rooms')
-export class RoomsController {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    @Req() req: { user: { id: string } },
-    @Param('roomId') roomId: string,
-    @Body() dto: SendMessageDto,
-  ) {
-    return this.roomsService.sendMessage(req.user.id, roomId, dto);
-  }
-}
-=======
-    @Req() req: { user: { id: string } },
-    @Param('roomId') roomId: string,
-    @Body() dto: SendMessageDto,
-    @Headers('x-correlation-id') correlationId?: string,
-  ) {
-    return this.roomsService.sendMessage(req.user.id, roomId, dto, sanitizeCorrelationId(correlationId));
-  }
-}
->>>>>>> REPLACE
+```diff file=src/rooms/rooms.controller.ts
+@@
++import { Body, Controller, Get, Headers, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+-import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+ import { JwtOrInternalAuthGuard } from '../auth/jwt-or-internal-auth.guard';
+@@
+ import { CreateRoomDto } from './dto/create-room.dto';
+ import { SendMessageDto } from './dto/send-message.dto';
++import { sanitizeCorrelationId } from '../messaging/correlation';
+ 
+ @Controller('rooms')
+@@
+     @Param('roomId') roomId: string,
+     @Body() dto: SendMessageDto,
++    @Headers('x-correlation-id') correlationId?: string,
+   ) {
++    return this.roomsService.sendMessage(req.user.id, roomId, dto, sanitizeCorrelationId(correlationId));
+-    return this.roomsService.sendMessage(req.user.id, roomId, dto);
+   }
+ }
 ```
 
 Controller đọc header bằng `@Headers('x-correlation-id')`, **làm sạch** bằng `sanitizeCorrelationId` (Task 8) rồi truyền xuống service. Header không hợp lệ ⇒ `undefined` ⇒ service tự sinh UUID.
@@ -4092,77 +3844,37 @@ Nest can't resolve dependencies of the RoomsService (PrismaService, REDIS, ?). P
 
 **Sửa file** `src/rooms/internal.controller.spec.ts`:
 
-```edit file=src/rooms/internal.controller.spec.ts
-<<<<<<< SEARCH
-import { InternalController } from './internal.controller';
-import { InternalAuthGuard } from '../auth/internal-auth.guard';
-import { REDIS } from '../redis/redis.constants';
-import { cleanDatabase } from '../../test/db-cleanup';
-
-describe('InternalController', () => {
-=======
-import { InternalController } from './internal.controller';
-import { InternalAuthGuard } from '../auth/internal-auth.guard';
-import { REDIS } from '../redis/redis.constants';
-import { MessagingModule } from '../messaging/messaging.module';
-import { cleanDatabase } from '../../test/db-cleanup';
-
-describe('InternalController', () => {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  beforeAll(async () => {
-    process.env.INTERNAL_SECRET = 'test-internal-secret';
-    const moduleRef = await Test.createTestingModule({
-      controllers: [InternalController],
-      providers: [
-        RoomsService,
-=======
-  beforeAll(async () => {
-    process.env.INTERNAL_SECRET = 'test-internal-secret';
-    const moduleRef = await Test.createTestingModule({
-      imports: [MessagingModule],
-      controllers: [InternalController],
-      providers: [
-        RoomsService,
->>>>>>> REPLACE
+```diff file=src/rooms/internal.controller.spec.ts
+@@
+ import { InternalAuthGuard } from '../auth/internal-auth.guard';
+ import { REDIS } from '../redis/redis.constants';
++import { MessagingModule } from '../messaging/messaging.module';
+ import { cleanDatabase } from '../../test/db-cleanup';
+ 
+@@
+     process.env.INTERNAL_SECRET = 'test-internal-secret';
+     const moduleRef = await Test.createTestingModule({
++      imports: [MessagingModule],
+       controllers: [InternalController],
+       providers: [
 ```
 
 **Sửa file** `src/realtime/presence.controller.spec.ts`:
 
-```edit file=src/realtime/presence.controller.spec.ts
-<<<<<<< SEARCH
-import Redis from 'ioredis';
-import { PresenceController } from './presence.controller';
-import { PresenceService } from './presence.service';
-import { RoomsService } from '../rooms/rooms.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-=======
-import Redis from 'ioredis';
-import { PresenceController } from './presence.controller';
-import { PresenceService } from './presence.service';
-import { MessagingModule } from '../messaging/messaging.module';
-import { RoomsService } from '../rooms/rooms.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  beforeAll(async () => {
-    await acquireJwksServer();
-    const moduleRef = await Test.createTestingModule({
-      imports: [AuthModule],
-      controllers: [PresenceController],
-      providers: [
-        RoomsService,
-=======
-  beforeAll(async () => {
-    await acquireJwksServer();
-    const moduleRef = await Test.createTestingModule({
-      imports: [AuthModule, MessagingModule],
-      controllers: [PresenceController],
-      providers: [
-        RoomsService,
->>>>>>> REPLACE
+```diff file=src/realtime/presence.controller.spec.ts
+@@
+ import { PresenceController } from './presence.controller';
+ import { PresenceService } from './presence.service';
++import { MessagingModule } from '../messaging/messaging.module';
+ import { RoomsService } from '../rooms/rooms.service';
+ import { PrismaService } from '../prisma/prisma.service';
+@@
+     await acquireJwksServer();
+     const moduleRef = await Test.createTestingModule({
++      imports: [AuthModule, MessagingModule],
+-      imports: [AuthModule],
+       controllers: [PresenceController],
+       providers: [
 ```
 
 - **Cách kiểm chứng.** Chạy lại toàn bộ test ở Bước 3.
@@ -4316,140 +4028,80 @@ describe('ProxyController correlation id', () => {
 
 **Sửa file** `gateway/test/chat-stub.ts`:
 
-```edit file=gateway/test/chat-stub.ts
-<<<<<<< SEARCH
-  /** Configures how POST /rooms/:roomId/messages responds: accept, or a given status + error body. */
-  setSendMessageBehavior(fn: (roomId: string, userId: string, content: string) => StubSendResult): void;
-  lastInternalHeaders(): { secret?: string; userId?: string } | undefined;
-  close(): Promise<void>;
-}
-
-=======
-  /** Configures how POST /rooms/:roomId/messages responds: accept, or a given status + error body. */
-  setSendMessageBehavior(fn: (roomId: string, userId: string, content: string) => StubSendResult): void;
-  lastInternalHeaders(): { secret?: string; userId?: string } | undefined;
-  /** The x-correlation-id header of the most recent POST /rooms/:roomId/messages. */
-  lastCorrelationId(): string | undefined;
-  close(): Promise<void>;
-}
-
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    ok: true,
-  });
-  let lastHeaders: { secret?: string; userId?: string } | undefined;
-
-  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url ?? '/', 'http://stub');
-=======
-    ok: true,
-  });
-  let lastHeaders: { secret?: string; userId?: string } | undefined;
-  let lastCorrelation: string | undefined;
-
-  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url ?? '/', 'http://stub');
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    const messagesMatch = url.pathname.match(/^\/rooms\/([^/]+)\/messages$/);
-    if (messagesMatch && req.method === 'POST') {
-      const [, roomId] = messagesMatch;
-      const userId = req.headers['x-internal-user-id'] as string;
-      const body = JSON.parse((await readBody(req)) || '{}') as { content: string };
-      const result = sendBehavior(roomId, userId, body.content);
-=======
-    const messagesMatch = url.pathname.match(/^\/rooms\/([^/]+)\/messages$/);
-    if (messagesMatch && req.method === 'POST') {
-      const [, roomId] = messagesMatch;
-      lastCorrelation = req.headers['x-correlation-id'] as string | undefined;
-      const userId = req.headers['x-internal-user-id'] as string;
-      const body = JSON.parse((await readBody(req)) || '{}') as { content: string };
-      const result = sendBehavior(roomId, userId, body.content);
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      sendBehavior = fn;
-    },
-    lastInternalHeaders: () => lastHeaders,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-=======
-      sendBehavior = fn;
-    },
-    lastInternalHeaders: () => lastHeaders,
-    lastCorrelationId: () => lastCorrelation,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
->>>>>>> REPLACE
+```diff file=gateway/test/chat-stub.ts
+@@
+   setSendMessageBehavior(fn: (roomId: string, userId: string, content: string) => StubSendResult): void;
+   lastInternalHeaders(): { secret?: string; userId?: string } | undefined;
++  /** The x-correlation-id header of the most recent POST /rooms/:roomId/messages. */
++  lastCorrelationId(): string | undefined;
+   close(): Promise<void>;
+ }
+@@
+   });
+   let lastHeaders: { secret?: string; userId?: string } | undefined;
++  let lastCorrelation: string | undefined;
+ 
+   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+@@
+     if (messagesMatch && req.method === 'POST') {
+       const [, roomId] = messagesMatch;
++      lastCorrelation = req.headers['x-correlation-id'] as string | undefined;
+       const userId = req.headers['x-internal-user-id'] as string;
+       const body = JSON.parse((await readBody(req)) || '{}') as { content: string };
+@@
+     },
+     lastInternalHeaders: () => lastHeaders,
++    lastCorrelationId: () => lastCorrelation,
+     close: () =>
+       new Promise<void>((resolve) => {
 ```
 
 **Sửa file** `gateway/src/realtime/internal-chat.client.spec.ts`:
 
-```edit file=gateway/src/realtime/internal-chat.client.spec.ts
-<<<<<<< SEARCH
-    expect(stub.lastInternalHeaders()?.userId).toBe(userId);
-  });
-
-  it("sendMessage surfaces the stub's error message on failure", async () => {
-    const roomId = randomUUID();
-    const userId = randomUUID();
-=======
-    expect(stub.lastInternalHeaders()?.userId).toBe(userId);
-  });
-
-  it('sendMessage sends x-correlation-id when given and omits it otherwise', async () => {
-    stub.setSendMessageBehavior(() => ({ ok: true }));
-
-    await client.sendMessage(randomUUID(), randomUUID(), 'hi', 'corr-9');
-    expect(stub.lastCorrelationId()).toBe('corr-9');
-
-    await client.sendMessage(randomUUID(), randomUUID(), 'hi');
-    expect(stub.lastCorrelationId()).toBeUndefined();
-  });
-
-  it("sendMessage surfaces the stub's error message on failure", async () => {
-    const roomId = randomUUID();
-    const userId = randomUUID();
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/internal-chat.client.spec.ts
+@@
+   });
+ 
++  it('sendMessage sends x-correlation-id when given and omits it otherwise', async () => {
++    stub.setSendMessageBehavior(() => ({ ok: true }));
++
++    await client.sendMessage(randomUUID(), randomUUID(), 'hi', 'corr-9');
++    expect(stub.lastCorrelationId()).toBe('corr-9');
++
++    await client.sendMessage(randomUUID(), randomUUID(), 'hi');
++    expect(stub.lastCorrelationId()).toBeUndefined();
++  });
++
+   it("sendMessage surfaces the stub's error message on failure", async () => {
+     const roomId = randomUUID();
 ```
 
 **Sửa file** `gateway/src/realtime/events.gateway.spec.ts`:
 
-```edit file=gateway/src/realtime/events.gateway.spec.ts
-<<<<<<< SEARCH
-      socket.disconnect();
-    });
-
-    it('rejects empty content without calling the internal client', async () => {
-      const socket = await connectWithTicket(await wsTicketService.issue(randomUUID()));
-
-=======
-      socket.disconnect();
-    });
-
-    it('sends each message to chat-service with a fresh uuid correlation id', async () => {
-      const userId = randomUUID();
-      const roomId = randomUUID();
-      stub.setSendMessageBehavior(() => ({ ok: true }));
-      const socket = await connectWithTicket(await wsTicketService.issue(userId));
-      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-      await emitWithAck(socket, 'message:send', { roomId, content: 'one' });
-      const first = stub.lastCorrelationId();
-      await emitWithAck(socket, 'message:send', { roomId, content: 'two' });
-      const second = stub.lastCorrelationId();
-
-      expect(first).toMatch(uuidRe);
-      expect(second).toMatch(uuidRe);
-      expect(first).not.toBe(second);
-      socket.disconnect();
-    });
-
-    it('rejects empty content without calling the internal client', async () => {
-      const socket = await connectWithTicket(await wsTicketService.issue(randomUUID()));
-
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/events.gateway.spec.ts
+@@
+     });
+ 
++    it('sends each message to chat-service with a fresh uuid correlation id', async () => {
++      const userId = randomUUID();
++      const roomId = randomUUID();
++      stub.setSendMessageBehavior(() => ({ ok: true }));
++      const socket = await connectWithTicket(await wsTicketService.issue(userId));
++      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
++
++      await emitWithAck(socket, 'message:send', { roomId, content: 'one' });
++      const first = stub.lastCorrelationId();
++      await emitWithAck(socket, 'message:send', { roomId, content: 'two' });
++      const second = stub.lastCorrelationId();
++
++      expect(first).toMatch(uuidRe);
++      expect(second).toMatch(uuidRe);
++      expect(first).not.toBe(second);
++      socket.disconnect();
++    });
++
+     it('rejects empty content without calling the internal client', async () => {
+       const socket = await connectWithTicket(await wsTicketService.issue(randomUUID()));
 ```
 
 ```bash run cwd=gateway expect=fail match="Cannot find module './correlation'" timeout=300
@@ -4475,60 +4127,33 @@ export function resolveCorrelationId(value: unknown): string {
 
 **Sửa file** `gateway/src/proxy/proxy.controller.ts`:
 
-```edit file=gateway/src/proxy/proxy.controller.ts
-<<<<<<< SEARCH
-import { Request, Response } from 'express';
-import { firstValueFrom } from 'rxjs';
-import { AxiosRequestConfig } from 'axios';
-
-@Controller()
-export class ProxyController {
-=======
-import { Request, Response } from 'express';
-import { firstValueFrom } from 'rxjs';
-import { AxiosRequestConfig } from 'axios';
-import { resolveCorrelationId } from '../common/correlation';
-
-@Controller()
-export class ProxyController {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  }
-
-  private async forward(req: Request, res: Response, target: string): Promise<void> {
-    const config: AxiosRequestConfig = {
-      method: req.method,
-      url: `${target}${req.originalUrl}`,
-      data: req.body,
-      headers: req.headers.authorization ? { authorization: req.headers.authorization } : {},
-      validateStatus: () => true,
-    };
-    const response = await firstValueFrom(this.http.request(config));
-    res.status(response.status).json(response.data);
-  }
-}
-=======
-  }
-
-  private async forward(req: Request, res: Response, target: string): Promise<void> {
-    const correlationId = resolveCorrelationId(req.headers['x-correlation-id']);
-    const headers: Record<string, string> = { 'x-correlation-id': correlationId };
-    if (req.headers.authorization) {
-      headers.authorization = req.headers.authorization;
-    }
-    const config: AxiosRequestConfig = {
-      method: req.method,
-      url: `${target}${req.originalUrl}`,
-      data: req.body,
-      headers,
-      validateStatus: () => true,
-    };
-    const response = await firstValueFrom(this.http.request(config));
-    res.setHeader('X-Correlation-Id', correlationId);
-    res.status(response.status).json(response.data);
-  }
-}
->>>>>>> REPLACE
+```diff file=gateway/src/proxy/proxy.controller.ts
+@@
+ import { firstValueFrom } from 'rxjs';
+ import { AxiosRequestConfig } from 'axios';
++import { resolveCorrelationId } from '../common/correlation';
+ 
+ @Controller()
+@@
+ 
+   private async forward(req: Request, res: Response, target: string): Promise<void> {
++    const correlationId = resolveCorrelationId(req.headers['x-correlation-id']);
++    const headers: Record<string, string> = { 'x-correlation-id': correlationId };
++    if (req.headers.authorization) {
++      headers.authorization = req.headers.authorization;
++    }
+     const config: AxiosRequestConfig = {
+       method: req.method,
+       url: `${target}${req.originalUrl}`,
+       data: req.body,
++      headers,
+-      headers: req.headers.authorization ? { authorization: req.headers.authorization } : {},
+       validateStatus: () => true,
+     };
+     const response = await firstValueFrom(this.http.request(config));
++    res.setHeader('X-Correlation-Id', correlationId);
+     res.status(response.status).json(response.data);
+   }
 ```
 
 1. *Nghĩa là gì:* `forward` tính `correlationId = resolveCorrelationId(header)`, đặt `x-correlation-id` (cùng `authorization` nếu có) vào request chuyển tiếp, và `res.setHeader('X-Correlation-Id', …)` cho phản hồi.
@@ -4540,82 +4165,42 @@ export class ProxyController {
 
 **Sửa file** `gateway/src/realtime/internal-chat.client.ts`:
 
-```edit file=gateway/src/realtime/internal-chat.client.ts
-<<<<<<< SEARCH
-    roomId: string,
-    userId: string,
-    content: string,
-  ): Promise<{ success: true } | { success: false; error: string }> {
-    const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/messages`, {
-      method: 'POST',
-=======
-    roomId: string,
-    userId: string,
-    content: string,
-    correlationId?: string,
-  ): Promise<{ success: true } | { success: false; error: string }> {
-    const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/messages`, {
-      method: 'POST',
->>>>>>> REPLACE
-<<<<<<< SEARCH
-        'Content-Type': 'application/json',
-        'x-internal-secret': this.secret,
-        'x-internal-user-id': userId,
-      },
-      body: JSON.stringify({ content }),
-      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
-=======
-        'Content-Type': 'application/json',
-        'x-internal-secret': this.secret,
-        'x-internal-user-id': userId,
-        ...(correlationId ? { 'x-correlation-id': correlationId } : {}),
-      },
-      body: JSON.stringify({ content }),
-      signal: AbortSignal.timeout(INTERNAL_REQUEST_TIMEOUT_MS),
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/internal-chat.client.ts
+@@
+     userId: string,
+     content: string,
++    correlationId?: string,
+   ): Promise<{ success: true } | { success: false; error: string }> {
+     const res = await fetch(`${this.baseUrl}/rooms/${encodeURIComponent(roomId)}/messages`, {
+@@
+         'x-internal-secret': this.secret,
+         'x-internal-user-id': userId,
++        ...(correlationId ? { 'x-correlation-id': correlationId } : {}),
+       },
+       body: JSON.stringify({ content }),
 ```
 
 **Sửa file** `gateway/src/realtime/events.gateway.ts`:
 
-```edit file=gateway/src/realtime/events.gateway.ts
-<<<<<<< SEARCH
-  WebSocketGateway,
-  WebSocketServer,
-} from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
-import { WsTicketService } from './ws-ticket.service';
-import { PRESENCE_OPTIONS, PresenceOptions, PresenceService } from './presence.service';
-=======
-  WebSocketGateway,
-  WebSocketServer,
-} from '@nestjs/websockets';
-import { randomUUID } from 'crypto';
-import { Server, Socket } from 'socket.io';
-import { WsTicketService } from './ws-ticket.service';
-import { PRESENCE_OPTIONS, PresenceOptions, PresenceService } from './presence.service';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    }
-
-    try {
-      return await this.internalChatClient.sendMessage(body.roomId, client.data.userId, body.content);
-    } catch (err) {
-      this.logger.error(`message:send failed: ${(err as Error).message}`);
-      return { success: false, error: 'Service unavailable' };
-=======
-    }
-
-    try {
-      return await this.internalChatClient.sendMessage(
-        body.roomId,
-        client.data.userId,
-        body.content,
-        randomUUID(),
-      );
-    } catch (err) {
-      this.logger.error(`message:send failed: ${(err as Error).message}`);
-      return { success: false, error: 'Service unavailable' };
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/events.gateway.ts
+@@
+   WebSocketServer,
+ } from '@nestjs/websockets';
++import { randomUUID } from 'crypto';
+ import { Server, Socket } from 'socket.io';
+ import { WsTicketService } from './ws-ticket.service';
+@@
+ 
+     try {
++      return await this.internalChatClient.sendMessage(
++        body.roomId,
++        client.data.userId,
++        body.content,
++        randomUUID(),
++      );
+-      return await this.internalChatClient.sendMessage(body.roomId, client.data.userId, body.content);
+     } catch (err) {
+       this.logger.error(`message:send failed: ${(err as Error).message}`);
 ```
 
 ```bash run cwd=gateway timeout=300 match="Tests:.*passed"
@@ -4669,25 +4254,15 @@ Viết test trước (RED):
 
 **Sửa file** `notification-service/src/broker/event.schema.spec.ts`:
 
-```edit file=notification-service/src/broker/event.schema.spec.ts
-<<<<<<< SEARCH
-    ['missing eventId', { ...valid, eventId: undefined }],
-    ['empty eventId', { ...valid, eventId: '' }],
-    ['missing correlationId', { ...valid, correlationId: undefined }],
-    ['missing data', { ...valid, data: undefined }],
-    ['missing recipientIds', { ...valid, data: { ...valid.data, recipientIds: undefined } }],
-    ['non-string recipient', { ...valid, data: { ...valid.data, recipientIds: [1] } }],
-=======
-    ['missing eventId', { ...valid, eventId: undefined }],
-    ['empty eventId', { ...valid, eventId: '' }],
-    ['missing correlationId', { ...valid, correlationId: undefined }],
-    ['correlationId with a newline (header/log injection)', { ...valid, correlationId: 'abc\ndef' }],
-    ['correlationId with spaces', { ...valid, correlationId: 'has space' }],
-    ['correlationId longer than 128 chars', { ...valid, correlationId: 'a'.repeat(129) }],
-    ['missing data', { ...valid, data: undefined }],
-    ['missing recipientIds', { ...valid, data: { ...valid.data, recipientIds: undefined } }],
-    ['non-string recipient', { ...valid, data: { ...valid.data, recipientIds: [1] } }],
->>>>>>> REPLACE
+```diff file=notification-service/src/broker/event.schema.spec.ts
+@@
+     ['empty eventId', { ...valid, eventId: '' }],
+     ['missing correlationId', { ...valid, correlationId: undefined }],
++    ['correlationId with a newline (header/log injection)', { ...valid, correlationId: 'abc\ndef' }],
++    ['correlationId with spaces', { ...valid, correlationId: 'has space' }],
++    ['correlationId longer than 128 chars', { ...valid, correlationId: 'a'.repeat(129) }],
+     ['missing data', { ...valid, data: undefined }],
+     ['missing recipientIds', { ...valid, data: { ...valid.data, recipientIds: undefined } }],
 ```
 
 ```bash run cwd=notification-service expect=fail match="Tests:.*3 failed" timeout=300
@@ -4698,42 +4273,22 @@ Rồi sửa (GREEN):
 
 **Sửa file** `notification-service/src/broker/event.schema.ts`:
 
-```edit file=notification-service/src/broker/event.schema.ts
-<<<<<<< SEARCH
-  | { ok: false; reason: 'invalid-json' | 'invalid-schema' | 'unsupported-version' };
-
-const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
-
-export function parseEvent(content: Buffer): ParseResult {
-  let raw: unknown;
-=======
-  | { ok: false; reason: 'invalid-json' | 'invalid-schema' | 'unsupported-version' };
-
-const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
-// Same alphabet the producers accept; keeps header/log injection out of everything downstream.
-const isCorrelationId = (v: unknown): v is string =>
-  typeof v === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(v);
-
-export function parseEvent(content: Buffer): ParseResult {
-  let raw: unknown;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  const valid =
-    isNonEmptyString(e.eventId) &&
-    typeof e.occurredAt === 'string' &&
-    isNonEmptyString(e.correlationId) &&
-    typeof data === 'object' &&
-    data !== null &&
-    isNonEmptyString(data.messageId) &&
-=======
-  const valid =
-    isNonEmptyString(e.eventId) &&
-    typeof e.occurredAt === 'string' &&
-    isCorrelationId(e.correlationId) &&
-    typeof data === 'object' &&
-    data !== null &&
-    isNonEmptyString(data.messageId) &&
->>>>>>> REPLACE
+```diff file=notification-service/src/broker/event.schema.ts
+@@
+ 
+ const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
++// Same alphabet the producers accept; keeps header/log injection out of everything downstream.
++const isCorrelationId = (v: unknown): v is string =>
++  typeof v === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(v);
+ 
+ export function parseEvent(content: Buffer): ParseResult {
+@@
+     isNonEmptyString(e.eventId) &&
+     typeof e.occurredAt === 'string' &&
++    isCorrelationId(e.correlationId) &&
+-    isNonEmptyString(e.correlationId) &&
+     typeof data === 'object' &&
+     data !== null &&
 ```
 
 ```bash run cwd=notification-service match="Tests:.*passed" timeout=300
@@ -4748,37 +4303,27 @@ Viết test trước (RED). Test làm lỗi **thật** thay vì mock: đặt tr�
 
 **Sửa file** `notification-service/src/consumer/notification.consumer.spec.ts`:
 
-```edit file=notification-service/src/consumer/notification.consumer.spec.ts
-<<<<<<< SEARCH
-    expect(counts['notifications.retry.1']).toBe(0);
-  });
-
-  it('acknowledges an event with no recipients without calling the webhook', async () => {
-    h = await createHarness();
-
-=======
-    expect(counts['notifications.retry.1']).toBe(0);
-  });
-
-  it('parks a message in the DLQ after repeated unexpected processing errors instead of looping forever', async () => {
-    h = await createHarness({ reconnectDelayMs: 100 });
-    const event = makeEvent({ recipientIds: ['u1'] });
-    // A key of the wrong Redis type makes the claim's GET fail with a real WRONGTYPE error.
-    await h.redis.hset(key(event.eventId, 'u1'), 'a', 'b');
-
-    await h.publish(event);
-
-    await waitFor(async () => (await h.counts())['notifications.dlq'] === 1, 10000);
-    const [parked] = await h.dlqMessages();
-    expect(parked.properties.headers?.['x-reason']).toBe('processing-error');
-    expect(h.sink.requests).toHaveLength(0);
-    expect((await h.counts())['notifications.work']).toBe(0);
-  });
-
-  it('acknowledges an event with no recipients without calling the webhook', async () => {
-    h = await createHarness();
-
->>>>>>> REPLACE
+```diff file=notification-service/src/consumer/notification.consumer.spec.ts
+@@
+   });
+ 
++  it('parks a message in the DLQ after repeated unexpected processing errors instead of looping forever', async () => {
++    h = await createHarness({ reconnectDelayMs: 100 });
++    const event = makeEvent({ recipientIds: ['u1'] });
++    // A key of the wrong Redis type makes the claim's GET fail with a real WRONGTYPE error.
++    await h.redis.hset(key(event.eventId, 'u1'), 'a', 'b');
++
++    await h.publish(event);
++
++    await waitFor(async () => (await h.counts())['notifications.dlq'] === 1, 10000);
++    const [parked] = await h.dlqMessages();
++    expect(parked.properties.headers?.['x-reason']).toBe('processing-error');
++    expect(h.sink.requests).toHaveLength(0);
++    expect((await h.counts())['notifications.work']).toBe(0);
++  });
++
+   it('acknowledges an event with no recipients without calling the webhook', async () => {
+     h = await createHarness();
 ```
 
 ```bash run cwd=notification-service expect=fail match="waitFor timed out" timeout=300
@@ -4816,156 +4361,100 @@ npx jest src/consumer/notification.consumer
 
 **Sửa file** `notification-service/src/consumer/notification.consumer.ts`:
 
-```edit file=notification-service/src/consumer/notification.consumer.ts
-<<<<<<< SEARCH
-import { BeforeApplicationShutdown, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import * as amqp from 'amqplib';
-import { CONFIG, NotificationConfig } from '../config';
-import { BrokerService } from '../broker/broker.service';
-import { MessageCreatedEvent, parseEvent } from '../broker/event.schema';
-=======
-import { BeforeApplicationShutdown, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import * as amqp from 'amqplib';
-import { createHash } from 'crypto';
-import { CONFIG, NotificationConfig } from '../config';
-import { BrokerService } from '../broker/broker.service';
-import { MessageCreatedEvent, parseEvent } from '../broker/event.schema';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-type RecipientOutcome = 'done' | 'retry';
-
-@Injectable()
-export class NotificationConsumer implements OnModuleInit, BeforeApplicationShutdown {
-  private readonly logger = new Logger(NotificationConsumer.name);
-  private current?: { channel: amqp.ConfirmChannel; tag: string };
-  private inflight?: Promise<void>;
-
-  constructor(
-    private readonly broker: BrokerService,
-=======
-
-type RecipientOutcome = 'done' | 'retry';
-
-/** After this many unexpected processing errors for the same message it is parked in the DLQ. */
-const MAX_UNEXPECTED_FAILURES = 5;
-
-@Injectable()
-export class NotificationConsumer implements OnModuleInit, BeforeApplicationShutdown {
-  private readonly logger = new Logger(NotificationConsumer.name);
-  private current?: { channel: amqp.ConfirmChannel; tag: string };
-  // A Set (not one slot): after a reconnect an old handler may still be running next to a new one.
-  private readonly inflight = new Set<Promise<void>>();
-  private readonly unexpectedFailures = new Map<string, number>();
-
-  constructor(
-    private readonly broker: BrokerService,
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      await this.current.channel.cancel(this.current.tag).catch(() => undefined);
-      this.current = undefined;
-    }
-    await this.inflight?.catch(() => undefined);
-  }
-
-  private async start(channel: amqp.ConfirmChannel): Promise<void> {
-=======
-      await this.current.channel.cancel(this.current.tag).catch(() => undefined);
-      this.current = undefined;
-    }
-    await Promise.allSettled([...this.inflight]);
-  }
-
-  private async start(channel: amqp.ConfirmChannel): Promise<void> {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-        void this.broker.restart();
-        return;
-      }
-      this.inflight = this.handle(channel, msg).finally(() => {
-        this.inflight = undefined;
-      });
-    });
-    this.current = { channel, tag: consumerTag };
-  }
-=======
-        void this.broker.restart();
-        return;
-      }
-      const task = this.handle(channel, msg).finally(() => this.inflight.delete(task));
-      this.inflight.add(task);
-    });
-    this.current = { channel, tag: consumerTag };
-  }
->>>>>>> REPLACE
-<<<<<<< SEARCH
-        await this.retryOrPark(channel, msg, event);
-      }
-      channel.ack(msg);
-    } catch (err) {
-      // Unexpected failure (Redis/broker hiccup): give the broker the message back after a pause.
-      this.logger.error(`unexpected failure, requeueing: ${(err as Error).message}`);
-      await new Promise((r) => setTimeout(r, this.config.reconnectDelayMs));
-      try {
-        channel.nack(msg, false, true);
-      } catch {
-        /* channel already gone: the broker redelivers on its own */
-      }
-    }
-  }
-
-  private async deliverTo(event: MessageCreatedEvent, recipientId: string): Promise<RecipientOutcome> {
-=======
-        await this.retryOrPark(channel, msg, event);
-      }
-      channel.ack(msg);
-      this.unexpectedFailures.delete(this.failureKey(msg));
-    } catch (err) {
-      await this.onUnexpectedFailure(channel, msg, err as Error);
-    }
-  }
-
-  /**
-   * Unexpected failure (Redis/broker hiccup). The message goes back to the broker after a pause,
-   * but only a bounded number of times: after MAX_UNEXPECTED_FAILURES it is parked in the DLQ
-   * (confirmed publish, then ack) so a persistent fault cannot spin forever at ~1 Hz.
-   */
-  private async onUnexpectedFailure(
-    channel: amqp.ConfirmChannel,
-    msg: amqp.ConsumeMessage,
-    err: Error,
-  ): Promise<void> {
-    const id = this.failureKey(msg);
-    const failures = (this.unexpectedFailures.get(id) ?? 0) + 1;
-    this.logger.error(`unexpected failure #${failures}: ${err.message}`);
-
-    if (failures >= MAX_UNEXPECTED_FAILURES) {
-      try {
-        await this.publishConfirmed(channel, DLQ, msg, { 'x-reason': 'processing-error' });
-        channel.ack(msg);
-        this.unexpectedFailures.delete(id);
-        this.logger.error(`parked message in the DLQ after ${failures} unexpected failures`);
-        return;
-      } catch {
-        /* DLQ publish failed as well: fall through and requeue */
-      }
-    }
-
-    this.unexpectedFailures.set(id, failures);
-    await new Promise((r) => setTimeout(r, this.config.reconnectDelayMs));
-    try {
-      channel.nack(msg, false, true);
-    } catch {
-      /* channel already gone: the broker redelivers on its own */
-    }
-  }
-
-  private failureKey(msg: amqp.ConsumeMessage): string {
-    return createHash('sha1').update(msg.content).digest('hex');
-  }
-
-  private async deliverTo(event: MessageCreatedEvent, recipientId: string): Promise<RecipientOutcome> {
->>>>>>> REPLACE
+```diff file=notification-service/src/consumer/notification.consumer.ts
+@@
+ import { BeforeApplicationShutdown, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+ import * as amqp from 'amqplib';
++import { createHash } from 'crypto';
+ import { CONFIG, NotificationConfig } from '../config';
+ import { BrokerService } from '../broker/broker.service';
+@@
+ type RecipientOutcome = 'done' | 'retry';
+ 
++/** After this many unexpected processing errors for the same message it is parked in the DLQ. */
++const MAX_UNEXPECTED_FAILURES = 5;
++
+ @Injectable()
+ export class NotificationConsumer implements OnModuleInit, BeforeApplicationShutdown {
+   private readonly logger = new Logger(NotificationConsumer.name);
+   private current?: { channel: amqp.ConfirmChannel; tag: string };
++  // A Set (not one slot): after a reconnect an old handler may still be running next to a new one.
++  private readonly inflight = new Set<Promise<void>>();
++  private readonly unexpectedFailures = new Map<string, number>();
+-  private inflight?: Promise<void>;
+ 
+   constructor(
+@@
+       this.current = undefined;
+     }
++    await Promise.allSettled([...this.inflight]);
+-    await this.inflight?.catch(() => undefined);
+   }
+ 
+@@
+         return;
+       }
++      const task = this.handle(channel, msg).finally(() => this.inflight.delete(task));
++      this.inflight.add(task);
+-      this.inflight = this.handle(channel, msg).finally(() => {
+-        this.inflight = undefined;
+-      });
+     });
+     this.current = { channel, tag: consumerTag };
+@@
+       }
+       channel.ack(msg);
++      this.unexpectedFailures.delete(this.failureKey(msg));
+     } catch (err) {
++      await this.onUnexpectedFailure(channel, msg, err as Error);
++    }
++  }
++
++  /**
++   * Unexpected failure (Redis/broker hiccup). The message goes back to the broker after a pause,
++   * but only a bounded number of times: after MAX_UNEXPECTED_FAILURES it is parked in the DLQ
++   * (confirmed publish, then ack) so a persistent fault cannot spin forever at ~1 Hz.
++   */
++  private async onUnexpectedFailure(
++    channel: amqp.ConfirmChannel,
++    msg: amqp.ConsumeMessage,
++    err: Error,
++  ): Promise<void> {
++    const id = this.failureKey(msg);
++    const failures = (this.unexpectedFailures.get(id) ?? 0) + 1;
++    this.logger.error(`unexpected failure #${failures}: ${err.message}`);
++
++    if (failures >= MAX_UNEXPECTED_FAILURES) {
+-      // Unexpected failure (Redis/broker hiccup): give the broker the message back after a pause.
+-      this.logger.error(`unexpected failure, requeueing: ${(err as Error).message}`);
+-      await new Promise((r) => setTimeout(r, this.config.reconnectDelayMs));
+       try {
++        await this.publishConfirmed(channel, DLQ, msg, { 'x-reason': 'processing-error' });
++        channel.ack(msg);
++        this.unexpectedFailures.delete(id);
++        this.logger.error(`parked message in the DLQ after ${failures} unexpected failures`);
++        return;
+-        channel.nack(msg, false, true);
+       } catch {
++        /* DLQ publish failed as well: fall through and requeue */
+-        /* channel already gone: the broker redelivers on its own */
+       }
+     }
++
++    this.unexpectedFailures.set(id, failures);
++    await new Promise((r) => setTimeout(r, this.config.reconnectDelayMs));
++    try {
++      channel.nack(msg, false, true);
++    } catch {
++      /* channel already gone: the broker redelivers on its own */
++    }
+   }
+ 
++  private failureKey(msg: amqp.ConsumeMessage): string {
++    return createHash('sha1').update(msg.content).digest('hex');
++  }
++
+   private async deliverTo(event: MessageCreatedEvent, recipientId: string): Promise<RecipientOutcome> {
 ```
 
 ```bash run cwd=notification-service match="Tests:.*passed" timeout=300
@@ -4978,68 +4467,38 @@ Viết test trước. Sink nhận thêm trường `location` để phản hồi 
 
 **Sửa file** `notification-service/test/webhook-sink.ts`:
 
-```edit file=notification-service/test/webhook-sink.ts
-<<<<<<< SEARCH
-  status?: number;
-  delayMs?: number;
-  destroy?: boolean;
-}
-
-export interface WebhookSink {
-=======
-  status?: number;
-  delayMs?: number;
-  destroy?: boolean;
-  /** When set, respond with this Location header (use with a 3xx status). */
-  location?: string;
-}
-
-export interface WebhookSink {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-        return;
-      }
-      res.statusCode = response.status ?? 200;
-      res.end('{}');
-    });
-  });
-=======
-        return;
-      }
-      res.statusCode = response.status ?? 200;
-      if (response.location) res.setHeader('Location', response.location);
-      res.end('{}');
-    });
-  });
->>>>>>> REPLACE
+```diff file=notification-service/test/webhook-sink.ts
+@@
+   delayMs?: number;
+   destroy?: boolean;
++  /** When set, respond with this Location header (use with a 3xx status). */
++  location?: string;
+ }
+ 
+@@
+       }
+       res.statusCode = response.status ?? 200;
++      if (response.location) res.setHeader('Location', response.location);
+       res.end('{}');
+     });
 ```
 
 **Sửa file** `notification-service/src/delivery/webhook.client.spec.ts`:
 
-```edit file=notification-service/src/delivery/webhook.client.spec.ts
-<<<<<<< SEARCH
-    expect(await client.deliver({ event, recipientId: 'u1' })).toBe(expected);
-  });
-
-  it('treats a timeout as retry', async () => {
-    sink.setResponder(() => ({ status: 200, delayMs: 800 }));
-    expect(await client.deliver({ event, recipientId: 'u1' })).toBe('retry');
-=======
-    expect(await client.deliver({ event, recipientId: 'u1' })).toBe(expected);
-  });
-
-  it('does not follow redirects: a 3xx is rejected and only one request is made', async () => {
-    sink.setResponder(() => ({ status: 302, location: sink.url + '?again=1' }));
-
-    expect(await client.deliver({ event, recipientId: 'u1' })).toBe('rejected');
-
-    expect(sink.requests).toHaveLength(1);
-  });
-
-  it('treats a timeout as retry', async () => {
-    sink.setResponder(() => ({ status: 200, delayMs: 800 }));
-    expect(await client.deliver({ event, recipientId: 'u1' })).toBe('retry');
->>>>>>> REPLACE
+```diff file=notification-service/src/delivery/webhook.client.spec.ts
+@@
+   });
+ 
++  it('does not follow redirects: a 3xx is rejected and only one request is made', async () => {
++    sink.setResponder(() => ({ status: 302, location: sink.url + '?again=1' }));
++
++    expect(await client.deliver({ event, recipientId: 'u1' })).toBe('rejected');
++
++    expect(sink.requests).toHaveLength(1);
++  });
++
+   it('treats a timeout as retry', async () => {
+     sink.setResponder(() => ({ status: 200, delayMs: 800 }));
 ```
 
 ```bash run cwd=notification-service expect=fail match="Received: .retry." timeout=300
@@ -5063,23 +4522,13 @@ npx jest src/delivery
 
 **Sửa file** `notification-service/src/delivery/webhook.client.ts`:
 
-```edit file=notification-service/src/delivery/webhook.client.ts
-<<<<<<< SEARCH
-          senderId: event.data.senderId,
-          preview: event.data.preview,
-        }),
-        signal: AbortSignal.timeout(this.config.webhookTimeoutMs),
-      });
-
-=======
-          senderId: event.data.senderId,
-          preview: event.data.preview,
-        }),
-        redirect: 'manual', // never follow a redirect to another host; a 3xx counts as rejected
-        signal: AbortSignal.timeout(this.config.webhookTimeoutMs),
-      });
-
->>>>>>> REPLACE
+```diff file=notification-service/src/delivery/webhook.client.ts
+@@
+           preview: event.data.preview,
+         }),
++        redirect: 'manual', // never follow a redirect to another host; a 3xx counts as rejected
+         signal: AbortSignal.timeout(this.config.webhookTimeoutMs),
+       });
 ```
 
 ```bash run cwd=notification-service match="Tests:.*passed" timeout=300
@@ -5102,59 +4551,49 @@ npx jest src/delivery
 
 **Sửa file** `src/messaging/event.publisher.ts`:
 
-```edit file=src/messaging/event.publisher.ts
-<<<<<<< SEARCH
-          () => reject(new Error(`no broker confirm within ${this.options.confirmTimeoutMs}ms`)),
-          this.options.confirmTimeoutMs,
-        );
-        channel.publish(
-          EXCHANGE,
-          ROUTING_KEY,
-          Buffer.from(JSON.stringify(event)),
-          {
-            persistent: true,
-            contentType: 'application/json',
-            messageId: event.eventId,
-            headers: { 'x-correlation-id': event.correlationId },
-          },
-          (err) => {
-            clearTimeout(timer);
-            if (err) reject(err);
-            else resolve();
-          },
-        );
-      });
-      this.stats.published++;
-    } catch (err) {
-=======
-          () => reject(new Error(`no broker confirm within ${this.options.confirmTimeoutMs}ms`)),
-          this.options.confirmTimeoutMs,
-        );
-        try {
-          channel.publish(
-            EXCHANGE,
-            ROUTING_KEY,
-            Buffer.from(JSON.stringify(event)),
-            {
-              persistent: true,
-              contentType: 'application/json',
-              messageId: event.eventId,
-              headers: { 'x-correlation-id': event.correlationId },
-            },
-            (err) => {
-              clearTimeout(timer);
-              if (err) reject(err);
-              else resolve();
-            },
-          );
-        } catch (err) {
-          clearTimeout(timer);
-          reject(err);
-        }
-      });
-      this.stats.published++;
-    } catch (err) {
->>>>>>> REPLACE
+```diff file=src/messaging/event.publisher.ts
+@@
+           this.options.confirmTimeoutMs,
+         );
++        try {
++          channel.publish(
++            EXCHANGE,
++            ROUTING_KEY,
++            Buffer.from(JSON.stringify(event)),
++            {
++              persistent: true,
++              contentType: 'application/json',
++              messageId: event.eventId,
++              headers: { 'x-correlation-id': event.correlationId },
++            },
++            (err) => {
++              clearTimeout(timer);
++              if (err) reject(err);
++              else resolve();
++            },
++          );
++        } catch (err) {
++          clearTimeout(timer);
++          reject(err);
++        }
+-        channel.publish(
+-          EXCHANGE,
+-          ROUTING_KEY,
+-          Buffer.from(JSON.stringify(event)),
+-          {
+-            persistent: true,
+-            contentType: 'application/json',
+-            messageId: event.eventId,
+-            headers: { 'x-correlation-id': event.correlationId },
+-          },
+-          (err) => {
+-            clearTimeout(timer);
+-            if (err) reject(err);
+-            else resolve();
+-          },
+-        );
+       });
+       this.stats.published++;
 ```
 
 ### Bước cuối — chạy lại mọi thứ và commit

@@ -307,159 +307,108 @@ Analytics:
 
 **Sửa file** `analytics-service/src/consumer/analytics.lifecycle.spec.ts`:
 
-```edit file=analytics-service/src/consumer/analytics.lifecycle.spec.ts
-<<<<<<< SEARCH
-import { PrismaService } from '../prisma/prisma.service';
-import { cleanDatabase } from '../../test/db-cleanup';
-import { resetBroker } from '../../test/broker';
-import { readEvent, waitFor } from '../../test/harness';
-import * as amqp from 'amqplib';
-
-describe('analytics-service lifecycle', () => {
-=======
-import { PrismaService } from '../prisma/prisma.service';
-import { cleanDatabase } from '../../test/db-cleanup';
-import { resetBroker } from '../../test/broker';
-import { AnalyticsConsumer } from './analytics.consumer';
-import { createHarness, readEvent, waitFor } from '../../test/harness';
-import * as amqp from 'amqplib';
-
-describe('analytics-service lifecycle', () => {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    await expect(app.close()).resolves.toBeUndefined();
-    await resetBroker(url);
-  });
-});
-=======
-    await expect(app.close()).resolves.toBeUndefined();
-    await resetBroker(url);
-  });
-
-  it('isConsuming follows the connection: true, false after the connection drops, true again after reconnect', async () => {
-    const h = await createHarness({ reconnectDelayMs: 1500 });
-    const consumer = h.moduleRef.get(AnalyticsConsumer);
-    const broker = h.moduleRef.get(BrokerService);
-    try {
-      await waitFor(() => consumer.isConsuming());
-      expect(consumer.isConsuming()).toBe(true);
-
-      await broker.restart();
-      await waitFor(() => !consumer.isConsuming());
-      expect(consumer.isConsuming()).toBe(false);
-
-      await waitFor(() => consumer.isConsuming());
-      expect(consumer.isConsuming()).toBe(true);
-    } finally {
-      await h.close();
-    }
-  });
-});
->>>>>>> REPLACE
+```diff file=analytics-service/src/consumer/analytics.lifecycle.spec.ts
+@@
+ import { cleanDatabase } from '../../test/db-cleanup';
+ import { resetBroker } from '../../test/broker';
++import { AnalyticsConsumer } from './analytics.consumer';
++import { createHarness, readEvent, waitFor } from '../../test/harness';
+-import { readEvent, waitFor } from '../../test/harness';
+ import * as amqp from 'amqplib';
+ 
+@@
+     await resetBroker(url);
+   });
++
++  it('isConsuming follows the connection: true, false after the connection drops, true again after reconnect', async () => {
++    const h = await createHarness({ reconnectDelayMs: 1500 });
++    const consumer = h.moduleRef.get(AnalyticsConsumer);
++    const broker = h.moduleRef.get(BrokerService);
++    try {
++      await waitFor(() => consumer.isConsuming());
++      expect(consumer.isConsuming()).toBe(true);
++
++      await broker.restart();
++      await waitFor(() => !consumer.isConsuming());
++      expect(consumer.isConsuming()).toBe(false);
++
++      await waitFor(() => consumer.isConsuming());
++      expect(consumer.isConsuming()).toBe(true);
++    } finally {
++      await h.close();
++    }
++  });
+ });
 ```
 
 Search:
 
 **Sửa file** `search-service/src/consumer/search.lifecycle.spec.ts`:
 
-```edit file=search-service/src/consumer/search.lifecycle.spec.ts
-<<<<<<< SEARCH
-import { MessageIndex } from '../search/message-index';
-import { resetBroker } from '../../test/broker';
-import { esClient, refresh, resetIndex } from '../../test/es';
-import { createdEvent, waitFor } from '../../test/harness';
-
-describe('search-service lifecycle', () => {
-  it('starts without a broker and connects, then consumes, once the broker is reachable', async () => {
-=======
-import { MessageIndex } from '../search/message-index';
-import { resetBroker } from '../../test/broker';
-import { esClient, refresh, resetIndex } from '../../test/es';
-import { createdEvent, createHarness, waitFor } from '../../test/harness';
-
-describe('search-service lifecycle', () => {
-  it('starts without a broker and connects, then consumes, once the broker is reachable', async () => {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      await resetBroker(url);
-    }
-  });
-});
-=======
-      await resetBroker(url);
-    }
-  });
-
-  it('isConsuming follows the connection: true, false after the connection drops, true again after reconnect', async () => {
-    const h = await createHarness({ reconnectDelayMs: 1500 });
-    const consumer = h.moduleRef.get(SearchConsumer);
-    const broker = h.moduleRef.get(BrokerService);
-    try {
-      await waitFor(() => consumer.isConsuming());
-      expect(consumer.isConsuming()).toBe(true);
-
-      await broker.restart();
-      await waitFor(() => !consumer.isConsuming());
-      expect(consumer.isConsuming()).toBe(false);
-
-      await waitFor(() => consumer.isConsuming());
-      expect(consumer.isConsuming()).toBe(true);
-    } finally {
-      await h.close();
-    }
-  });
-});
->>>>>>> REPLACE
+```diff file=search-service/src/consumer/search.lifecycle.spec.ts
+@@
+ import { resetBroker } from '../../test/broker';
+ import { esClient, refresh, resetIndex } from '../../test/es';
++import { createdEvent, createHarness, waitFor } from '../../test/harness';
+-import { createdEvent, waitFor } from '../../test/harness';
+ 
+ describe('search-service lifecycle', () => {
+@@
+     }
+   });
++
++  it('isConsuming follows the connection: true, false after the connection drops, true again after reconnect', async () => {
++    const h = await createHarness({ reconnectDelayMs: 1500 });
++    const consumer = h.moduleRef.get(SearchConsumer);
++    const broker = h.moduleRef.get(BrokerService);
++    try {
++      await waitFor(() => consumer.isConsuming());
++      expect(consumer.isConsuming()).toBe(true);
++
++      await broker.restart();
++      await waitFor(() => !consumer.isConsuming());
++      expect(consumer.isConsuming()).toBe(false);
++
++      await waitFor(() => consumer.isConsuming());
++      expect(consumer.isConsuming()).toBe(true);
++    } finally {
++      await h.close();
++    }
++  });
+ });
 ```
 
 Notification:
 
 **Sửa file** `notification-service/src/consumer/notification.lifecycle.spec.ts`:
 
-```edit file=notification-service/src/consumer/notification.lifecycle.spec.ts
-<<<<<<< SEARCH
-import { execFileSync, spawnSync } from 'child_process';
-import { createHarness, Harness, makeEvent, waitFor } from '../../test/harness';
-import { BrokerService } from '../broker/broker.service';
-import { withChannel } from '../../test/broker';
-
-const hasRabbitmqctl = spawnSync('rabbitmqctl', ['--version']).status === 0;
-=======
-import { execFileSync, spawnSync } from 'child_process';
-import { createHarness, Harness, makeEvent, waitFor } from '../../test/harness';
-import { BrokerService } from '../broker/broker.service';
-import { NotificationConsumer } from './notification.consumer';
-import { withChannel } from '../../test/broker';
-
-const hasRabbitmqctl = spawnSync('rabbitmqctl', ['--version']).status === 0;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-    await h.closeApp(); // must not hang or throw
-  });
-});
-=======
-
-    await h.closeApp(); // must not hang or throw
-  });
-
-  it('isConsuming follows the connection: true, false after the connection drops, true again after reconnect', async () => {
-    h = await createHarness({ reconnectDelayMs: 1500 });
-    const consumer = h.moduleRef.get(NotificationConsumer);
-    const broker = h.moduleRef.get(BrokerService);
-
-    await waitFor(() => consumer.isConsuming());
-    expect(consumer.isConsuming()).toBe(true);
-
-    await broker.restart();
-    await waitFor(() => !consumer.isConsuming());
-    expect(consumer.isConsuming()).toBe(false);
-
-    await waitFor(() => consumer.isConsuming());
-    expect(consumer.isConsuming()).toBe(true);
-  });
-});
->>>>>>> REPLACE
+```diff file=notification-service/src/consumer/notification.lifecycle.spec.ts
+@@
+ import { createHarness, Harness, makeEvent, waitFor } from '../../test/harness';
+ import { BrokerService } from '../broker/broker.service';
++import { NotificationConsumer } from './notification.consumer';
+ import { withChannel } from '../../test/broker';
+ 
+@@
+     await h.closeApp(); // must not hang or throw
+   });
++
++  it('isConsuming follows the connection: true, false after the connection drops, true again after reconnect', async () => {
++    h = await createHarness({ reconnectDelayMs: 1500 });
++    const consumer = h.moduleRef.get(NotificationConsumer);
++    const broker = h.moduleRef.get(BrokerService);
++
++    await waitFor(() => consumer.isConsuming());
++    expect(consumer.isConsuming()).toBe(true);
++
++    await broker.restart();
++    await waitFor(() => !consumer.isConsuming());
++    expect(consumer.isConsuming()).toBe(false);
++
++    await waitFor(() => consumer.isConsuming());
++    expect(consumer.isConsuming()).toBe(true);
++  });
+ });
 ```
 
 Chạy ba spec — phải **đỏ**, nhưng mỗi service đỏ theo một cách khác nhau (đó cũng là bằng chứng test kiểm đúng thứ cần kiểm):
@@ -487,164 +436,103 @@ Search-service **đã có** `isConsuming()` nên biên dịch được; test đ�
 
 **Sửa file** `analytics-service/src/broker/broker.service.ts`:
 
-```edit file=analytics-service/src/broker/broker.service.ts
-<<<<<<< SEARCH
-    return this.channel !== undefined;
-  }
-
-  /** The first attempt is awaited; a failure schedules a retry instead of throwing. */
-  async onModuleInit(): Promise<void> {
-    await this.connect();
-=======
-    return this.channel !== undefined;
-  }
-
-  /** The channel currently held; undefined while disconnected (or shutting down). */
-  currentChannel(): amqp.ConfirmChannel | undefined {
-    return this.channel;
-  }
-
-  /** The first attempt is awaited; a failure schedules a retry instead of throwing. */
-  async onModuleInit(): Promise<void> {
-    await this.connect();
->>>>>>> REPLACE
+```diff file=analytics-service/src/broker/broker.service.ts
+@@
+   }
+ 
++  /** The channel currently held; undefined while disconnected (or shutting down). */
++  currentChannel(): amqp.ConfirmChannel | undefined {
++    return this.channel;
++  }
++
+   /** The first attempt is awaited; a failure schedules a retry instead of throwing. */
+   async onModuleInit(): Promise<void> {
 ```
 
 **Sửa file** `search-service/src/broker/broker.service.ts`:
 
-```edit file=search-service/src/broker/broker.service.ts
-<<<<<<< SEARCH
-    return this.channel !== undefined;
-  }
-
-  /** The first attempt is awaited; a failure schedules a retry instead of throwing. */
-  async onModuleInit(): Promise<void> {
-    await this.connect();
-=======
-    return this.channel !== undefined;
-  }
-
-  /** The channel currently held; undefined while disconnected (or shutting down). */
-  currentChannel(): amqp.ConfirmChannel | undefined {
-    return this.channel;
-  }
-
-  /** The first attempt is awaited; a failure schedules a retry instead of throwing. */
-  async onModuleInit(): Promise<void> {
-    await this.connect();
->>>>>>> REPLACE
+```diff file=search-service/src/broker/broker.service.ts
+@@
+   }
+ 
++  /** The channel currently held; undefined while disconnected (or shutting down). */
++  currentChannel(): amqp.ConfirmChannel | undefined {
++    return this.channel;
++  }
++
+   /** The first attempt is awaited; a failure schedules a retry instead of throwing. */
+   async onModuleInit(): Promise<void> {
 ```
 
 **Sửa file** `notification-service/src/broker/broker.service.ts`:
 
-```edit file=notification-service/src/broker/broker.service.ts
-<<<<<<< SEARCH
-    return this.channel !== undefined;
-  }
-
-  /** The first attempt is awaited; a failure schedules a retry instead of throwing. */
-  async onModuleInit(): Promise<void> {
-    await this.connect();
-=======
-    return this.channel !== undefined;
-  }
-
-  /** The channel currently held; undefined while disconnected (or shutting down). */
-  currentChannel(): amqp.ConfirmChannel | undefined {
-    return this.channel;
-  }
-
-  /** The first attempt is awaited; a failure schedules a retry instead of throwing. */
-  async onModuleInit(): Promise<void> {
-    await this.connect();
->>>>>>> REPLACE
+```diff file=notification-service/src/broker/broker.service.ts
+@@
+   }
+ 
++  /** The channel currently held; undefined while disconnected (or shutting down). */
++  currentChannel(): amqp.ConfirmChannel | undefined {
++    return this.channel;
++  }
++
+   /** The first attempt is awaited; a failure schedules a retry instead of throwing. */
+   async onModuleInit(): Promise<void> {
 ```
 
 **2b. `isConsuming()` ở ba consumer.**
 
 **Sửa file** `analytics-service/src/consumer/analytics.consumer.ts`:
 
-```edit file=analytics-service/src/consumer/analytics.consumer.ts
-<<<<<<< SEARCH
-    this.broker.onReady((channel) => this.start(channel));
-  }
-
-  async beforeApplicationShutdown(): Promise<void> {
-    if (this.current) {
-      await this.current.channel.cancel(this.current.tag).catch(() => undefined);
-=======
-    this.broker.onReady((channel) => this.start(channel));
-  }
-
-  /**
-   * True only while the consumer is registered on the broker's current channel: false once that
-   * connection drops (the stale `current` points at a dead channel) until the reconnect consumes again.
-   */
-  isConsuming(): boolean {
-    return this.current !== undefined && this.current.channel === this.broker.currentChannel();
-  }
-
-  async beforeApplicationShutdown(): Promise<void> {
-    if (this.current) {
-      await this.current.channel.cancel(this.current.tag).catch(() => undefined);
->>>>>>> REPLACE
+```diff file=analytics-service/src/consumer/analytics.consumer.ts
+@@
+   }
+ 
++  /**
++   * True only while the consumer is registered on the broker's current channel: false once that
++   * connection drops (the stale `current` points at a dead channel) until the reconnect consumes again.
++   */
++  isConsuming(): boolean {
++    return this.current !== undefined && this.current.channel === this.broker.currentChannel();
++  }
++
+   async beforeApplicationShutdown(): Promise<void> {
+     if (this.current) {
 ```
 
 **Sửa file** `search-service/src/consumer/search.consumer.ts`:
 
-```edit file=search-service/src/consumer/search.consumer.ts
-<<<<<<< SEARCH
-    });
-  }
-
-  /** True once channel.consume has returned, i.e. messages are actually being delivered. */
-  isConsuming(): boolean {
-    return this.current !== undefined;
-  }
-
-  async beforeApplicationShutdown(): Promise<void> {
-=======
-    });
-  }
-
-  /**
-   * True only while the consumer is registered on the broker's current channel: false once that
-   * connection drops (the stale `current` points at a dead channel) until the reconnect consumes again.
-   */
-  isConsuming(): boolean {
-    return this.current !== undefined && this.current.channel === this.broker.currentChannel();
-  }
-
-  async beforeApplicationShutdown(): Promise<void> {
->>>>>>> REPLACE
+```diff file=search-service/src/consumer/search.consumer.ts
+@@
+   }
+ 
++  /**
++   * True only while the consumer is registered on the broker's current channel: false once that
++   * connection drops (the stale `current` points at a dead channel) until the reconnect consumes again.
++   */
+-  /** True once channel.consume has returned, i.e. messages are actually being delivered. */
+   isConsuming(): boolean {
++    return this.current !== undefined && this.current.channel === this.broker.currentChannel();
+-    return this.current !== undefined;
+   }
+ 
 ```
 
 **Sửa file** `notification-service/src/consumer/notification.consumer.ts`:
 
-```edit file=notification-service/src/consumer/notification.consumer.ts
-<<<<<<< SEARCH
-    this.broker.onReady((channel) => this.start(channel));
-  }
-
-  async beforeApplicationShutdown(): Promise<void> {
-    if (this.current) {
-      await this.current.channel.cancel(this.current.tag).catch(() => undefined);
-=======
-    this.broker.onReady((channel) => this.start(channel));
-  }
-
-  /**
-   * True only while the consumer is registered on the broker's current channel: false once that
-   * connection drops (the stale `current` points at a dead channel) until the reconnect consumes again.
-   */
-  isConsuming(): boolean {
-    return this.current !== undefined && this.current.channel === this.broker.currentChannel();
-  }
-
-  async beforeApplicationShutdown(): Promise<void> {
-    if (this.current) {
-      await this.current.channel.cancel(this.current.tag).catch(() => undefined);
->>>>>>> REPLACE
+```diff file=notification-service/src/consumer/notification.consumer.ts
+@@
+   }
+ 
++  /**
++   * True only while the consumer is registered on the broker's current channel: false once that
++   * connection drops (the stale `current` points at a dead channel) until the reconnect consumes again.
++   */
++  isConsuming(): boolean {
++    return this.current !== undefined && this.current.channel === this.broker.currentChannel();
++  }
++
+   async beforeApplicationShutdown(): Promise<void> {
+     if (this.current) {
 ```
 
 Bốn câu hỏi cho dòng quan trọng nhất, `this.current.channel === this.broker.currentChannel()`:
@@ -1274,39 +1162,19 @@ export class HealthModule {}
 
 **Sửa file** `src/app.module.ts`:
 
-```edit file=src/app.module.ts
-<<<<<<< SEARCH
-import { PresenceModule } from './realtime/presence.module';
-import { RedisModule } from './redis/redis.module';
-import { MessagingModule } from './messaging/messaging.module';
-
-@Module({
-  imports: [
-=======
-import { PresenceModule } from './realtime/presence.module';
-import { RedisModule } from './redis/redis.module';
-import { MessagingModule } from './messaging/messaging.module';
-import { HealthModule } from './health/health.module';
-
-@Module({
-  imports: [
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    RoomsModule,
-    PresenceModule,
-    MessagingModule,
-  ],
-})
-export class AppModule {}
-=======
-    RoomsModule,
-    PresenceModule,
-    MessagingModule,
-    HealthModule,
-  ],
-})
-export class AppModule {}
->>>>>>> REPLACE
+```diff file=src/app.module.ts
+@@
+ import { RedisModule } from './redis/redis.module';
+ import { MessagingModule } from './messaging/messaging.module';
++import { HealthModule } from './health/health.module';
+ 
+ @Module({
+@@
+     PresenceModule,
+     MessagingModule,
++    HealthModule,
+   ],
+ })
 ```
 
 ```bash run timeout=600 match="Tests:.*passed"
@@ -1941,27 +1809,17 @@ export class HealthModule {}
 
 **Sửa file** `auth-service/src/app.module.ts`:
 
-```edit file=auth-service/src/app.module.ts
-<<<<<<< SEARCH
-import { ConfigModule } from '@nestjs/config';
-import { PrismaModule } from './prisma/prisma.module';
-import { AuthModule } from './auth/auth.module';
-
-@Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, AuthModule],
-})
-export class AppModule {}
-=======
-import { ConfigModule } from '@nestjs/config';
-import { PrismaModule } from './prisma/prisma.module';
-import { AuthModule } from './auth/auth.module';
-import { HealthModule } from './health/health.module';
-
-@Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, AuthModule, HealthModule],
-})
-export class AppModule {}
->>>>>>> REPLACE
+```diff file=auth-service/src/app.module.ts
+@@
+ import { PrismaModule } from './prisma/prisma.module';
+ import { AuthModule } from './auth/auth.module';
++import { HealthModule } from './health/health.module';
+ 
+ @Module({
++  imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, AuthModule, HealthModule],
+-  imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, AuthModule],
+ })
+ export class AppModule {}
 ```
 
 Gateway:
@@ -2129,40 +1987,20 @@ export class HealthModule {}
 
 **Sửa file** `gateway/src/app.module.ts`:
 
-```edit file=gateway/src/app.module.ts
-<<<<<<< SEARCH
-import { PassportModule } from '@nestjs/passport';
-import { RedisModule } from './redis/redis.module';
-import { AuthModule } from './auth/auth.module';
-import { ProxyController } from './proxy/proxy.controller';
-import { WsTicketController } from './realtime/ws-ticket.controller';
-import { WsTicketService } from './realtime/ws-ticket.service';
-=======
-import { PassportModule } from '@nestjs/passport';
-import { RedisModule } from './redis/redis.module';
-import { AuthModule } from './auth/auth.module';
-import { HealthModule } from './health/health.module';
-import { ProxyController } from './proxy/proxy.controller';
-import { WsTicketController } from './realtime/ws-ticket.controller';
-import { WsTicketService } from './realtime/ws-ticket.service';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    HttpModule,
-    PassportModule,
-    AuthModule,
-  ],
-  controllers: [ProxyController, WsTicketController],
-  providers: [
-=======
-    HttpModule,
-    PassportModule,
-    AuthModule,
-    // /health/* is served by the gateway itself; no proxy route matches it.
-    HealthModule,
-  ],
-  controllers: [ProxyController, WsTicketController],
-  providers: [
->>>>>>> REPLACE
+```diff file=gateway/src/app.module.ts
+@@
+ import { RedisModule } from './redis/redis.module';
+ import { AuthModule } from './auth/auth.module';
++import { HealthModule } from './health/health.module';
+ import { ProxyController } from './proxy/proxy.controller';
+ import { WsTicketController } from './realtime/ws-ticket.controller';
+@@
+     PassportModule,
+     AuthModule,
++    // /health/* is served by the gateway itself; no proxy route matches it.
++    HealthModule,
+   ],
+   controllers: [ProxyController, WsTicketController],
 ```
 
 ```bash run cwd=auth-service timeout=600 match="Tests:.*passed"
@@ -2745,113 +2583,77 @@ Bốn câu hỏi cho `ConsumerModule`:
 
 **Sửa file** `analytics-service/src/app.module.ts`:
 
-```edit file=analytics-service/src/app.module.ts
-<<<<<<< SEARCH
-import { Module } from '@nestjs/common';
-import { ConfigModule } from './config.module';
-import { PrismaModule } from './prisma/prisma.module';
-import { AnalyticsRepository } from './analytics/analytics.repository';
-import { BrokerService } from './broker/broker.service';
-import { AnalyticsConsumer } from './consumer/analytics.consumer';
-import { StatsController } from './stats/stats.controller';
-import { InternalSecretGuard } from './stats/internal-secret.guard';
-
-@Module({
-  imports: [ConfigModule, PrismaModule],
-  controllers: [StatsController],
-  providers: [AnalyticsRepository, BrokerService, AnalyticsConsumer, InternalSecretGuard],
-})
-export class AppModule {}
-=======
-import { Module } from '@nestjs/common';
-import { ConfigModule } from './config.module';
-import { PrismaModule } from './prisma/prisma.module';
-import { ConsumerModule } from './consumer/consumer.module';
-import { HealthModule } from './health/health.module';
-import { StatsController } from './stats/stats.controller';
-import { InternalSecretGuard } from './stats/internal-secret.guard';
-
-@Module({
-  imports: [ConfigModule, PrismaModule, ConsumerModule, HealthModule],
-  controllers: [StatsController],
-  providers: [InternalSecretGuard],
-})
-export class AppModule {}
->>>>>>> REPLACE
+```diff file=analytics-service/src/app.module.ts
+@@
+ import { ConfigModule } from './config.module';
+ import { PrismaModule } from './prisma/prisma.module';
++import { ConsumerModule } from './consumer/consumer.module';
++import { HealthModule } from './health/health.module';
+-import { AnalyticsRepository } from './analytics/analytics.repository';
+-import { BrokerService } from './broker/broker.service';
+-import { AnalyticsConsumer } from './consumer/analytics.consumer';
+ import { StatsController } from './stats/stats.controller';
+ import { InternalSecretGuard } from './stats/internal-secret.guard';
+ 
+ @Module({
++  imports: [ConfigModule, PrismaModule, ConsumerModule, HealthModule],
+-  imports: [ConfigModule, PrismaModule],
+   controllers: [StatsController],
++  providers: [InternalSecretGuard],
+-  providers: [AnalyticsRepository, BrokerService, AnalyticsConsumer, InternalSecretGuard],
+ })
+ export class AppModule {}
 ```
 
 **Sửa file** `search-service/src/app.module.ts`:
 
-```edit file=search-service/src/app.module.ts
-<<<<<<< SEARCH
-import { Module } from '@nestjs/common';
-import { Client } from '@elastic/elasticsearch';
-import { ConfigModule } from './config.module';
-import { CONFIG, SearchConfig } from './config';
-import { BrokerService } from './broker/broker.service';
-import { SearchConsumer } from './consumer/search.consumer';
-import { ES_CLIENT, EsClientCloser } from './search/es-client';
-import { MessageIndex } from './search/message-index';
-import { AuthModule } from './auth/auth.module';
-import { InternalChatClient } from './chat/internal-chat.client';
-import { MembershipGuard } from './chat/membership.guard';
-import { SearchController } from './search/search.controller';
-
-// Bounds a hung Elasticsearch so it cannot hold a search request or startup ensureIndex for 30 s.
-const ES_REQUEST_TIMEOUT_MS = 5000;
-
-@Module({
-  imports: [ConfigModule, AuthModule],
-  controllers: [SearchController],
-  providers: [
-    {
-      provide: ES_CLIENT,
-      inject: [CONFIG],
-      // No client-side retries: the retry queue is the single, bounded retry mechanism.
-      useFactory: (c: SearchConfig) => new Client({ node: c.esUrl, maxRetries: 0, requestTimeout: ES_REQUEST_TIMEOUT_MS }),
-    },
-    {
-      provide: MessageIndex,
-      inject: [ES_CLIENT, CONFIG],
-      useFactory: (client: Client, c: SearchConfig) => new MessageIndex(client, c.esIndex),
-    },
-    {
-      provide: InternalChatClient,
-      inject: [CONFIG],
-      useFactory: (c: SearchConfig) => new InternalChatClient(c.chatServiceUrl, c.internalSecret),
-    },
-    MembershipGuard,
-    EsClientCloser,
-    BrokerService,
-    SearchConsumer,
-  ],
-})
-export class AppModule {}
-=======
-import { Module } from '@nestjs/common';
-import { ConfigModule } from './config.module';
-import { CONFIG, SearchConfig } from './config';
-import { ConsumerModule } from './consumer/consumer.module';
-import { HealthModule } from './health/health.module';
-import { AuthModule } from './auth/auth.module';
-import { InternalChatClient } from './chat/internal-chat.client';
-import { MembershipGuard } from './chat/membership.guard';
-import { SearchController } from './search/search.controller';
-
-@Module({
-  imports: [ConfigModule, AuthModule, ConsumerModule, HealthModule],
-  controllers: [SearchController],
-  providers: [
-    {
-      provide: InternalChatClient,
-      inject: [CONFIG],
-      useFactory: (c: SearchConfig) => new InternalChatClient(c.chatServiceUrl, c.internalSecret),
-    },
-    MembershipGuard,
-  ],
-})
-export class AppModule {}
->>>>>>> REPLACE
+```diff file=search-service/src/app.module.ts
+@@
+ import { Module } from '@nestjs/common';
+-import { Client } from '@elastic/elasticsearch';
+ import { ConfigModule } from './config.module';
+ import { CONFIG, SearchConfig } from './config';
++import { ConsumerModule } from './consumer/consumer.module';
++import { HealthModule } from './health/health.module';
+-import { BrokerService } from './broker/broker.service';
+-import { SearchConsumer } from './consumer/search.consumer';
+-import { ES_CLIENT, EsClientCloser } from './search/es-client';
+-import { MessageIndex } from './search/message-index';
+ import { AuthModule } from './auth/auth.module';
+ import { InternalChatClient } from './chat/internal-chat.client';
+@@
+ import { SearchController } from './search/search.controller';
+ 
+-// Bounds a hung Elasticsearch so it cannot hold a search request or startup ensureIndex for 30 s.
+-const ES_REQUEST_TIMEOUT_MS = 5000;
+-
+ @Module({
++  imports: [ConfigModule, AuthModule, ConsumerModule, HealthModule],
+-  imports: [ConfigModule, AuthModule],
+   controllers: [SearchController],
+   providers: [
+     {
+-      provide: ES_CLIENT,
+-      inject: [CONFIG],
+-      // No client-side retries: the retry queue is the single, bounded retry mechanism.
+-      useFactory: (c: SearchConfig) => new Client({ node: c.esUrl, maxRetries: 0, requestTimeout: ES_REQUEST_TIMEOUT_MS }),
+-    },
+-    {
+-      provide: MessageIndex,
+-      inject: [ES_CLIENT, CONFIG],
+-      useFactory: (client: Client, c: SearchConfig) => new MessageIndex(client, c.esIndex),
+-    },
+-    {
+       provide: InternalChatClient,
+       inject: [CONFIG],
+@@
+     },
+     MembershipGuard,
+-    EsClientCloser,
+-    BrokerService,
+-    SearchConsumer,
+   ],
+ })
 ```
 
 **2c. Các file health.** Hai file generic (bản sao nguyên văn của Task 2) và module riêng:
@@ -3247,65 +3049,33 @@ git add -A && git commit -qm "feat(analytics-service,search-service): add live a
 
 **Sửa file** `notification-service/src/config.spec.ts`:
 
-```edit file=notification-service/src/config.spec.ts
-<<<<<<< SEARCH
-      processingTtlMs: 60000,
-      doneTtlSec: 604800,
-      reconnectDelayMs: 1000,
-    });
-  });
-
-=======
-      processingTtlMs: 60000,
-      doneTtlSec: 604800,
-      reconnectDelayMs: 1000,
-      healthPort: 3050,
-    });
-  });
-
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      REDIS_URL: 'redis://r:1/2',
-      RETRY_TTL_MS: '100, 200,300',
-      WEBHOOK_TIMEOUT_MS: '500',
-    });
-
-    expect(c.redisUrl).toBe('redis://r:1/2');
-    expect(c.retryTtlMs).toEqual([100, 200, 300]);
-    expect(c.webhookTimeoutMs).toBe(500);
-  });
-
-  it.each([
-=======
-      REDIS_URL: 'redis://r:1/2',
-      RETRY_TTL_MS: '100, 200,300',
-      WEBHOOK_TIMEOUT_MS: '500',
-      HEALTH_PORT: '4050',
-    });
-
-    expect(c.redisUrl).toBe('redis://r:1/2');
-    expect(c.retryTtlMs).toEqual([100, 200, 300]);
-    expect(c.webhookTimeoutMs).toBe(500);
-    expect(c.healthPort).toBe(4050);
-  });
-
-  it.each([
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  it.each(['1,2', '1,2,3,4', 'a,b,c', '1,0,3', '1,-2,3'])('rejects RETRY_TTL_MS=%s', (value) => {
-    expect(() => loadConfig({ ...base, RETRY_TTL_MS: value })).toThrow(/RETRY_TTL_MS/);
-  });
-});
-=======
-  it.each(['1,2', '1,2,3,4', 'a,b,c', '1,0,3', '1,-2,3'])('rejects RETRY_TTL_MS=%s', (value) => {
-    expect(() => loadConfig({ ...base, RETRY_TTL_MS: value })).toThrow(/RETRY_TTL_MS/);
-  });
-
-  it.each(['0', '-1', '1.5', 'abc'])('rejects HEALTH_PORT=%s', (value) => {
-    expect(() => loadConfig({ ...base, HEALTH_PORT: value })).toThrow(/HEALTH_PORT/);
-  });
-});
->>>>>>> REPLACE
+```diff file=notification-service/src/config.spec.ts
+@@
+       doneTtlSec: 604800,
+       reconnectDelayMs: 1000,
++      healthPort: 3050,
+     });
+   });
+@@
+       RETRY_TTL_MS: '100, 200,300',
+       WEBHOOK_TIMEOUT_MS: '500',
++      HEALTH_PORT: '4050',
+     });
+ 
+@@
+     expect(c.retryTtlMs).toEqual([100, 200, 300]);
+     expect(c.webhookTimeoutMs).toBe(500);
++    expect(c.healthPort).toBe(4050);
+   });
+ 
+@@
+     expect(() => loadConfig({ ...base, RETRY_TTL_MS: value })).toThrow(/RETRY_TTL_MS/);
+   });
++
++  it.each(['0', '-1', '1.5', 'abc'])('rejects HEALTH_PORT=%s', (value) => {
++    expect(() => loadConfig({ ...base, HEALTH_PORT: value })).toThrow(/HEALTH_PORT/);
++  });
+ });
 ```
 
 ```bash run cwd=notification-service expect=fail match="TS2353|TS2339"
@@ -3735,38 +3505,20 @@ npm ls @nestjs/platform-express
 
 **Sửa file** `notification-service/src/config.ts`:
 
-```edit file=notification-service/src/config.ts
-<<<<<<< SEARCH
-  /** How long `done`/`rejected` idempotency marks are kept (s). */
-  doneTtlSec: number;
-  reconnectDelayMs: number;
-}
-
-function required(env: NodeJS.ProcessEnv, name: string): string {
-=======
-  /** How long `done`/`rejected` idempotency marks are kept (s). */
-  doneTtlSec: number;
-  reconnectDelayMs: number;
-  /** Port of the health-only HTTP listener (/health/live, /health/ready). */
-  healthPort: number;
-}
-
-function required(env: NodeJS.ProcessEnv, name: string): string {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    processingTtlMs: positiveInt(env, 'PROCESSING_TTL_MS', 60000),
-    doneTtlSec: positiveInt(env, 'DONE_TTL_SEC', 604800),
-    reconnectDelayMs: positiveInt(env, 'RECONNECT_DELAY_MS', 1000),
-  };
-}
-=======
-    processingTtlMs: positiveInt(env, 'PROCESSING_TTL_MS', 60000),
-    doneTtlSec: positiveInt(env, 'DONE_TTL_SEC', 604800),
-    reconnectDelayMs: positiveInt(env, 'RECONNECT_DELAY_MS', 1000),
-    healthPort: positiveInt(env, 'HEALTH_PORT', 3050),
-  };
-}
->>>>>>> REPLACE
+```diff file=notification-service/src/config.ts
+@@
+   doneTtlSec: number;
+   reconnectDelayMs: number;
++  /** Port of the health-only HTTP listener (/health/live, /health/ready). */
++  healthPort: number;
+ }
+ 
+@@
+     doneTtlSec: positiveInt(env, 'DONE_TTL_SEC', 604800),
+     reconnectDelayMs: positiveInt(env, 'RECONNECT_DELAY_MS', 1000),
++    healthPort: positiveInt(env, 'HEALTH_PORT', 3050),
+   };
+ }
 ```
 
 ```bash run cwd=notification-service match="Tests:.*passed"
@@ -3796,34 +3548,24 @@ export class ConsumerModule {}
 
 **Sửa file** `notification-service/src/app.module.ts`:
 
-```edit file=notification-service/src/app.module.ts
-<<<<<<< SEARCH
-import { Module } from '@nestjs/common';
-import { ConfigModule } from './config.module';
-import { RedisModule } from './redis/redis.module';
-import { BrokerService } from './broker/broker.service';
-import { IdempotencyService } from './idempotency/idempotency.service';
-import { WebhookClient } from './delivery/webhook.client';
-import { NotificationConsumer } from './consumer/notification.consumer';
-
-@Module({
-  imports: [ConfigModule, RedisModule],
-  providers: [BrokerService, IdempotencyService, WebhookClient, NotificationConsumer],
-})
-export class AppModule {}
-=======
-import { Module } from '@nestjs/common';
-import { ConfigModule } from './config.module';
-import { RedisModule } from './redis/redis.module';
-import { ConsumerModule } from './consumer/consumer.module';
-import { HealthModule } from './health/health.module';
-
-/** No business routes: the only HTTP surface is HealthModule's /health/live and /health/ready. */
-@Module({
-  imports: [ConfigModule, RedisModule, ConsumerModule, HealthModule],
-})
-export class AppModule {}
->>>>>>> REPLACE
+```diff file=notification-service/src/app.module.ts
+@@
+ import { ConfigModule } from './config.module';
+ import { RedisModule } from './redis/redis.module';
++import { ConsumerModule } from './consumer/consumer.module';
++import { HealthModule } from './health/health.module';
+-import { BrokerService } from './broker/broker.service';
+-import { IdempotencyService } from './idempotency/idempotency.service';
+-import { WebhookClient } from './delivery/webhook.client';
+-import { NotificationConsumer } from './consumer/notification.consumer';
+ 
++/** No business routes: the only HTTP surface is HealthModule's /health/live and /health/ready. */
+ @Module({
++  imports: [ConfigModule, RedisModule, ConsumerModule, HealthModule],
+-  imports: [ConfigModule, RedisModule],
+-  providers: [BrokerService, IdempotencyService, WebhookClient, NotificationConsumer],
+ })
+ export class AppModule {}
 ```
 
 **2d. Các file health.**
@@ -4004,38 +3746,24 @@ Check `redis` (`PING`) vì Redis là **kho idempotency** của Phase 6: thiếu 
 
 **Sửa file** `notification-service/src/main.ts`:
 
-```edit file=notification-service/src/main.ts
-<<<<<<< SEARCH
-import { Logger } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module';
-
-async function bootstrap() {
-  const app = await NestFactory.createApplicationContext(AppModule);
-  // SIGTERM/SIGINT: finish the in-flight message, then close the channel and Redis.
-  app.enableShutdownHooks();
-  new Logger('Bootstrap').log('notification-service started');
-}
-
-bootstrap().catch((err) => {
-=======
-import { Logger } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module';
-import { CONFIG, NotificationConfig } from './config';
-
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  // SIGTERM/SIGINT: finish the in-flight message, then close the channel and Redis.
-  app.enableShutdownHooks();
-  // A health-only HTTP listener: AppModule declares no business routes.
-  const { healthPort } = app.get<NotificationConfig>(CONFIG);
-  await app.listen(healthPort);
-  new Logger('Bootstrap').log(`notification-service started; health on ${healthPort}`);
-}
-
-bootstrap().catch((err) => {
->>>>>>> REPLACE
+```diff file=notification-service/src/main.ts
+@@
+ import { NestFactory } from '@nestjs/core';
+ import { AppModule } from './app.module';
++import { CONFIG, NotificationConfig } from './config';
+ 
+ async function bootstrap() {
++  const app = await NestFactory.create(AppModule);
+-  const app = await NestFactory.createApplicationContext(AppModule);
+   // SIGTERM/SIGINT: finish the in-flight message, then close the channel and Redis.
+   app.enableShutdownHooks();
++  // A health-only HTTP listener: AppModule declares no business routes.
++  const { healthPort } = app.get<NotificationConfig>(CONFIG);
++  await app.listen(healthPort);
++  new Logger('Bootstrap').log(`notification-service started; health on ${healthPort}`);
+-  new Logger('Bootstrap').log('notification-service started');
+ }
+ 
 ```
 
 1. *Nghĩa là gì:* `createApplicationContext` dựng container DI mà **không** mở cổng nào; `create` dựng thêm HTTP server (Express) và `listen(healthPort)` mở cổng cho health.
@@ -4248,128 +3976,111 @@ export async function tcpRelay(targetHost: string, targetPort: number): Promise<
 
 **Sửa file** `src/redis/redis.module.spec.ts`:
 
-```edit file=src/redis/redis.module.spec.ts
-<<<<<<< SEARCH
-import Redis from 'ioredis';
-import { RedisModule } from './redis.module';
-import { REDIS } from './redis.constants';
-
-describe('RedisModule', () => {
-  it('provides a connected ioredis client', async () => {
-=======
-import Redis from 'ioredis';
-import { RedisModule } from './redis.module';
-import { REDIS } from './redis.constants';
-import { closedPort, hangingServer, TcpFault, tcpRelay } from '../../test/tcp-faults';
-
-describe('RedisModule', () => {
-  it('provides a connected ioredis client', async () => {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-    expect(redis.status).toBe('end');
-  });
-});
-=======
-
-    expect(redis.status).toBe('end');
-  });
-
-  describe('shutdown is bounded when Redis is not healthy', () => {
-    const realUrl = new URL(process.env.REDIS_URL ?? 'redis://localhost:6379');
-    const urlOn = (port: number) => `redis://127.0.0.1:${port}${realUrl.pathname}`;
-    const faults: TcpFault[] = [];
-    let savedUrl: string | undefined;
-
-    beforeEach(() => {
-      savedUrl = process.env.REDIS_URL;
-    });
-
-    afterEach(async () => {
-      process.env.REDIS_URL = savedUrl;
-      await Promise.all(faults.splice(0).map((f) => f.kill().catch(() => undefined)));
-    });
-
-    async function moduleOn(url: string) {
-      process.env.REDIS_URL = url;
-      const moduleRef = await Test.createTestingModule({ imports: [RedisModule] }).compile();
-      const redis = moduleRef.get<Redis>(REDIS);
-      redis.on('error', () => undefined);
-      return { moduleRef, redis };
-    }
-
-    async function waitFor(fn: () => boolean, timeoutMs: number): Promise<void> {
-      const deadline = Date.now() + timeoutMs;
-      while (!fn()) {
-        if (Date.now() > deadline) throw new Error(`condition not met within ${timeoutMs}ms`);
-        await new Promise((r) => setTimeout(r, 20));
-      }
-    }
-
-    /** After shutdown the client must not keep trying to reconnect in the background. */
-    async function expectNoReconnect(redis: Redis): Promise<void> {
-      let attempts = 0;
-      redis.on('connecting', () => (attempts += 1));
-      await new Promise((r) => setTimeout(r, 600));
-      expect(attempts).toBe(0);
-    }
-
-    async function closeWithin(moduleRef: { close(): Promise<void> }, ms: number): Promise<number> {
-      const started = Date.now();
-      await moduleRef.close();
-      const elapsed = Date.now() - started;
-      expect(elapsed).toBeLessThan(ms);
-      return elapsed;
-    }
-
-    it('Redis unreachable from the start (closed port)', async () => {
-      const { moduleRef, redis } = await moduleOn(urlOn(await closedPort()));
-      await new Promise((r) => setTimeout(r, 300)); // a few reconnect attempts
-
-      await closeWithin(moduleRef, 3000);
-      await waitFor(() => redis.status === 'end', 1000);
-      await expectNoReconnect(redis);
-    }, 10000);
-
-    it('Redis lost after boot (relay killed while connected)', async () => {
-      const relay = await tcpRelay(realUrl.hostname, Number(realUrl.port || 6379));
-      faults.push(relay);
-      const { moduleRef, redis } = await moduleOn(urlOn(relay.port));
-      expect(await redis.ping()).toBe('PONG');
-      await relay.kill();
-      await new Promise((r) => setTimeout(r, 300)); // now reconnecting
-
-      await closeWithin(moduleRef, 3000);
-      await waitFor(() => redis.status === 'end', 1000);
-      await expectNoReconnect(redis);
-    }, 10000);
-
-    it('Redis hanging from the start (accepts TCP, never replies)', async () => {
-      const server = await hangingServer();
-      faults.push(server);
-      const { moduleRef, redis } = await moduleOn(urlOn(server.port));
-      await new Promise((r) => setTimeout(r, 300));
-
-      await closeWithin(moduleRef, 3000);
-      // The silent server never closes its side; ioredis destroys the socket after its
-      // disconnectTimeout (2000 ms by default).
-      await waitFor(() => redis.status === 'end', 3000);
-    }, 10000);
-
-    it('Redis hangs after boot (relay frozen while connected)', async () => {
-      const relay = await tcpRelay(realUrl.hostname, Number(realUrl.port || 6379));
-      faults.push(relay);
-      const { moduleRef, redis } = await moduleOn(urlOn(relay.port));
-      expect(await redis.ping()).toBe('PONG');
-      relay.freeze();
-
-      await closeWithin(moduleRef, 3000);
-      // The dropped socket closes asynchronously right after.
-      await waitFor(() => redis.status === 'end', 1000);
-    }, 10000);
-  });
-});
->>>>>>> REPLACE
+```diff file=src/redis/redis.module.spec.ts
+@@
+ import { RedisModule } from './redis.module';
+ import { REDIS } from './redis.constants';
++import { closedPort, hangingServer, TcpFault, tcpRelay } from '../../test/tcp-faults';
+ 
+ describe('RedisModule', () => {
+@@
+     expect(redis.status).toBe('end');
+   });
++
++  describe('shutdown is bounded when Redis is not healthy', () => {
++    const realUrl = new URL(process.env.REDIS_URL ?? 'redis://localhost:6379');
++    const urlOn = (port: number) => `redis://127.0.0.1:${port}${realUrl.pathname}`;
++    const faults: TcpFault[] = [];
++    let savedUrl: string | undefined;
++
++    beforeEach(() => {
++      savedUrl = process.env.REDIS_URL;
++    });
++
++    afterEach(async () => {
++      process.env.REDIS_URL = savedUrl;
++      await Promise.all(faults.splice(0).map((f) => f.kill().catch(() => undefined)));
++    });
++
++    async function moduleOn(url: string) {
++      process.env.REDIS_URL = url;
++      const moduleRef = await Test.createTestingModule({ imports: [RedisModule] }).compile();
++      const redis = moduleRef.get<Redis>(REDIS);
++      redis.on('error', () => undefined);
++      return { moduleRef, redis };
++    }
++
++    async function waitFor(fn: () => boolean, timeoutMs: number): Promise<void> {
++      const deadline = Date.now() + timeoutMs;
++      while (!fn()) {
++        if (Date.now() > deadline) throw new Error(`condition not met within ${timeoutMs}ms`);
++        await new Promise((r) => setTimeout(r, 20));
++      }
++    }
++
++    /** After shutdown the client must not keep trying to reconnect in the background. */
++    async function expectNoReconnect(redis: Redis): Promise<void> {
++      let attempts = 0;
++      redis.on('connecting', () => (attempts += 1));
++      await new Promise((r) => setTimeout(r, 600));
++      expect(attempts).toBe(0);
++    }
++
++    async function closeWithin(moduleRef: { close(): Promise<void> }, ms: number): Promise<number> {
++      const started = Date.now();
++      await moduleRef.close();
++      const elapsed = Date.now() - started;
++      expect(elapsed).toBeLessThan(ms);
++      return elapsed;
++    }
++
++    it('Redis unreachable from the start (closed port)', async () => {
++      const { moduleRef, redis } = await moduleOn(urlOn(await closedPort()));
++      await new Promise((r) => setTimeout(r, 300)); // a few reconnect attempts
++
++      await closeWithin(moduleRef, 3000);
++      await waitFor(() => redis.status === 'end', 1000);
++      await expectNoReconnect(redis);
++    }, 10000);
++
++    it('Redis lost after boot (relay killed while connected)', async () => {
++      const relay = await tcpRelay(realUrl.hostname, Number(realUrl.port || 6379));
++      faults.push(relay);
++      const { moduleRef, redis } = await moduleOn(urlOn(relay.port));
++      expect(await redis.ping()).toBe('PONG');
++      await relay.kill();
++      await new Promise((r) => setTimeout(r, 300)); // now reconnecting
++
++      await closeWithin(moduleRef, 3000);
++      await waitFor(() => redis.status === 'end', 1000);
++      await expectNoReconnect(redis);
++    }, 10000);
++
++    it('Redis hanging from the start (accepts TCP, never replies)', async () => {
++      const server = await hangingServer();
++      faults.push(server);
++      const { moduleRef, redis } = await moduleOn(urlOn(server.port));
++      await new Promise((r) => setTimeout(r, 300));
++
++      await closeWithin(moduleRef, 3000);
++      // The silent server never closes its side; ioredis destroys the socket after its
++      // disconnectTimeout (2000 ms by default).
++      await waitFor(() => redis.status === 'end', 3000);
++    }, 10000);
++
++    it('Redis hangs after boot (relay frozen while connected)', async () => {
++      const relay = await tcpRelay(realUrl.hostname, Number(realUrl.port || 6379));
++      faults.push(relay);
++      const { moduleRef, redis } = await moduleOn(urlOn(relay.port));
++      expect(await redis.ping()).toBe('PONG');
++      relay.freeze();
++
++      await closeWithin(moduleRef, 3000);
++      // The dropped socket closes asynchronously right after.
++      await waitFor(() => redis.status === 'end', 1000);
++    }, 10000);
++  });
+ });
 ```
 
 **Tạo file** `notification-service/src/redis/redis.module.spec.ts`:
@@ -4594,78 +4305,46 @@ Cả hai `RedisModule` giờ chỉ gọi `closeRedis`:
 
 **Sửa file** `src/redis/redis.module.ts`:
 
-```edit file=src/redis/redis.module.ts
-<<<<<<< SEARCH
-import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
-import Redis from 'ioredis';
-import { REDIS } from './redis.constants';
-
-@Global()
-=======
-import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
-import Redis from 'ioredis';
-import { closeRedis } from './close-redis';
-import { REDIS } from './redis.constants';
-
-@Global()
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  constructor(@Inject(REDIS) private readonly redis: Redis) {}
-
-  async onApplicationShutdown(): Promise<void> {
-    if (this.redis.status === 'end') return;
-    const ended = new Promise<void>((resolve) => this.redis.once('end', () => resolve()));
-    await this.redis.quit();
-    // quit() resolves on the +OK reply, before the socket is actually closed.
-    await ended;
-  }
-}
-=======
-  constructor(@Inject(REDIS) private readonly redis: Redis) {}
-
-  async onApplicationShutdown(): Promise<void> {
-    await closeRedis(this.redis);
-  }
-}
->>>>>>> REPLACE
+```diff file=src/redis/redis.module.ts
+@@
+ import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
+ import Redis from 'ioredis';
++import { closeRedis } from './close-redis';
+ import { REDIS } from './redis.constants';
+ 
+@@
+ 
+   async onApplicationShutdown(): Promise<void> {
++    await closeRedis(this.redis);
+-    if (this.redis.status === 'end') return;
+-    const ended = new Promise<void>((resolve) => this.redis.once('end', () => resolve()));
+-    await this.redis.quit();
+-    // quit() resolves on the +OK reply, before the socket is actually closed.
+-    await ended;
+   }
+ }
 ```
 
 **Sửa file** `notification-service/src/redis/redis.module.ts`:
 
-```edit file=notification-service/src/redis/redis.module.ts
-<<<<<<< SEARCH
-import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
-import Redis from 'ioredis';
-import { CONFIG, NotificationConfig } from '../config';
-
-export const REDIS = Symbol('REDIS');
-=======
-import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
-import Redis from 'ioredis';
-import { closeRedis } from './close-redis';
-import { CONFIG, NotificationConfig } from '../config';
-
-export const REDIS = Symbol('REDIS');
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  constructor(@Inject(REDIS) private readonly redis: Redis) {}
-
-  async onApplicationShutdown(): Promise<void> {
-    if (this.redis.status === 'end') return;
-    const ended = new Promise<void>((resolve) => this.redis.once('end', () => resolve()));
-    await this.redis.quit();
-    // quit() resolves on +OK, before the socket is actually closed.
-    await ended;
-  }
-}
-=======
-  constructor(@Inject(REDIS) private readonly redis: Redis) {}
-
-  async onApplicationShutdown(): Promise<void> {
-    await closeRedis(this.redis);
-  }
-}
->>>>>>> REPLACE
+```diff file=notification-service/src/redis/redis.module.ts
+@@
+ import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
+ import Redis from 'ioredis';
++import { closeRedis } from './close-redis';
+ import { CONFIG, NotificationConfig } from '../config';
+ 
+@@
+ 
+   async onApplicationShutdown(): Promise<void> {
++    await closeRedis(this.redis);
+-    if (this.redis.status === 'end') return;
+-    const ended = new Promise<void>((resolve) => this.redis.once('end', () => resolve()));
+-    await this.redis.quit();
+-    // quit() resolves on +OK, before the socket is actually closed.
+-    await ended;
+   }
+ }
 ```
 
 ```bash run timeout=600 match="Tests:.*passed"
@@ -4805,128 +4484,111 @@ export async function tcpRelay(targetHost: string, targetPort: number): Promise<
 
 **Sửa file** `gateway/src/redis/redis.module.spec.ts`:
 
-```edit file=gateway/src/redis/redis.module.spec.ts
-<<<<<<< SEARCH
-import Redis from 'ioredis';
-import { RedisModule } from './redis.module';
-import { REDIS } from './redis.constants';
-
-describe('RedisModule', () => {
-  it('provides a connected ioredis client and cleans it up on shutdown', async () => {
-=======
-import Redis from 'ioredis';
-import { RedisModule } from './redis.module';
-import { REDIS } from './redis.constants';
-import { closedPort, hangingServer, TcpFault, tcpRelay } from '../../test/tcp-faults';
-
-describe('RedisModule', () => {
-  it('provides a connected ioredis client and cleans it up on shutdown', async () => {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    await app.close();
-    expect(redis.status).toBe('end');
-  });
-});
-=======
-    await app.close();
-    expect(redis.status).toBe('end');
-  });
-
-  describe('shutdown is bounded when Redis is not healthy', () => {
-    const realUrl = new URL(process.env.REDIS_URL ?? 'redis://localhost:6379');
-    const urlOn = (port: number) => `redis://127.0.0.1:${port}${realUrl.pathname}`;
-    const faults: TcpFault[] = [];
-    let savedUrl: string | undefined;
-
-    beforeEach(() => {
-      savedUrl = process.env.REDIS_URL;
-    });
-
-    afterEach(async () => {
-      process.env.REDIS_URL = savedUrl;
-      await Promise.all(faults.splice(0).map((f) => f.kill().catch(() => undefined)));
-    });
-
-    async function moduleOn(url: string) {
-      process.env.REDIS_URL = url;
-      const moduleRef = await Test.createTestingModule({ imports: [RedisModule] }).compile();
-      const redis = moduleRef.get<Redis>(REDIS);
-      redis.on('error', () => undefined);
-      return { moduleRef, redis };
-    }
-
-    async function waitFor(fn: () => boolean, timeoutMs: number): Promise<void> {
-      const deadline = Date.now() + timeoutMs;
-      while (!fn()) {
-        if (Date.now() > deadline) throw new Error(`condition not met within ${timeoutMs}ms`);
-        await new Promise((r) => setTimeout(r, 20));
-      }
-    }
-
-    /** After shutdown the client must not keep trying to reconnect in the background. */
-    async function expectNoReconnect(redis: Redis): Promise<void> {
-      let attempts = 0;
-      redis.on('connecting', () => (attempts += 1));
-      await new Promise((r) => setTimeout(r, 600));
-      expect(attempts).toBe(0);
-    }
-
-    async function closeWithin(moduleRef: { close(): Promise<void> }, ms: number): Promise<number> {
-      const started = Date.now();
-      await moduleRef.close();
-      const elapsed = Date.now() - started;
-      expect(elapsed).toBeLessThan(ms);
-      return elapsed;
-    }
-
-    it('Redis unreachable from the start (closed port)', async () => {
-      const { moduleRef, redis } = await moduleOn(urlOn(await closedPort()));
-      await new Promise((r) => setTimeout(r, 300)); // a few reconnect attempts
-
-      await closeWithin(moduleRef, 3000);
-      await waitFor(() => redis.status === 'end', 1000);
-      await expectNoReconnect(redis);
-    }, 10000);
-
-    it('Redis lost after boot (relay killed while connected)', async () => {
-      const relay = await tcpRelay(realUrl.hostname, Number(realUrl.port || 6379));
-      faults.push(relay);
-      const { moduleRef, redis } = await moduleOn(urlOn(relay.port));
-      expect(await redis.ping()).toBe('PONG');
-      await relay.kill();
-      await new Promise((r) => setTimeout(r, 300)); // now reconnecting
-
-      await closeWithin(moduleRef, 3000);
-      await waitFor(() => redis.status === 'end', 1000);
-      await expectNoReconnect(redis);
-    }, 10000);
-
-    it('Redis hanging from the start (accepts TCP, never replies)', async () => {
-      const server = await hangingServer();
-      faults.push(server);
-      const { moduleRef, redis } = await moduleOn(urlOn(server.port));
-      await new Promise((r) => setTimeout(r, 300));
-
-      await closeWithin(moduleRef, 3000);
-      // The silent server never closes its side; ioredis destroys the socket after its
-      // disconnectTimeout (2000 ms by default).
-      await waitFor(() => redis.status === 'end', 3000);
-    }, 10000);
-
-    it('Redis hangs after boot (relay frozen while connected)', async () => {
-      const relay = await tcpRelay(realUrl.hostname, Number(realUrl.port || 6379));
-      faults.push(relay);
-      const { moduleRef, redis } = await moduleOn(urlOn(relay.port));
-      expect(await redis.ping()).toBe('PONG');
-      relay.freeze();
-
-      await closeWithin(moduleRef, 3000);
-      // The dropped socket closes asynchronously right after.
-      await waitFor(() => redis.status === 'end', 1000);
-    }, 10000);
-  });
-});
->>>>>>> REPLACE
+```diff file=gateway/src/redis/redis.module.spec.ts
+@@
+ import { RedisModule } from './redis.module';
+ import { REDIS } from './redis.constants';
++import { closedPort, hangingServer, TcpFault, tcpRelay } from '../../test/tcp-faults';
+ 
+ describe('RedisModule', () => {
+@@
+     expect(redis.status).toBe('end');
+   });
++
++  describe('shutdown is bounded when Redis is not healthy', () => {
++    const realUrl = new URL(process.env.REDIS_URL ?? 'redis://localhost:6379');
++    const urlOn = (port: number) => `redis://127.0.0.1:${port}${realUrl.pathname}`;
++    const faults: TcpFault[] = [];
++    let savedUrl: string | undefined;
++
++    beforeEach(() => {
++      savedUrl = process.env.REDIS_URL;
++    });
++
++    afterEach(async () => {
++      process.env.REDIS_URL = savedUrl;
++      await Promise.all(faults.splice(0).map((f) => f.kill().catch(() => undefined)));
++    });
++
++    async function moduleOn(url: string) {
++      process.env.REDIS_URL = url;
++      const moduleRef = await Test.createTestingModule({ imports: [RedisModule] }).compile();
++      const redis = moduleRef.get<Redis>(REDIS);
++      redis.on('error', () => undefined);
++      return { moduleRef, redis };
++    }
++
++    async function waitFor(fn: () => boolean, timeoutMs: number): Promise<void> {
++      const deadline = Date.now() + timeoutMs;
++      while (!fn()) {
++        if (Date.now() > deadline) throw new Error(`condition not met within ${timeoutMs}ms`);
++        await new Promise((r) => setTimeout(r, 20));
++      }
++    }
++
++    /** After shutdown the client must not keep trying to reconnect in the background. */
++    async function expectNoReconnect(redis: Redis): Promise<void> {
++      let attempts = 0;
++      redis.on('connecting', () => (attempts += 1));
++      await new Promise((r) => setTimeout(r, 600));
++      expect(attempts).toBe(0);
++    }
++
++    async function closeWithin(moduleRef: { close(): Promise<void> }, ms: number): Promise<number> {
++      const started = Date.now();
++      await moduleRef.close();
++      const elapsed = Date.now() - started;
++      expect(elapsed).toBeLessThan(ms);
++      return elapsed;
++    }
++
++    it('Redis unreachable from the start (closed port)', async () => {
++      const { moduleRef, redis } = await moduleOn(urlOn(await closedPort()));
++      await new Promise((r) => setTimeout(r, 300)); // a few reconnect attempts
++
++      await closeWithin(moduleRef, 3000);
++      await waitFor(() => redis.status === 'end', 1000);
++      await expectNoReconnect(redis);
++    }, 10000);
++
++    it('Redis lost after boot (relay killed while connected)', async () => {
++      const relay = await tcpRelay(realUrl.hostname, Number(realUrl.port || 6379));
++      faults.push(relay);
++      const { moduleRef, redis } = await moduleOn(urlOn(relay.port));
++      expect(await redis.ping()).toBe('PONG');
++      await relay.kill();
++      await new Promise((r) => setTimeout(r, 300)); // now reconnecting
++
++      await closeWithin(moduleRef, 3000);
++      await waitFor(() => redis.status === 'end', 1000);
++      await expectNoReconnect(redis);
++    }, 10000);
++
++    it('Redis hanging from the start (accepts TCP, never replies)', async () => {
++      const server = await hangingServer();
++      faults.push(server);
++      const { moduleRef, redis } = await moduleOn(urlOn(server.port));
++      await new Promise((r) => setTimeout(r, 300));
++
++      await closeWithin(moduleRef, 3000);
++      // The silent server never closes its side; ioredis destroys the socket after its
++      // disconnectTimeout (2000 ms by default).
++      await waitFor(() => redis.status === 'end', 3000);
++    }, 10000);
++
++    it('Redis hangs after boot (relay frozen while connected)', async () => {
++      const relay = await tcpRelay(realUrl.hostname, Number(realUrl.port || 6379));
++      faults.push(relay);
++      const { moduleRef, redis } = await moduleOn(urlOn(relay.port));
++      expect(await redis.ping()).toBe('PONG');
++      relay.freeze();
++
++      await closeWithin(moduleRef, 3000);
++      // The dropped socket closes asynchronously right after.
++      await waitFor(() => redis.status === 'end', 1000);
++    }, 10000);
++  });
+ });
 ```
 
 **1c. `redis-shutdown.spec.ts`** — spec quan trọng nhất của gateway: dựng **cả gateway** giống `main.ts` (Socket.IO Redis adapter với `pub/sub` riêng, subscriber, client chung) **sau một relay TCP**, để Redis hỏng *sau khi* boot. Khẳng định: Redis khoẻ → đóng < 1 s; relay bị giết → < 3 s; relay bị đóng băng → < 7 s (mỗi bước đóng bị chặn ở 2000 ms, có ba bước tuần tự ⇒ trần 6 s + dư).
@@ -5051,150 +4713,88 @@ export async function closeRedis(client: Redis, timeoutMs = REDIS_QUIT_TIMEOUT_M
 
 **Sửa file** `gateway/src/redis/redis.module.ts`:
 
-```edit file=gateway/src/redis/redis.module.ts
-<<<<<<< SEARCH
-import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
-import Redis from 'ioredis';
-import { REDIS } from './redis.constants';
-
-@Global()
-=======
-import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
-import Redis from 'ioredis';
-import { closeRedis } from './close-redis';
-import { REDIS } from './redis.constants';
-
-@Global()
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  constructor(@Inject(REDIS) private readonly redis: Redis) {}
-
-  async onApplicationShutdown(): Promise<void> {
-    if (this.redis.status === 'end') return;
-    const ended = new Promise<void>((resolve) => this.redis.once('end', () => resolve()));
-    await this.redis.quit();
-    await ended;
-  }
-}
-=======
-  constructor(@Inject(REDIS) private readonly redis: Redis) {}
-
-  async onApplicationShutdown(): Promise<void> {
-    await closeRedis(this.redis);
-  }
-}
->>>>>>> REPLACE
+```diff file=gateway/src/redis/redis.module.ts
+@@
+ import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
+ import Redis from 'ioredis';
++import { closeRedis } from './close-redis';
+ import { REDIS } from './redis.constants';
+ 
+@@
+ 
+   async onApplicationShutdown(): Promise<void> {
++    await closeRedis(this.redis);
+-    if (this.redis.status === 'end') return;
+-    const ended = new Promise<void>((resolve) => this.redis.once('end', () => resolve()));
+-    await this.redis.quit();
+-    await ended;
+   }
+ }
 ```
 
 **2c. Subscriber** — chỉ `closeRedis`, không `unsubscribe`:
 
 **Sửa file** `gateway/src/realtime/message-subscriber.service.ts`:
 
-```edit file=gateway/src/realtime/message-subscriber.service.ts
-<<<<<<< SEARCH
-import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import Redis from 'ioredis';
-import { REDIS } from '../redis/redis.constants';
-import { EventsGateway } from './events.gateway';
-
-const CHANNEL = 'chat:message:new';
-=======
-import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import Redis from 'ioredis';
-import { REDIS } from '../redis/redis.constants';
-import { closeRedis } from '../redis/close-redis';
-import { EventsGateway } from './events.gateway';
-
-const CHANNEL = 'chat:message:new';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    await this.sub.unsubscribe(CHANNEL).catch(() => undefined);
-    await this.sub.quit().catch(() => undefined);
-  }
-}
-=======
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    // Closing the connection ends the subscription; no UNSUBSCRIBE first, which would wait
-    // forever on a Redis that hangs.
-    await closeRedis(this.sub);
-  }
-}
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/message-subscriber.service.ts
+@@
+ import Redis from 'ioredis';
+ import { REDIS } from '../redis/redis.constants';
++import { closeRedis } from '../redis/close-redis';
+ import { EventsGateway } from './events.gateway';
+ 
+@@
+ 
+   async onModuleDestroy(): Promise<void> {
++    // Closing the connection ends the subscription; no UNSUBSCRIBE first, which would wait
++    // forever on a Redis that hangs.
++    await closeRedis(this.sub);
+-    await this.sub.unsubscribe(CHANNEL).catch(() => undefined);
+-    await this.sub.quit().catch(() => undefined);
+   }
+ }
 ```
 
 **2d. Adapter Socket.IO — và một chi tiết tinh vi.**
 
 **Sửa file** `gateway/src/redis/redis-io.adapter.ts`:
 
-```edit file=gateway/src/redis/redis-io.adapter.ts
-<<<<<<< SEARCH
-import { createAdapter } from '@socket.io/redis-adapter';
-import Redis from 'ioredis';
-import { Server, ServerOptions } from 'socket.io';
-
-/**
- * Socket.IO adapter backed by Redis pub/sub so that `server.to(room).emit()`
-=======
-import { createAdapter } from '@socket.io/redis-adapter';
-import Redis from 'ioredis';
-import { Server, ServerOptions } from 'socket.io';
-import { closeRedis } from './close-redis';
-
-/**
- * Socket.IO adapter backed by Redis pub/sub so that `server.to(room).emit()`
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    const server = super.createIOServer(port, options) as Server;
-    const pub = this.redis.duplicate();
-    const sub = this.redis.duplicate();
-    this.clients.push(pub, sub);
-    server.adapter(createAdapter(pub, sub));
-    return server;
-=======
-    const server = super.createIOServer(port, options) as Server;
-    const pub = this.redis.duplicate();
-    const sub = this.redis.duplicate();
-    markCommandsHandled(pub);
-    markCommandsHandled(sub);
-    this.clients.push(pub, sub);
-    server.adapter(createAdapter(pub, sub));
-    return server;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-  /** Called by Nest's SocketModule.close() after the servers are closed. */
-  async dispose(): Promise<void> {
-    await Promise.all(this.clients.splice(0).map((c) => c.quit().catch(() => undefined)));
-  }
-}
-=======
-
-  /** Called by Nest's SocketModule.close() after the servers are closed. */
-  async dispose(): Promise<void> {
-    await Promise.all(this.clients.splice(0).map((c) => closeRedis(c)));
-  }
-}
-
-/**
- * @socket.io/redis-adapter never handles the result of its commands (SUBSCRIBE at start,
- * PUBLISH, (P)UNSUBSCRIBE in close()). When the connection is dropped (a hung Redis at shutdown,
- * or an outage) ioredis rejects the pending ones: mark every command's promise handled so that
- * cannot end in an unhandled rejection. Callers still receive the same promise.
- */
-function markCommandsHandled(client: Redis): void {
-  const send = client.sendCommand.bind(client);
-  client.sendCommand = ((...args: Parameters<Redis['sendCommand']>) => {
-    const result = send(...args) as Promise<unknown>;
-    result.catch(() => undefined);
-    return result;
-  }) as Redis['sendCommand'];
-}
->>>>>>> REPLACE
+```diff file=gateway/src/redis/redis-io.adapter.ts
+@@
+ import Redis from 'ioredis';
+ import { Server, ServerOptions } from 'socket.io';
++import { closeRedis } from './close-redis';
+ 
+ /**
+@@
+     const pub = this.redis.duplicate();
+     const sub = this.redis.duplicate();
++    markCommandsHandled(pub);
++    markCommandsHandled(sub);
+     this.clients.push(pub, sub);
+     server.adapter(createAdapter(pub, sub));
+@@
+   /** Called by Nest's SocketModule.close() after the servers are closed. */
+   async dispose(): Promise<void> {
++    await Promise.all(this.clients.splice(0).map((c) => closeRedis(c)));
+-    await Promise.all(this.clients.splice(0).map((c) => c.quit().catch(() => undefined)));
+   }
+ }
++
++/**
++ * @socket.io/redis-adapter never handles the result of its commands (SUBSCRIBE at start,
++ * PUBLISH, (P)UNSUBSCRIBE in close()). When the connection is dropped (a hung Redis at shutdown,
++ * or an outage) ioredis rejects the pending ones: mark every command's promise handled so that
++ * cannot end in an unhandled rejection. Callers still receive the same promise.
++ */
++function markCommandsHandled(client: Redis): void {
++  const send = client.sendCommand.bind(client);
++  client.sendCommand = ((...args: Parameters<Redis['sendCommand']>) => {
++    const result = send(...args) as Promise<unknown>;
++    result.catch(() => undefined);
++    return result;
++  }) as Redis['sendCommand'];
++}
 ```
 
 `@socket.io/redis-adapter` **không bao giờ xử lý kết quả** các lệnh nó gửi (`SUBSCRIBE` lúc khởi tạo, `PUBLISH`, `(P)UNSUBSCRIBE` trong `close()`). Khi kết nối bị cắt (Redis treo lúc shutdown, hoặc một lần mất kết nối), ioredis **reject** các lệnh đang chờ ⇒ promise bị reject mà không ai `.catch` ⇒ **unhandled rejection** — Node (từ v15) coi đó là lỗi chết process. `markCommandsHandled()` bọc `sendCommand` để gắn `.catch(...)` vào promise của mọi lệnh; người gọi vẫn nhận **cùng một promise** (nên hành vi của adapter không đổi), chỉ là nó không còn "unhandled".
@@ -5255,67 +4855,50 @@ Ca mới trong `redis-shutdown.spec.ts` (Redis **thật** sau relay): cấp tick
 
 **Sửa file** `gateway/src/redis/redis-shutdown.spec.ts`:
 
-```edit file=gateway/src/redis/redis-shutdown.spec.ts
-<<<<<<< SEARCH
-import { REDIS } from './redis.constants';
-import { RedisIoAdapter } from './redis-io.adapter';
-import { TcpRelay, tcpRelay } from '../../test/tcp-faults';
-
-/**
- * The whole gateway, wired like main.ts (Socket.IO Redis adapter with its own pub/sub connections,
-=======
-import { REDIS } from './redis.constants';
-import { RedisIoAdapter } from './redis-io.adapter';
-import { TcpRelay, tcpRelay } from '../../test/tcp-faults';
-import { AddressInfo } from 'net';
-import { randomUUID } from 'crypto';
-import { io, Socket as ClientSocket } from 'socket.io-client';
-import { WsTicketService } from '../realtime/ws-ticket.service';
-import { PresenceService } from '../realtime/presence.service';
-
-/**
- * The whole gateway, wired like main.ts (Socket.IO Redis adapter with its own pub/sub connections,
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-    await closeWithin(7000);
-  }, 20000);
-});
-=======
-
-    await closeWithin(7000);
-  }, 20000);
-
-  it('closes within the bound after Redis hangs while a socket is connected (presence cleanup)', async () => {
-    const userId = randomUUID();
-    const ticket = await app!.get(WsTicketService).issue(userId);
-    const port = (app!.getHttpServer().address() as AddressInfo).port;
-    const socket: ClientSocket = await new Promise((resolve, reject) => {
-      const s = io(`http://127.0.0.1:${port}`, {
-        auth: { ticket },
-        transports: ['websocket'],
-        reconnection: false,
-        forceNew: true,
-      });
-      s.on('connect', () => resolve(s));
-      s.on('connect_error', reject);
-    });
-    try {
-      const presence = app!.get(PresenceService);
-      const deadline = Date.now() + 5000;
-      while (!(await presence.isOnline(userId))) {
-        if (Date.now() > deadline) throw new Error('socket never registered presence');
-        await new Promise((r) => setTimeout(r, 25));
-      }
-      relay.freeze(); // the presence cleanup on shutdown now writes to a Redis that never answers
-
-      await closeWithin(7000);
-    } finally {
-      socket.disconnect();
-    }
-  }, 20000);
-});
->>>>>>> REPLACE
+```diff file=gateway/src/redis/redis-shutdown.spec.ts
+@@
+ import { RedisIoAdapter } from './redis-io.adapter';
+ import { TcpRelay, tcpRelay } from '../../test/tcp-faults';
++import { AddressInfo } from 'net';
++import { randomUUID } from 'crypto';
++import { io, Socket as ClientSocket } from 'socket.io-client';
++import { WsTicketService } from '../realtime/ws-ticket.service';
++import { PresenceService } from '../realtime/presence.service';
+ 
+ /**
+@@
+     await closeWithin(7000);
+   }, 20000);
++
++  it('closes within the bound after Redis hangs while a socket is connected (presence cleanup)', async () => {
++    const userId = randomUUID();
++    const ticket = await app!.get(WsTicketService).issue(userId);
++    const port = (app!.getHttpServer().address() as AddressInfo).port;
++    const socket: ClientSocket = await new Promise((resolve, reject) => {
++      const s = io(`http://127.0.0.1:${port}`, {
++        auth: { ticket },
++        transports: ['websocket'],
++        reconnection: false,
++        forceNew: true,
++      });
++      s.on('connect', () => resolve(s));
++      s.on('connect_error', reject);
++    });
++    try {
++      const presence = app!.get(PresenceService);
++      const deadline = Date.now() + 5000;
++      while (!(await presence.isOnline(userId))) {
++        if (Date.now() > deadline) throw new Error('socket never registered presence');
++        await new Promise((r) => setTimeout(r, 25));
++      }
++      relay.freeze(); // the presence cleanup on shutdown now writes to a Redis that never answers
++
++      await closeWithin(7000);
++    } finally {
++      socket.disconnect();
++    }
++  }, 20000);
+ });
 ```
 
 ```bash run cwd=gateway expect=fail match="Exceeded timeout of 20000 ms" timeout=300
@@ -5328,58 +4911,38 @@ npx jest src/redis/redis-shutdown -t "presence cleanup" --forceExit
 
 **Sửa file** `gateway/src/realtime/events.gateway.ts`:
 
-```edit file=gateway/src/realtime/events.gateway.ts
-<<<<<<< SEARCH
-import { PRESENCE_OPTIONS, PresenceOptions, PresenceService } from './presence.service';
-import { InternalChatClient } from './internal-chat.client';
-
-interface AckResponse {
-  success: boolean;
-  error?: string;
-=======
-import { PRESENCE_OPTIONS, PresenceOptions, PresenceService } from './presence.service';
-import { InternalChatClient } from './internal-chat.client';
-
-/** Upper bound for the presence cleanup of connected sockets during shutdown. */
-export const PRESENCE_CLEANUP_TIMEOUT_MS = 2000;
-
-interface AckResponse {
-  success: boolean;
-  error?: string;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  async onModuleDestroy(): Promise<void> {
-    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
-    const local = [...(this.server?.sockets?.sockets.values() ?? [])];
-    await Promise.all(local.map((s) => this.handleDisconnect(s)));
-  }
-
-  private async handleConnection(client: Socket): Promise<void> {
-=======
-  async onModuleDestroy(): Promise<void> {
-    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
-    const local = [...(this.server?.sockets?.sockets.values() ?? [])];
-    // Bounded: on a Redis that accepts commands but never answers, the presence commands never
-    // settle and would hold shutdown forever (the Redis clients are only closed after this hook).
-    // Presence keys left behind expire on their own TTL.
-    let timer: NodeJS.Timeout | undefined;
-    const timedOut = new Promise<false>((resolve) => {
-      timer = setTimeout(() => resolve(false), PRESENCE_CLEANUP_TIMEOUT_MS);
-    });
-    const done = await Promise.race([
-      Promise.all(local.map((s) => this.handleDisconnect(s))).then(() => true),
-      timedOut,
-    ]);
-    clearTimeout(timer);
-    if (!done) {
-      this.logger.warn(
-        `presence cleanup of ${local.length} socket(s) did not finish within ${PRESENCE_CLEANUP_TIMEOUT_MS} ms; shutting down anyway`,
-      );
-    }
-  }
-
-  private async handleConnection(client: Socket): Promise<void> {
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/events.gateway.ts
+@@
+ import { InternalChatClient } from './internal-chat.client';
+ 
++/** Upper bound for the presence cleanup of connected sockets during shutdown. */
++export const PRESENCE_CLEANUP_TIMEOUT_MS = 2000;
++
+ interface AckResponse {
+   success: boolean;
+@@
+     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+     const local = [...(this.server?.sockets?.sockets.values() ?? [])];
++    // Bounded: on a Redis that accepts commands but never answers, the presence commands never
++    // settle and would hold shutdown forever (the Redis clients are only closed after this hook).
++    // Presence keys left behind expire on their own TTL.
++    let timer: NodeJS.Timeout | undefined;
++    const timedOut = new Promise<false>((resolve) => {
++      timer = setTimeout(() => resolve(false), PRESENCE_CLEANUP_TIMEOUT_MS);
++    });
++    const done = await Promise.race([
++      Promise.all(local.map((s) => this.handleDisconnect(s))).then(() => true),
++      timedOut,
++    ]);
++    clearTimeout(timer);
++    if (!done) {
++      this.logger.warn(
++        `presence cleanup of ${local.length} socket(s) did not finish within ${PRESENCE_CLEANUP_TIMEOUT_MS} ms; shutting down anyway`,
++      );
++    }
+-    await Promise.all(local.map((s) => this.handleDisconnect(s)));
+   }
+ 
 ```
 
 1. *Nghĩa là gì:* đua `Promise.all(local.map(handleDisconnect))` với một timer 2000 ms; hết giờ thì ghi log warn rồi đi tiếp.
@@ -5446,137 +5009,109 @@ Analytics (gate đặt trong `recordMessageCreated` của repository, DB Postgre
 
 **Sửa file** `analytics-service/src/consumer/analytics.lifecycle.spec.ts`:
 
-```edit file=analytics-service/src/consumer/analytics.lifecycle.spec.ts
-<<<<<<< SEARCH
-import { cleanDatabase } from '../../test/db-cleanup';
-import { resetBroker } from '../../test/broker';
-import { AnalyticsConsumer } from './analytics.consumer';
-import { createHarness, readEvent, waitFor } from '../../test/harness';
-import * as amqp from 'amqplib';
-
-describe('analytics-service lifecycle', () => {
-  it('starts without a broker and connects, then consumes, once the broker is reachable', async () => {
-    const url = process.env.AMQP_URL!;
-    await resetBroker(url);
-=======
-import { cleanDatabase } from '../../test/db-cleanup';
-import { resetBroker } from '../../test/broker';
-import { AnalyticsConsumer } from './analytics.consumer';
-import { createdEvent, createHarness, readEvent, waitFor } from '../../test/harness';
-import { MessageRecord } from '../analytics/analytics.repository';
-import * as amqp from 'amqplib';
-
-describe('analytics-service lifecycle', () => {
-  it('graceful shutdown finishes the in-flight message, acknowledges it and does not redeliver', async () => {
-    const h = await createHarness();
-    // Hold the handler inside its repository call until the test releases it.
-    const original = h.repository.recordMessageCreated.bind(h.repository);
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
-    let entered = 0;
-    h.repository.recordMessageCreated = async (m: MessageRecord) => {
-      entered += 1;
-      await gate;
-      return original(m);
-    };
-    let appClosed = false;
-    try {
-      const event = createdEvent({ messageId: 'in-flight' });
-      await h.publish(event);
-      await waitFor(() => entered === 1); // the handler is now blocked inside the DB call
-
-      const closing = h.app.close().then(() => (appClosed = true));
-      await new Promise((r) => setTimeout(r, 300));
-      expect(appClosed).toBe(false); // shutdown waits for the in-flight handler
-      release();
-      await closing;
-
-      // Prisma reconnects lazily for this read; the row was written before the app closed.
-      expect(await h.prisma.analyticsMessage.count({ where: { messageId: 'in-flight' } })).toBe(1);
-      await h.prisma.$disconnect();
-      expect(entered).toBe(1); // not redelivered while shutting down
-      expect(await h.counts()).toEqual({ 'analytics.work': 0, 'analytics.retry': 0, 'analytics.dlq': 0 });
-    } finally {
-      release();
-      if (!appClosed) await h.app.close().catch(() => undefined);
-      await resetBroker(h.config.amqpUrl);
-    }
-  });
-
-  it('starts without a broker and connects, then consumes, once the broker is reachable', async () => {
-    const url = process.env.AMQP_URL!;
-    await resetBroker(url);
->>>>>>> REPLACE
+```diff file=analytics-service/src/consumer/analytics.lifecycle.spec.ts
+@@
+ import { resetBroker } from '../../test/broker';
+ import { AnalyticsConsumer } from './analytics.consumer';
++import { createdEvent, createHarness, readEvent, waitFor } from '../../test/harness';
++import { MessageRecord } from '../analytics/analytics.repository';
+-import { createHarness, readEvent, waitFor } from '../../test/harness';
+ import * as amqp from 'amqplib';
+ 
+ describe('analytics-service lifecycle', () => {
++  it('graceful shutdown finishes the in-flight message, acknowledges it and does not redeliver', async () => {
++    const h = await createHarness();
++    // Hold the handler inside its repository call until the test releases it.
++    const original = h.repository.recordMessageCreated.bind(h.repository);
++    let release!: () => void;
++    const gate = new Promise<void>((r) => (release = r));
++    let entered = 0;
++    h.repository.recordMessageCreated = async (m: MessageRecord) => {
++      entered += 1;
++      await gate;
++      return original(m);
++    };
++    let appClosed = false;
++    try {
++      const event = createdEvent({ messageId: 'in-flight' });
++      await h.publish(event);
++      await waitFor(() => entered === 1); // the handler is now blocked inside the DB call
++
++      const closing = h.app.close().then(() => (appClosed = true));
++      await new Promise((r) => setTimeout(r, 300));
++      expect(appClosed).toBe(false); // shutdown waits for the in-flight handler
++      release();
++      await closing;
++
++      // Prisma reconnects lazily for this read; the row was written before the app closed.
++      expect(await h.prisma.analyticsMessage.count({ where: { messageId: 'in-flight' } })).toBe(1);
++      await h.prisma.$disconnect();
++      expect(entered).toBe(1); // not redelivered while shutting down
++      expect(await h.counts()).toEqual({ 'analytics.work': 0, 'analytics.retry': 0, 'analytics.dlq': 0 });
++    } finally {
++      release();
++      if (!appClosed) await h.app.close().catch(() => undefined);
++      await resetBroker(h.config.amqpUrl);
++    }
++  });
++
+   it('starts without a broker and connects, then consumes, once the broker is reachable', async () => {
+     const url = process.env.AMQP_URL!;
 ```
 
 Search (gate đặt trong `indexMessage` của `MessageIndex` của chính app, Elasticsearch thật):
 
 **Sửa file** `search-service/src/consumer/search.lifecycle.spec.ts`:
 
-```edit file=search-service/src/consumer/search.lifecycle.spec.ts
-<<<<<<< SEARCH
-import { CONFIG, loadConfig, SearchConfig } from '../config';
-import { BrokerService } from '../broker/broker.service';
-import { SearchConsumer } from './search.consumer';
-import { MessageIndex } from '../search/message-index';
-import { resetBroker } from '../../test/broker';
-import { esClient, refresh, resetIndex } from '../../test/es';
-import { createdEvent, createHarness, waitFor } from '../../test/harness';
-
-describe('search-service lifecycle', () => {
-  it('starts without a broker and connects, then consumes, once the broker is reachable', async () => {
-    const url = process.env.AMQP_URL!;
-    await resetBroker(url);
-=======
-import { CONFIG, loadConfig, SearchConfig } from '../config';
-import { BrokerService } from '../broker/broker.service';
-import { SearchConsumer } from './search.consumer';
-import { IndexedMessage, MessageIndex } from '../search/message-index';
-import { resetBroker } from '../../test/broker';
-import { esClient, refresh, resetIndex } from '../../test/es';
-import { createdEvent, createHarness, waitFor } from '../../test/harness';
-
-describe('search-service lifecycle', () => {
-  it('graceful shutdown finishes the in-flight message, acknowledges it and does not redeliver', async () => {
-    const h = await createHarness();
-    // Hold the handler inside its index call (on the app's own MessageIndex) until the test releases it.
-    const appIndex = h.moduleRef.get(MessageIndex);
-    const original = appIndex.indexMessage.bind(appIndex);
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
-    let entered = 0;
-    appIndex.indexMessage = async (m: IndexedMessage) => {
-      entered += 1;
-      await gate;
-      return original(m);
-    };
-    let appClosed = false;
-    try {
-      const event = createdEvent({ messageId: 'in-flight', content: 'held during shutdown' });
-      await h.publish(event);
-      await waitFor(() => entered === 1); // the handler is now blocked inside the ES call
-
-      const closing = h.app.close().then(() => (appClosed = true));
-      await new Promise((r) => setTimeout(r, 300));
-      expect(appClosed).toBe(false); // shutdown waits for the in-flight handler
-      release();
-      await closing;
-
-      expect(await h.docCount()).toBe(1); // indexed before the app closed
-      expect(entered).toBe(1); // not redelivered while shutting down
-      expect(await h.counts()).toEqual({ 'search.work': 0, 'search.retry': 0, 'search.dlq': 0 });
-    } finally {
-      release();
-      if (!appClosed) await h.app.close().catch(() => undefined);
-      await resetBroker(h.config.amqpUrl);
-      await h.es.close();
-    }
-  });
-
-  it('starts without a broker and connects, then consumes, once the broker is reachable', async () => {
-    const url = process.env.AMQP_URL!;
-    await resetBroker(url);
->>>>>>> REPLACE
+```diff file=search-service/src/consumer/search.lifecycle.spec.ts
+@@
+ import { BrokerService } from '../broker/broker.service';
+ import { SearchConsumer } from './search.consumer';
++import { IndexedMessage, MessageIndex } from '../search/message-index';
+-import { MessageIndex } from '../search/message-index';
+ import { resetBroker } from '../../test/broker';
+ import { esClient, refresh, resetIndex } from '../../test/es';
+@@
+ 
+ describe('search-service lifecycle', () => {
++  it('graceful shutdown finishes the in-flight message, acknowledges it and does not redeliver', async () => {
++    const h = await createHarness();
++    // Hold the handler inside its index call (on the app's own MessageIndex) until the test releases it.
++    const appIndex = h.moduleRef.get(MessageIndex);
++    const original = appIndex.indexMessage.bind(appIndex);
++    let release!: () => void;
++    const gate = new Promise<void>((r) => (release = r));
++    let entered = 0;
++    appIndex.indexMessage = async (m: IndexedMessage) => {
++      entered += 1;
++      await gate;
++      return original(m);
++    };
++    let appClosed = false;
++    try {
++      const event = createdEvent({ messageId: 'in-flight', content: 'held during shutdown' });
++      await h.publish(event);
++      await waitFor(() => entered === 1); // the handler is now blocked inside the ES call
++
++      const closing = h.app.close().then(() => (appClosed = true));
++      await new Promise((r) => setTimeout(r, 300));
++      expect(appClosed).toBe(false); // shutdown waits for the in-flight handler
++      release();
++      await closing;
++
++      expect(await h.docCount()).toBe(1); // indexed before the app closed
++      expect(entered).toBe(1); // not redelivered while shutting down
++      expect(await h.counts()).toEqual({ 'search.work': 0, 'search.retry': 0, 'search.dlq': 0 });
++    } finally {
++      release();
++      if (!appClosed) await h.app.close().catch(() => undefined);
++      await resetBroker(h.config.amqpUrl);
++      await h.es.close();
++    }
++  });
++
+   it('starts without a broker and connects, then consumes, once the broker is reachable', async () => {
+     const url = process.env.AMQP_URL!;
 ```
 
 Các test này **xanh ngay** vì code đã đúng từ Phase 6/7/8 — chúng là test *đặc tả* (pin), không phải test dẫn dắt code. Một test xanh ngay có thể là test **vô nghĩa** (xanh dù code sai), nên ta làm bước kiểm tra đột biến bên dưới.
@@ -5596,12 +5131,10 @@ Tạm bỏ đúng dòng khiến shutdown **chờ handler dở** trong `beforeApp
 
 **Sửa file** `analytics-service/src/consumer/analytics.consumer.ts`:
 
-```edit file=analytics-service/src/consumer/analytics.consumer.ts
-<<<<<<< SEARCH
-    await Promise.allSettled([...this.inflight]);
-=======
-    // MUTATION (temporary): do not wait for in-flight handlers
->>>>>>> REPLACE
+```diff file=analytics-service/src/consumer/analytics.consumer.ts
+@@
++    // MUTATION (temporary): do not wait for in-flight handlers
+-    await Promise.allSettled([...this.inflight]);
 ```
 
 ```bash run cwd=analytics-service expect=fail match="Expected: false" timeout=300
@@ -5839,330 +5372,218 @@ describe('rateLimitedWarn', () => {
 
 **Sửa file** `src/redis/redis.module.spec.ts`:
 
-```edit file=src/redis/redis.module.spec.ts
-<<<<<<< SEARCH
-import { Test } from '@nestjs/testing';
-import Redis from 'ioredis';
-import { RedisModule } from './redis.module';
-import { REDIS } from './redis.constants';
-import { closedPort, hangingServer, TcpFault, tcpRelay } from '../../test/tcp-faults';
-
-describe('RedisModule', () => {
-  it('provides a connected ioredis client', async () => {
-=======
-import { Logger } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import Redis from 'ioredis';
-import { RedisModule } from './redis.module';
-import { REDIS } from './redis.constants';
-import { closedPort, hangingServer, TcpFault, tcpRelay } from '../../test/tcp-faults';
-import { watchRedisErrors } from '../../test/redis-errors';
-
-describe('RedisModule', () => {
-  it('provides a connected ioredis client', async () => {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      return elapsed;
-    }
-
-    it('Redis unreachable from the start (closed port)', async () => {
-      const { moduleRef, redis } = await moduleOn(urlOn(await closedPort()));
-      await new Promise((r) => setTimeout(r, 300)); // a few reconnect attempts
-=======
-      return elapsed;
-    }
-
-    it('logs an unreachable Redis as a deduplicated one-line warn, not as an ioredis unhandled error', async () => {
-      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-      try {
-        process.env.REDIS_URL = urlOn(await closedPort());
-        const moduleRef = await Test.createTestingModule({ imports: [RedisModule] }).compile();
-        const errors = watchRedisErrors(moduleRef.get<Redis>(REDIS));
-        await waitFor(() => errors.handled.length + errors.unhandled.length >= 3, 3000);
-
-        await moduleRef.close();
-
-        expect(errors.unhandled).toEqual([]);
-        const redisWarns = warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('ECONNREFUSED'));
-        expect(redisWarns).toHaveLength(1); // the repeated message is not logged again
-        expect(redisWarns[0]).not.toMatch(/\n/); // one line, no stack
-      } finally {
-        warn.mockRestore();
-      }
-    }, 10000);
-
-    it('Redis unreachable from the start (closed port)', async () => {
-      const { moduleRef, redis } = await moduleOn(urlOn(await closedPort()));
-      await new Promise((r) => setTimeout(r, 300)); // a few reconnect attempts
->>>>>>> REPLACE
+```diff file=src/redis/redis.module.spec.ts
+@@
++import { Logger } from '@nestjs/common';
+ import { Test } from '@nestjs/testing';
+ import Redis from 'ioredis';
+@@
+ import { REDIS } from './redis.constants';
+ import { closedPort, hangingServer, TcpFault, tcpRelay } from '../../test/tcp-faults';
++import { watchRedisErrors } from '../../test/redis-errors';
+ 
+ describe('RedisModule', () => {
+@@
+     }
+ 
++    it('logs an unreachable Redis as a deduplicated one-line warn, not as an ioredis unhandled error', async () => {
++      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
++      try {
++        process.env.REDIS_URL = urlOn(await closedPort());
++        const moduleRef = await Test.createTestingModule({ imports: [RedisModule] }).compile();
++        const errors = watchRedisErrors(moduleRef.get<Redis>(REDIS));
++        await waitFor(() => errors.handled.length + errors.unhandled.length >= 3, 3000);
++
++        await moduleRef.close();
++
++        expect(errors.unhandled).toEqual([]);
++        const redisWarns = warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('ECONNREFUSED'));
++        expect(redisWarns).toHaveLength(1); // the repeated message is not logged again
++        expect(redisWarns[0]).not.toMatch(/\n/); // one line, no stack
++      } finally {
++        warn.mockRestore();
++      }
++    }, 10000);
++
+     it('Redis unreachable from the start (closed port)', async () => {
+       const { moduleRef, redis } = await moduleOn(urlOn(await closedPort()));
 ```
 
 **Sửa file** `gateway/src/redis/redis.module.spec.ts`:
 
-```edit file=gateway/src/redis/redis.module.spec.ts
-<<<<<<< SEARCH
-import { Test } from '@nestjs/testing';
-import Redis from 'ioredis';
-import { RedisModule } from './redis.module';
-import { REDIS } from './redis.constants';
-import { closedPort, hangingServer, TcpFault, tcpRelay } from '../../test/tcp-faults';
-
-describe('RedisModule', () => {
-  it('provides a connected ioredis client and cleans it up on shutdown', async () => {
-=======
-import { Logger } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import Redis from 'ioredis';
-import { RedisModule } from './redis.module';
-import { REDIS } from './redis.constants';
-import { closedPort, hangingServer, TcpFault, tcpRelay } from '../../test/tcp-faults';
-import { watchRedisErrors } from '../../test/redis-errors';
-
-describe('RedisModule', () => {
-  it('provides a connected ioredis client and cleans it up on shutdown', async () => {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      return elapsed;
-    }
-
-    it('Redis unreachable from the start (closed port)', async () => {
-      const { moduleRef, redis } = await moduleOn(urlOn(await closedPort()));
-      await new Promise((r) => setTimeout(r, 300)); // a few reconnect attempts
-=======
-      return elapsed;
-    }
-
-    it('logs an unreachable Redis as a deduplicated one-line warn, not as an ioredis unhandled error', async () => {
-      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-      try {
-        process.env.REDIS_URL = urlOn(await closedPort());
-        const moduleRef = await Test.createTestingModule({ imports: [RedisModule] }).compile();
-        const errors = watchRedisErrors(moduleRef.get<Redis>(REDIS));
-        await waitFor(() => errors.handled.length + errors.unhandled.length >= 3, 3000);
-
-        await moduleRef.close();
-
-        expect(errors.unhandled).toEqual([]);
-        const redisWarns = warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('ECONNREFUSED'));
-        expect(redisWarns).toHaveLength(1); // the repeated message is not logged again
-        expect(redisWarns[0]).not.toMatch(/\n/); // one line, no stack
-      } finally {
-        warn.mockRestore();
-      }
-    }, 10000);
-
-    it('Redis unreachable from the start (closed port)', async () => {
-      const { moduleRef, redis } = await moduleOn(urlOn(await closedPort()));
-      await new Promise((r) => setTimeout(r, 300)); // a few reconnect attempts
->>>>>>> REPLACE
+```diff file=gateway/src/redis/redis.module.spec.ts
+@@
++import { Logger } from '@nestjs/common';
+ import { Test } from '@nestjs/testing';
+ import Redis from 'ioredis';
+@@
+ import { REDIS } from './redis.constants';
+ import { closedPort, hangingServer, TcpFault, tcpRelay } from '../../test/tcp-faults';
++import { watchRedisErrors } from '../../test/redis-errors';
+ 
+ describe('RedisModule', () => {
+@@
+     }
+ 
++    it('logs an unreachable Redis as a deduplicated one-line warn, not as an ioredis unhandled error', async () => {
++      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
++      try {
++        process.env.REDIS_URL = urlOn(await closedPort());
++        const moduleRef = await Test.createTestingModule({ imports: [RedisModule] }).compile();
++        const errors = watchRedisErrors(moduleRef.get<Redis>(REDIS));
++        await waitFor(() => errors.handled.length + errors.unhandled.length >= 3, 3000);
++
++        await moduleRef.close();
++
++        expect(errors.unhandled).toEqual([]);
++        const redisWarns = warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('ECONNREFUSED'));
++        expect(redisWarns).toHaveLength(1); // the repeated message is not logged again
++        expect(redisWarns[0]).not.toMatch(/\n/); // one line, no stack
++      } finally {
++        warn.mockRestore();
++      }
++    }, 10000);
++
+     it('Redis unreachable from the start (closed port)', async () => {
+       const { moduleRef, redis } = await moduleOn(urlOn(await closedPort()));
 ```
 
 **Sửa file** `notification-service/src/redis/redis.module.spec.ts`:
 
-```edit file=notification-service/src/redis/redis.module.spec.ts
-<<<<<<< SEARCH
-import { Test } from '@nestjs/testing';
-import Redis from 'ioredis';
-import { CONFIG, NotificationConfig } from '../config';
-import { ConfigModule } from '../config.module';
-import { REDIS, RedisModule } from './redis.module';
-import { closedPort, hangingServer, TcpFault, tcpRelay } from '../../test/tcp-faults';
-
-function redisModule(redisUrl: string) {
-  return Test.createTestingModule({ imports: [ConfigModule, RedisModule] })
-=======
-import { Logger } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import Redis from 'ioredis';
-import { CONFIG, NotificationConfig } from '../config';
-import { ConfigModule } from '../config.module';
-import { REDIS, RedisModule } from './redis.module';
-import { closedPort, hangingServer, TcpFault, tcpRelay } from '../../test/tcp-faults';
-import { watchRedisErrors } from '../../test/redis-errors';
-
-function redisModule(redisUrl: string) {
-  return Test.createTestingModule({ imports: [ConfigModule, RedisModule] })
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      return elapsed;
-    }
-
-    it('Redis unreachable from the start (closed port)', async () => {
-      const { moduleRef, redis } = await moduleOn(urlOn(await closedPort()));
-      await new Promise((r) => setTimeout(r, 300)); // a few reconnect attempts
-=======
-      return elapsed;
-    }
-
-    it('logs an unreachable Redis as a deduplicated one-line warn, not as an ioredis unhandled error', async () => {
-      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-      try {
-        const moduleRef = await redisModule(urlOn(await closedPort()));
-        const errors = watchRedisErrors(moduleRef.get<Redis>(REDIS));
-        await waitFor(() => errors.handled.length + errors.unhandled.length >= 3, 3000);
-
-        await moduleRef.close();
-
-        expect(errors.unhandled).toEqual([]);
-        const redisWarns = warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('ECONNREFUSED'));
-        expect(redisWarns).toHaveLength(1); // the repeated message is not logged again
-        expect(redisWarns[0]).not.toMatch(/\n/); // one line, no stack
-      } finally {
-        warn.mockRestore();
-      }
-    }, 10000);
-
-    it('Redis unreachable from the start (closed port)', async () => {
-      const { moduleRef, redis } = await moduleOn(urlOn(await closedPort()));
-      await new Promise((r) => setTimeout(r, 300)); // a few reconnect attempts
->>>>>>> REPLACE
+```diff file=notification-service/src/redis/redis.module.spec.ts
+@@
++import { Logger } from '@nestjs/common';
+ import { Test } from '@nestjs/testing';
+ import Redis from 'ioredis';
+@@
+ import { REDIS, RedisModule } from './redis.module';
+ import { closedPort, hangingServer, TcpFault, tcpRelay } from '../../test/tcp-faults';
++import { watchRedisErrors } from '../../test/redis-errors';
+ 
+ function redisModule(redisUrl: string) {
+@@
+     }
+ 
++    it('logs an unreachable Redis as a deduplicated one-line warn, not as an ioredis unhandled error', async () => {
++      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
++      try {
++        const moduleRef = await redisModule(urlOn(await closedPort()));
++        const errors = watchRedisErrors(moduleRef.get<Redis>(REDIS));
++        await waitFor(() => errors.handled.length + errors.unhandled.length >= 3, 3000);
++
++        await moduleRef.close();
++
++        expect(errors.unhandled).toEqual([]);
++        const redisWarns = warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('ECONNREFUSED'));
++        expect(redisWarns).toHaveLength(1); // the repeated message is not logged again
++        expect(redisWarns[0]).not.toMatch(/\n/); // one line, no stack
++      } finally {
++        warn.mockRestore();
++      }
++    }, 10000);
++
+     it('Redis unreachable from the start (closed port)', async () => {
+       const { moduleRef, redis } = await moduleOn(urlOn(await closedPort()));
 ```
 
 Riêng gateway thêm hai ca cho kết nối `duplicate()`: bản của **subscriber** và `pub`/`sub` của **adapter** (khẳng định cả việc lệnh `SUBSCRIBE` bị reject — "max retries per request" — được log đúng một lần dù có nhiều lệnh bị reject cùng message):
 
 **Sửa file** `gateway/src/realtime/message-subscriber.service.spec.ts`:
 
-```edit file=gateway/src/realtime/message-subscriber.service.spec.ts
-<<<<<<< SEARCH
-import { randomUUID } from 'crypto';
-import { Test } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
-import { AddressInfo } from 'net';
-import Redis from 'ioredis';
-import { io, Socket as ClientSocket } from 'socket.io-client';
-=======
-import { randomUUID } from 'crypto';
-import { Test } from '@nestjs/testing';
-import { INestApplication, Logger } from '@nestjs/common';
-import { AddressInfo } from 'net';
-import Redis from 'ioredis';
-import { io, Socket as ClientSocket } from 'socket.io-client';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-import { InternalChatClient } from './internal-chat.client';
-import { MessageSubscriberService } from './message-subscriber.service';
-import { startChatStub, ChatStub } from '../../test/chat-stub';
-
-describe('MessageSubscriberService', () => {
-  let app: INestApplication;
-=======
-import { InternalChatClient } from './internal-chat.client';
-import { MessageSubscriberService } from './message-subscriber.service';
-import { startChatStub, ChatStub } from '../../test/chat-stub';
-import { closedPort } from '../../test/tcp-faults';
-import { watchRedisErrors } from '../../test/redis-errors';
-import { waitFor } from '../../test/helpers';
-
-describe('MessageSubscriberService', () => {
-  let app: INestApplication;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    socket.disconnect();
-  });
-});
-=======
-    socket.disconnect();
-  });
-});
-
-describe('MessageSubscriberService with Redis unreachable', () => {
-  it("logs its subscriber connection's errors as a deduplicated one-line warn, not as an ioredis unhandled error", async () => {
-    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    const redis = new Redis(`redis://127.0.0.1:${await closedPort()}`, { maxRetriesPerRequest: 3 });
-    redis.on('error', () => undefined);
-    const service = new MessageSubscriberService(redis, {} as EventsGateway);
-    try {
-      const errors = watchRedisErrors((service as unknown as { sub: Redis }).sub);
-      await waitFor(() => errors.handled.length + errors.unhandled.length >= 3, 3000);
-
-      expect(errors.unhandled).toEqual([]);
-      const subWarns = warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('ECONNREFUSED'));
-      expect(subWarns).toHaveLength(1);
-      expect(subWarns[0]).not.toMatch(/\n/);
-    } finally {
-      await service.onModuleDestroy();
-      redis.disconnect();
-      warn.mockRestore();
-    }
-  }, 10000);
-});
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/message-subscriber.service.spec.ts
+@@
+ import { randomUUID } from 'crypto';
+ import { Test } from '@nestjs/testing';
++import { INestApplication, Logger } from '@nestjs/common';
+-import { INestApplication } from '@nestjs/common';
+ import { AddressInfo } from 'net';
+ import Redis from 'ioredis';
+@@
+ import { MessageSubscriberService } from './message-subscriber.service';
+ import { startChatStub, ChatStub } from '../../test/chat-stub';
++import { closedPort } from '../../test/tcp-faults';
++import { watchRedisErrors } from '../../test/redis-errors';
++import { waitFor } from '../../test/helpers';
+ 
+ describe('MessageSubscriberService', () => {
+@@
+   });
+ });
++
++describe('MessageSubscriberService with Redis unreachable', () => {
++  it("logs its subscriber connection's errors as a deduplicated one-line warn, not as an ioredis unhandled error", async () => {
++    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
++    const redis = new Redis(`redis://127.0.0.1:${await closedPort()}`, { maxRetriesPerRequest: 3 });
++    redis.on('error', () => undefined);
++    const service = new MessageSubscriberService(redis, {} as EventsGateway);
++    try {
++      const errors = watchRedisErrors((service as unknown as { sub: Redis }).sub);
++      await waitFor(() => errors.handled.length + errors.unhandled.length >= 3, 3000);
++
++      expect(errors.unhandled).toEqual([]);
++      const subWarns = warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('ECONNREFUSED'));
++      expect(subWarns).toHaveLength(1);
++      expect(subWarns[0]).not.toMatch(/\n/);
++    } finally {
++      await service.onModuleDestroy();
++      redis.disconnect();
++      warn.mockRestore();
++    }
++  }, 10000);
++});
 ```
 
 **Sửa file** `gateway/src/redis/redis-io.adapter.spec.ts`:
 
-```edit file=gateway/src/redis/redis-io.adapter.spec.ts
-<<<<<<< SEARCH
-import { Test } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
-import {
-  ConnectedSocket,
-  MessageBody,
-=======
-import { Test } from '@nestjs/testing';
-import { INestApplication, Logger } from '@nestjs/common';
-import {
-  ConnectedSocket,
-  MessageBody,
->>>>>>> REPLACE
-<<<<<<< SEARCH
-import { RedisModule } from './redis.module';
-import { REDIS } from './redis.constants';
-import { RedisIoAdapter } from './redis-io.adapter';
-import { sleep } from '../../test/helpers';
-
-@WebSocketGateway({ cors: true, transports: ['websocket'] })
-class EchoGateway {
-=======
-import { RedisModule } from './redis.module';
-import { REDIS } from './redis.constants';
-import { RedisIoAdapter } from './redis-io.adapter';
-import { sleep, waitFor } from '../../test/helpers';
-import { closedPort } from '../../test/tcp-faults';
-
-@WebSocketGateway({ cors: true, transports: ['websocket'] })
-class EchoGateway {
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    await instanceB.app.close();
-  });
-});
-=======
-    await instanceB.app.close();
-  });
-});
-
-describe('RedisIoAdapter with Redis unreachable', () => {
-  it('logs pub/sub connection errors and failed adapter commands as rate-limited warns', async () => {
-    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    const consoleWarn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const redis = new Redis(`redis://127.0.0.1:${await closedPort()}`, { maxRetriesPerRequest: 3 });
-    redis.on('error', () => undefined);
-    const moduleRef = await Test.createTestingModule({ providers: [EchoGateway] }).compile();
-    const app = moduleRef.createNestApplication();
-    app.useWebSocketAdapter(new RedisIoAdapter(app, redis));
-    try {
-      await app.init();
-      const warned = () => warn.mock.calls.map((c) => String(c[0]));
-      // The adapter's SUBSCRIBE at start is rejected once maxRetriesPerRequest is exhausted.
-      await waitFor(() => warned().some((m) => m.includes('max retries per request')), 5000);
-
-      const commandWarns = warned().filter((m) => m.includes('max retries per request'));
-      expect(commandWarns).toHaveLength(1); // several rejected commands, same message: logged once
-      expect(warned().filter((m) => m.includes('ECONNREFUSED')).length).toBeGreaterThanOrEqual(1);
-      expect(warned().every((m) => !m.includes('\n'))).toBe(true);
-      // Our listener on pub/sub silences the adapter's own "missing 'error' handler" console line.
-      const missing = consoleWarn.mock.calls.filter((c) => String(c[0]).includes("missing 'error' handler"));
-      expect(missing).toEqual([]);
-    } finally {
-      await app.close();
-      redis.disconnect();
-      warn.mockRestore();
-      consoleWarn.mockRestore();
-    }
-  }, 10000);
-});
->>>>>>> REPLACE
+```diff file=gateway/src/redis/redis-io.adapter.spec.ts
+@@
+ import { Test } from '@nestjs/testing';
++import { INestApplication, Logger } from '@nestjs/common';
+-import { INestApplication } from '@nestjs/common';
+ import {
+   ConnectedSocket,
+@@
+ import { REDIS } from './redis.constants';
+ import { RedisIoAdapter } from './redis-io.adapter';
++import { sleep, waitFor } from '../../test/helpers';
++import { closedPort } from '../../test/tcp-faults';
+-import { sleep } from '../../test/helpers';
+ 
+ @WebSocketGateway({ cors: true, transports: ['websocket'] })
+@@
+   });
+ });
++
++describe('RedisIoAdapter with Redis unreachable', () => {
++  it('logs pub/sub connection errors and failed adapter commands as rate-limited warns', async () => {
++    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
++    const consoleWarn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
++    const redis = new Redis(`redis://127.0.0.1:${await closedPort()}`, { maxRetriesPerRequest: 3 });
++    redis.on('error', () => undefined);
++    const moduleRef = await Test.createTestingModule({ providers: [EchoGateway] }).compile();
++    const app = moduleRef.createNestApplication();
++    app.useWebSocketAdapter(new RedisIoAdapter(app, redis));
++    try {
++      await app.init();
++      const warned = () => warn.mock.calls.map((c) => String(c[0]));
++      // The adapter's SUBSCRIBE at start is rejected once maxRetriesPerRequest is exhausted.
++      await waitFor(() => warned().some((m) => m.includes('max retries per request')), 5000);
++
++      const commandWarns = warned().filter((m) => m.includes('max retries per request'));
++      expect(commandWarns).toHaveLength(1); // several rejected commands, same message: logged once
++      expect(warned().filter((m) => m.includes('ECONNREFUSED')).length).toBeGreaterThanOrEqual(1);
++      expect(warned().every((m) => !m.includes('\n'))).toBe(true);
++      // Our listener on pub/sub silences the adapter's own "missing 'error' handler" console line.
++      const missing = consoleWarn.mock.calls.filter((c) => String(c[0]).includes("missing 'error' handler"));
++      expect(missing).toEqual([]);
++    } finally {
++      await app.close();
++      redis.disconnect();
++      warn.mockRestore();
++      consoleWarn.mockRestore();
++    }
++  }, 10000);
++});
 ```
 
 ```bash run expect=fail match="TS2307" timeout=300
@@ -6322,277 +5743,158 @@ export function logRedisErrors(
 
 **Sửa file** `src/redis/redis.module.ts`:
 
-```edit file=src/redis/redis.module.ts
-<<<<<<< SEARCH
-import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
-import Redis from 'ioredis';
-import { closeRedis } from './close-redis';
-import { REDIS } from './redis.constants';
-
-@Global()
-=======
-import { Global, Inject, Logger, Module, OnApplicationShutdown } from '@nestjs/common';
-import Redis from 'ioredis';
-import { closeRedis } from './close-redis';
-import { logRedisErrors } from './redis-error-log';
-import { REDIS } from './redis.constants';
-
-@Global()
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    {
-      provide: REDIS,
-      useFactory: (): Redis =>
-        new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
-          maxRetriesPerRequest: 3,
-        }),
-    },
-  ],
-  exports: [REDIS],
-=======
-    {
-      provide: REDIS,
-      useFactory: (): Redis =>
-        logRedisErrors(
-          new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
-            maxRetriesPerRequest: 3,
-          }),
-          new Logger(RedisModule.name),
-        ),
-    },
-  ],
-  exports: [REDIS],
->>>>>>> REPLACE
+```diff file=src/redis/redis.module.ts
+@@
++import { Global, Inject, Logger, Module, OnApplicationShutdown } from '@nestjs/common';
+-import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
+ import Redis from 'ioredis';
+ import { closeRedis } from './close-redis';
++import { logRedisErrors } from './redis-error-log';
+ import { REDIS } from './redis.constants';
+ 
+@@
+       provide: REDIS,
+       useFactory: (): Redis =>
++        logRedisErrors(
++          new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
++            maxRetriesPerRequest: 3,
++          }),
++          new Logger(RedisModule.name),
++        ),
+-        new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
+-          maxRetriesPerRequest: 3,
+-        }),
+     },
+   ],
 ```
 
 **Sửa file** `gateway/src/redis/redis.module.ts`:
 
-```edit file=gateway/src/redis/redis.module.ts
-<<<<<<< SEARCH
-import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
-import Redis from 'ioredis';
-import { closeRedis } from './close-redis';
-import { REDIS } from './redis.constants';
-
-@Global()
-=======
-import { Global, Inject, Logger, Module, OnApplicationShutdown } from '@nestjs/common';
-import Redis from 'ioredis';
-import { closeRedis } from './close-redis';
-import { logRedisErrors } from './redis-error-log';
-import { REDIS } from './redis.constants';
-
-@Global()
->>>>>>> REPLACE
-<<<<<<< SEARCH
-    {
-      provide: REDIS,
-      useFactory: (): Redis =>
-        new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
-          maxRetriesPerRequest: 3,
-        }),
-    },
-  ],
-  exports: [REDIS],
-=======
-    {
-      provide: REDIS,
-      useFactory: (): Redis =>
-        logRedisErrors(
-          new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
-            maxRetriesPerRequest: 3,
-          }),
-          new Logger(RedisModule.name),
-        ),
-    },
-  ],
-  exports: [REDIS],
->>>>>>> REPLACE
+```diff file=gateway/src/redis/redis.module.ts
+@@
++import { Global, Inject, Logger, Module, OnApplicationShutdown } from '@nestjs/common';
+-import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
+ import Redis from 'ioredis';
+ import { closeRedis } from './close-redis';
++import { logRedisErrors } from './redis-error-log';
+ import { REDIS } from './redis.constants';
+ 
+@@
+       provide: REDIS,
+       useFactory: (): Redis =>
++        logRedisErrors(
++          new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
++            maxRetriesPerRequest: 3,
++          }),
++          new Logger(RedisModule.name),
++        ),
+-        new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
+-          maxRetriesPerRequest: 3,
+-        }),
+     },
+   ],
 ```
 
 **Sửa file** `notification-service/src/redis/redis.module.ts`:
 
-```edit file=notification-service/src/redis/redis.module.ts
-<<<<<<< SEARCH
-import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
-import Redis from 'ioredis';
-import { closeRedis } from './close-redis';
-import { CONFIG, NotificationConfig } from '../config';
-
-export const REDIS = Symbol('REDIS');
-=======
-import { Global, Inject, Logger, Module, OnApplicationShutdown } from '@nestjs/common';
-import Redis from 'ioredis';
-import { closeRedis } from './close-redis';
-import { logRedisErrors } from './redis-error-log';
-import { CONFIG, NotificationConfig } from '../config';
-
-export const REDIS = Symbol('REDIS');
->>>>>>> REPLACE
-<<<<<<< SEARCH
-      provide: REDIS,
-      inject: [CONFIG],
-      useFactory: (config: NotificationConfig): Redis =>
-        new Redis(config.redisUrl, { maxRetriesPerRequest: 3 }),
-    },
-  ],
-  exports: [REDIS],
-=======
-      provide: REDIS,
-      inject: [CONFIG],
-      useFactory: (config: NotificationConfig): Redis =>
-        logRedisErrors(
-          new Redis(config.redisUrl, { maxRetriesPerRequest: 3 }),
-          new Logger(RedisModule.name),
-        ),
-    },
-  ],
-  exports: [REDIS],
->>>>>>> REPLACE
+```diff file=notification-service/src/redis/redis.module.ts
+@@
++import { Global, Inject, Logger, Module, OnApplicationShutdown } from '@nestjs/common';
+-import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
+ import Redis from 'ioredis';
+ import { closeRedis } from './close-redis';
++import { logRedisErrors } from './redis-error-log';
+ import { CONFIG, NotificationConfig } from '../config';
+ 
+@@
+       inject: [CONFIG],
+       useFactory: (config: NotificationConfig): Redis =>
++        logRedisErrors(
++          new Redis(config.redisUrl, { maxRetriesPerRequest: 3 }),
++          new Logger(RedisModule.name),
++        ),
+-        new Redis(config.redisUrl, { maxRetriesPerRequest: 3 }),
+     },
+   ],
 ```
 
 Gateway có thêm hai nơi tạo `duplicate()` — vì **`duplicate()` không chép listener**, mỗi bản phải tự gắn:
 
 **Sửa file** `gateway/src/realtime/message-subscriber.service.ts`:
 
-```edit file=gateway/src/realtime/message-subscriber.service.ts
-<<<<<<< SEARCH
-import Redis from 'ioredis';
-import { REDIS } from '../redis/redis.constants';
-import { closeRedis } from '../redis/close-redis';
-import { EventsGateway } from './events.gateway';
-
-const CHANNEL = 'chat:message:new';
-=======
-import Redis from 'ioredis';
-import { REDIS } from '../redis/redis.constants';
-import { closeRedis } from '../redis/close-redis';
-import { logRedisErrors } from '../redis/redis-error-log';
-import { EventsGateway } from './events.gateway';
-
-const CHANNEL = 'chat:message:new';
->>>>>>> REPLACE
-<<<<<<< SEARCH
-  ) {
-    // Subscribe mode locks the connection to pub/sub commands only, so this
-    // must never be the shared REDIS client used elsewhere for normal commands.
-    this.sub = redis.duplicate();
-  }
-
-  async onModuleInit(): Promise<void> {
-=======
-  ) {
-    // Subscribe mode locks the connection to pub/sub commands only, so this
-    // must never be the shared REDIS client used elsewhere for normal commands.
-    // duplicate() does not copy listeners: without its own 'error' listener ioredis would print
-    // "Unhandled error event" + stack on every failed reconnect.
-    this.sub = logRedisErrors(redis.duplicate(), this.logger, 'Redis (message subscriber)');
-  }
-
-  async onModuleInit(): Promise<void> {
->>>>>>> REPLACE
+```diff file=gateway/src/realtime/message-subscriber.service.ts
+@@
+ import { REDIS } from '../redis/redis.constants';
+ import { closeRedis } from '../redis/close-redis';
++import { logRedisErrors } from '../redis/redis-error-log';
+ import { EventsGateway } from './events.gateway';
+ 
+@@
+     // Subscribe mode locks the connection to pub/sub commands only, so this
+     // must never be the shared REDIS client used elsewhere for normal commands.
++    // duplicate() does not copy listeners: without its own 'error' listener ioredis would print
++    // "Unhandled error event" + stack on every failed reconnect.
++    this.sub = logRedisErrors(redis.duplicate(), this.logger, 'Redis (message subscriber)');
+-    this.sub = redis.duplicate();
+   }
+ 
 ```
 
 **Sửa file** `gateway/src/redis/redis-io.adapter.ts`:
 
-```edit file=gateway/src/redis/redis-io.adapter.ts
-<<<<<<< SEARCH
-import { INestApplicationContext } from '@nestjs/common';
-import { IoAdapter } from '@nestjs/platform-socket.io';
-import { createAdapter } from '@socket.io/redis-adapter';
-import Redis from 'ioredis';
-import { Server, ServerOptions } from 'socket.io';
-import { closeRedis } from './close-redis';
-
-/**
- * Socket.IO adapter backed by Redis pub/sub so that `server.to(room).emit()`
-=======
-import { INestApplicationContext, Logger } from '@nestjs/common';
-import { IoAdapter } from '@nestjs/platform-socket.io';
-import { createAdapter } from '@socket.io/redis-adapter';
-import Redis from 'ioredis';
-import { Server, ServerOptions } from 'socket.io';
-import { closeRedis } from './close-redis';
-import { logRedisErrors, rateLimitedWarn } from './redis-error-log';
-
-/**
- * Socket.IO adapter backed by Redis pub/sub so that `server.to(room).emit()`
->>>>>>> REPLACE
-<<<<<<< SEARCH
- */
-export class RedisIoAdapter extends IoAdapter {
-  private readonly clients: Redis[] = [];
-
-  constructor(
-    app: INestApplicationContext,
-=======
- */
-export class RedisIoAdapter extends IoAdapter {
-  private readonly clients: Redis[] = [];
-  private readonly logger = new Logger(RedisIoAdapter.name);
-  /** Shared by pub and sub, so one outage rejecting commands on both logs once per interval. */
-  private readonly warnCommandFailed = rateLimitedWarn(this.logger);
-
-  constructor(
-    app: INestApplicationContext,
->>>>>>> REPLACE
-<<<<<<< SEARCH
-
-  createIOServer(port: number, options?: ServerOptions): Server {
-    const server = super.createIOServer(port, options) as Server;
-    const pub = this.redis.duplicate();
-    const sub = this.redis.duplicate();
-    markCommandsHandled(pub);
-    markCommandsHandled(sub);
-    this.clients.push(pub, sub);
-    server.adapter(createAdapter(pub, sub));
-    return server;
-=======
-
-  createIOServer(port: number, options?: ServerOptions): Server {
-    const server = super.createIOServer(port, options) as Server;
-    // duplicate() does not copy listeners; with only the adapter's own 'error' handler attached,
-    // it prints "missing 'error' handler on this Redis client" on every failed reconnect.
-    const pub = logRedisErrors(this.redis.duplicate(), this.logger, 'Redis (adapter pub)');
-    const sub = logRedisErrors(this.redis.duplicate(), this.logger, 'Redis (adapter sub)');
-    markCommandsHandled(pub, this.warnCommandFailed);
-    markCommandsHandled(sub, this.warnCommandFailed);
-    this.clients.push(pub, sub);
-    server.adapter(createAdapter(pub, sub));
-    return server;
->>>>>>> REPLACE
-<<<<<<< SEARCH
-/**
- * @socket.io/redis-adapter never handles the result of its commands (SUBSCRIBE at start,
- * PUBLISH, (P)UNSUBSCRIBE in close()). When the connection is dropped (a hung Redis at shutdown,
- * or an outage) ioredis rejects the pending ones: mark every command's promise handled so that
- * cannot end in an unhandled rejection. Callers still receive the same promise.
- */
-function markCommandsHandled(client: Redis): void {
-  const send = client.sendCommand.bind(client);
-  client.sendCommand = ((...args: Parameters<Redis['sendCommand']>) => {
-    const result = send(...args) as Promise<unknown>;
-    result.catch(() => undefined);
-    return result;
-  }) as Redis['sendCommand'];
-}
-=======
-/**
- * @socket.io/redis-adapter never handles the result of its commands (SUBSCRIBE at start,
- * PUBLISH, (P)UNSUBSCRIBE in close()). When the connection is dropped (a hung Redis at shutdown,
- * or an outage) ioredis rejects the pending ones: handle every command's rejection with a
- * rate-limited warn, so a failure is visible but cannot end in an unhandled rejection. Callers
- * still receive the same promise.
- */
-function markCommandsHandled(client: Redis, warn: (message: string) => void): void {
-  const send = client.sendCommand.bind(client);
-  client.sendCommand = ((...args: Parameters<Redis['sendCommand']>) => {
-    const result = send(...args) as Promise<unknown>;
-    result.catch((err: Error) => warn(`Redis adapter command failed: ${err?.message ?? String(err)}`));
-    return result;
-  }) as Redis['sendCommand'];
-}
->>>>>>> REPLACE
+```diff file=gateway/src/redis/redis-io.adapter.ts
+@@
++import { INestApplicationContext, Logger } from '@nestjs/common';
+-import { INestApplicationContext } from '@nestjs/common';
+ import { IoAdapter } from '@nestjs/platform-socket.io';
+ import { createAdapter } from '@socket.io/redis-adapter';
+@@
+ import { Server, ServerOptions } from 'socket.io';
+ import { closeRedis } from './close-redis';
++import { logRedisErrors, rateLimitedWarn } from './redis-error-log';
+ 
+ /**
+@@
+ export class RedisIoAdapter extends IoAdapter {
+   private readonly clients: Redis[] = [];
++  private readonly logger = new Logger(RedisIoAdapter.name);
++  /** Shared by pub and sub, so one outage rejecting commands on both logs once per interval. */
++  private readonly warnCommandFailed = rateLimitedWarn(this.logger);
+ 
+   constructor(
+@@
+   createIOServer(port: number, options?: ServerOptions): Server {
+     const server = super.createIOServer(port, options) as Server;
++    // duplicate() does not copy listeners; with only the adapter's own 'error' handler attached,
++    // it prints "missing 'error' handler on this Redis client" on every failed reconnect.
++    const pub = logRedisErrors(this.redis.duplicate(), this.logger, 'Redis (adapter pub)');
++    const sub = logRedisErrors(this.redis.duplicate(), this.logger, 'Redis (adapter sub)');
++    markCommandsHandled(pub, this.warnCommandFailed);
++    markCommandsHandled(sub, this.warnCommandFailed);
+-    const pub = this.redis.duplicate();
+-    const sub = this.redis.duplicate();
+-    markCommandsHandled(pub);
+-    markCommandsHandled(sub);
+     this.clients.push(pub, sub);
+     server.adapter(createAdapter(pub, sub));
+@@
+  * @socket.io/redis-adapter never handles the result of its commands (SUBSCRIBE at start,
+  * PUBLISH, (P)UNSUBSCRIBE in close()). When the connection is dropped (a hung Redis at shutdown,
++ * or an outage) ioredis rejects the pending ones: handle every command's rejection with a
++ * rate-limited warn, so a failure is visible but cannot end in an unhandled rejection. Callers
++ * still receive the same promise.
+- * or an outage) ioredis rejects the pending ones: mark every command's promise handled so that
+- * cannot end in an unhandled rejection. Callers still receive the same promise.
+  */
++function markCommandsHandled(client: Redis, warn: (message: string) => void): void {
+-function markCommandsHandled(client: Redis): void {
+   const send = client.sendCommand.bind(client);
+   client.sendCommand = ((...args: Parameters<Redis['sendCommand']>) => {
+     const result = send(...args) as Promise<unknown>;
++    result.catch((err: Error) => warn(`Redis adapter command failed: ${err?.message ?? String(err)}`));
+-    result.catch(() => undefined);
+     return result;
+   }) as Redis['sendCommand'];
 ```
 
 Chi tiết của adapter: một `warnCommandFailed` **dùng chung** cho `pub` và `sub` (một sự cố làm cả hai reject lệnh nhưng chỉ log một dòng mỗi khoảng thời gian), và `markCommandsHandled` giờ log `Redis adapter command failed: <message>` thay vì `catch(() => undefined)`. Promise trả cho người gọi vẫn là **cùng một promise** nên hành vi của adapter không đổi.
@@ -6682,24 +5984,14 @@ exit 1
 
 **Sửa file** `analytics-service/src/main.ts`:
 
-```edit file=analytics-service/src/main.ts
-<<<<<<< SEARCH
-  const app = await NestFactory.create(AppModule);
-  // SIGTERM/SIGINT: finish the in-flight messages, then close the channel and Prisma.
-  app.enableShutdownHooks();
-  const port = Number(process.env.PORT ?? 3020);
-  await app.listen(port);
-  new Logger('Bootstrap').log(`analytics-service listening on ${port}`);
-}
-=======
-  const app = await NestFactory.create(AppModule);
-  // SIGTERM/SIGINT: finish the in-flight messages, then close the channel and Prisma.
-  app.enableShutdownHooks();
-  const port = Number(process.env.PORT ?? 3030);
-  await app.listen(port);
-  new Logger('Bootstrap').log(`analytics-service listening on ${port}`);
-}
->>>>>>> REPLACE
+```diff file=analytics-service/src/main.ts
+@@
+   // SIGTERM/SIGINT: finish the in-flight messages, then close the channel and Prisma.
+   app.enableShutdownHooks();
++  const port = Number(process.env.PORT ?? 3030);
+-  const port = Number(process.env.PORT ?? 3020);
+   await app.listen(port);
+   new Logger('Bootstrap').log(`analytics-service listening on ${port}`);
 ```
 
 ```bash run cwd=analytics-service match="status.:.ok" timeout=300

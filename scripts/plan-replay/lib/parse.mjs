@@ -3,9 +3,12 @@
 // A plan is ordinary Markdown. Only fenced code blocks with a machine marker are executed:
 //   ```ts file=path/to/file.ts [exec|append|noeol] -> write the full file (noeol: no trailing newline)
 //   ```edit file=path/to/file.ts          -> apply SEARCH/REPLACE hunks
+//   ```diff file=path/to/file.ts          -> apply unified-diff style hunks (@@, ' ', '-', '+')
 //   ```delete                             -> remove the listed paths (one per line)
 //   ```bash run [expect=fail] [match=..]  -> run a command
 // Every other fenced block is documentation and is ignored by the replay tool.
+
+import { parseDiffHunks } from './diffhunk.mjs';
 
 const TASK_HEADING = /^#{2,4}\s+Task\s+(\d+)\b(.*)$/i;
 
@@ -107,7 +110,9 @@ export function parsePlan(markdown) {
     const base = { task, taskTitle, line: i + 1 };
     const where = `plan line ${i + 1}`;
 
-    if (lang === 'edit' && attrs.file) {
+    if (lang === 'diff' && attrs.file) {
+      steps.push({ ...base, kind: 'edit', file: attrs.file, hunks: parseDiffHunks(body, where) });
+    } else if (lang === 'edit' && attrs.file) {
       steps.push({ ...base, kind: 'edit', file: attrs.file, hunks: parseHunks(body, where) });
     } else if (lang === 'delete') {
       const paths = body.split('\n').map((p) => p.trim()).filter(Boolean);

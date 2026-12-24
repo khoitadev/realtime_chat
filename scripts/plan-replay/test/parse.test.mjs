@@ -79,3 +79,13 @@ test('noeol flag writes the block without a trailing newline', () => {
   const { steps } = parsePlan('## Task 1\n```text file=a.toml noeol\nx = 1\n```\n');
   assert.equal(steps[0].content, 'x = 1');
 });
+
+import { parseDiffHunks } from '../lib/diffhunk.mjs';
+test('parseDiffHunks builds search/replace from context, - and + lines', () => {
+  const hunks = parseDiffHunks('@@\n keep\n-old\n+new\n+extra\n tail\n@@\n-gone\n ctx');
+  assert.deepEqual(hunks, [
+    { search: 'keep\nold\ntail', replace: 'keep\nnew\nextra\ntail' },
+    { search: 'gone\nctx', replace: 'ctx' },
+  ]);
+  assert.throws(() => parseDiffHunks('@@\n+only added'), /no context or removed/);
+});

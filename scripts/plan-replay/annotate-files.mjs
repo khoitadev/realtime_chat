@@ -23,15 +23,15 @@ for (const line of lines) {
       const info = fence[2] || '';
       const lang = fence[1];
       const m = /(?:^|\s)file=(\S+)/.exec(info);
-      if (m || lang === 'edit') {
+      if (m || lang === 'edit' || lang === 'diff') {
         const path = m ? m[1] : /file=(\S+)/.exec(info)?.[1];
         if (path) {
           const append = /\bappend\b/.test(info);
-          const verb = lang === 'edit' ? 'Sửa' : append ? 'Nối thêm vào' : seen.has(path) ? 'Ghi đè' : 'Tạo';
+          const verb = lang === 'edit' || lang === 'diff' ? 'Sửa' : append ? 'Nối thêm vào' : seen.has(path) ? 'Ghi đè' : 'Tạo';
           // drop a label we already inserted on a previous run
           if (/^\*\*(Tạo|Ghi đè|Sửa|Nối thêm vào) file\*\*/.test(out[out.length - 2] ?? '')) out.splice(out.length - 2, 2);
           out.push(`**${verb} file** \`${path}\`:`, '');
-          if (lang !== 'edit') seen.add(path);
+          if (lang !== 'edit' && lang !== 'diff') seen.add(path);
         }
       }
     }
